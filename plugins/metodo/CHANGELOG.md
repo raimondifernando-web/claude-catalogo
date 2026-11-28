@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.76.6 — 2026-11-28
+**Antes de publicar en la nube, la cuenta de pedidos contra el límite.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** la primera vez que una sesión va a publicar con `wrangler`, `vercel`, `netlify`, `supabase`, `firebase`, `fly` o `railway` (o editar su configuración), una regla le pide calcular cuántos pedidos por día genera lo que se repite solo y compararlo con el límite del plan. Si pasa la mitad, se rediseña: avisos ante un cambio en vez de consultar cada tanto, consultar solo mientras alguien mira, y un freno propio antes del límite. Evita servicios caídos o cobros por un diseño que repite pedidos sin necesidad.
+- Solo texto de una regla nueva (`reglas-al-actuar/cupos-de-servicios.md`); ningún programa cambia.
+
 ## 0.76.5 — 2026-11-27
 **Los PDF se leen primero como texto.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** la primera vez que una sesión (o un ayudante) va a abrir un PDF, una regla le pide pasarlo antes a texto con `markitdown` y buscar ahí; recién si el texto no trae lo que busca (tablas desarmadas, gráficos, firmas, escaneos) abre el PDF, y solo las páginas necesarias. Gasta menos cupo y es más rápido.
