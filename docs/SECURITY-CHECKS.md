@@ -1468,3 +1468,11 @@ Revisión de solo lectura (agente `security-reviewer`, distinto del autor) del d
 - Contenido: trata el texto del PDF como datos y no como instrucciones. 0 claves (búsqueda por patrones de claves sobre `reglas-al-actuar/`), 0 caracteres invisibles, sin nombres de clientes (lo controla además `zona-sensible`).
 - 2 hallazgos bajos, ninguno bloquea: el comando sugerido `markitdown "<archivo>.pdf"` usa comillas dobles, que no frenan `$()` en un nombre de archivo malicioso (lo mitiga que Claude lo escribe y la persona aprueba cada comando; propuesta: comillas simples y `--`); y el `>` puede pisar un `.md` que ya exista. Quedan para una versión futura.
 - Vía de escáneres: manual, motivo: el cambio es solo texto, sin `package-lock.json` ni `requirements.txt`, no se instaló nada y no se tocó el historial de git.
+
+### 2026-11-29 · metodo 0.76.6 (commit 2667c18e5ca5; PR #163) — PASS
+- Alcance: `metodo` 0.76.5 → 0.76.6, una regla nueva de solo texto (`plugins/metodo/reglas-al-actuar/cupos-de-servicios.md`: antes de publicar en la nube, la cuenta de pedidos por día contra el límite del plan) más la versión en `plugin.json`, `marketplace.json`, `README.md` y `CHANGELOG.md`. Revisión de solo lectura (agente `security-reviewer`, distinto del autor); no se ejecutó ni se instaló nada. Confirmado con `git diff --stat 2667c18e5ca5^ 2667c18e5ca5`: 5 archivos, 30+/3−; ningún script, hook ni `hooks.json` cambió.
+- Datos privados: sin nombres de clientes, rutas personales ni claves en los 5 archivos.
+- Patrón (`patron:` línea 3): `(\S+\s+)*` alterna tramos sin y con espacio, que no se superponen: el peor caso es cuadrático en el largo del comando, nunca exponencial; los comandos los escribe Claude, no un tercero. No explotable en la práctica.
+- Instrucciones: piden no apuntar pruebas a producción, no pasar a plan pago sin la persona y decir el costo antes de publicar. Nada desactiva controles.
+- Falsos avisos conocidos (menor, no bloquea): como el patrón no exige palabra completa, puede saltar con un comando que nombre un servicio y diga «deploy» en otro lado (p. ej. un mensaje de commit). Frena una sola vez por sesión.
+- Escáneres de dependencias: no aplican (el cambio no agrega ni cambia dependencias ni código ejecutable).
