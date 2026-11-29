@@ -1,7 +1,7 @@
 # Graphify — el mapa de tu código, para que Claude no lo lea entero cada vez
 
 > Herramienta externa (`Graphify-Labs/graphify`, Apache-2.0, 120.000 estrellas), revisada el 2026-09-22
-> sobre el código de la versión 0.9.65. **No es una skill de este catálogo**: es un programa aparte que se
+> sobre el código de la versión 0.9.121. **No es una skill de este catálogo**: es un programa aparte que se
 > instala una vez y deja un mapa dentro de cada proyecto. Igual que con NotebookLM, acá va el protocolo.
 
 ## El problema que resuelve (y por qué te va a pasar)
@@ -71,14 +71,14 @@ Con el paquete `metodo` (0.19.0 o más), parado en tu proyecto le pedís a Claud
 `metodo/scripts/graphify-en-repo`: hace los pasos de abajo en el orden seguro (regla en el `.gitignore` del proyecto,
 comprobación, instalación en la carpeta, mapa gratis, enganches a `settings.local.json`) y guarda solo `.gitignore` y
 `CLAUDE.md`, por nombre. No toca la configuración general de git de tu computadora y no sube nada. Exige Graphify
-**0.9.65**, la versión revisada acá: con otra, para y te dice el comando para ponerla. Termina en una línea («Listo ✓» o
+**0.9.121**, la versión revisada acá: con otra, para y te dice el comando para ponerla. Termina en una línea («Listo ✓» o
 «Falta: … ✗»).
 Lo que queda fijado es Graphify; las librerías que trae adentro las elige el instalador (`uv`) al instalar. Es un riesgo
-aceptado y anotado (revisión de seguridad de `metodo` 0.19.0): el código revisado es el de Graphify 0.9.65.
+aceptado y anotado (revisión de seguridad de `metodo` 0.19.0): el código revisado es el de Graphify 0.9.121.
 
 ## Instalar a mano
 ```
-uv tool install graphifyy==0.9.65  # una sola vez en la computadora (la versión revisada)
+uv tool install graphifyy==0.9.121  # una sola vez en la computadora (la versión revisada)
 cd <tu proyecto>
 # regla 1, antes que nada: si tu .gitignore no es el de fábrica del kit, copiale el bloque «Graphify»
 git check-ignore -v graphify-out/x .claude/settings.local.json

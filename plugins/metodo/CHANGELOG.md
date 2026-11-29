@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.76.7 — 2026-11-29
+**El mapa de tu código («mapeá este repo») pasa a Graphify 0.9.121.** Si ya lo usás, una sola vez en la Terminal: `uv tool install --force graphifyy==0.9.121` (el programa te lo dice si falta).
+- **Qué cambia:** la versión nueva instala además un aviso al volver de una compactación; `graphify-en-repo` ahora lo muda, junto con los demás, a la configuración personal (`settings.local.json`) para que no viaje con el proyecto. Si tu proyecto solo tiene `AGENTS.md` (sin `CLAUDE.md`), también guarda ese archivo.
+- Revisado el historial de cambios 0.9.65 a 0.9.121: sin telemetría ni envío de datos; solo un cartel de publicidad en la terminal (se apaga con `GRAPHIFY_NO_TIPS=1`) y arreglos de seguridad de la instalación.
+
 ## 0.76.6 — 2026-11-28
 **Antes de publicar en la nube, la cuenta de pedidos contra el límite.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** la primera vez que una sesión va a publicar con `wrangler`, `vercel`, `netlify`, `supabase`, `firebase`, `fly` o `railway` (o editar su configuración), una regla le pide calcular cuántos pedidos por día genera lo que se repite solo y compararlo con el límite del plan. Si pasa la mitad, se rediseña: avisos ante un cambio en vez de consultar cada tanto, consultar solo mientras alguien mira, y un freno propio antes del límite. Evita servicios caídos o cobros por un diseño que repite pedidos sin necesidad.

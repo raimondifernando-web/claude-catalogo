@@ -13,11 +13,11 @@
 #   3. graphify install --project   (toca solo esta carpeta)
 #   4. graphify update .            (el modo gratis: solo código, sin IA, sin costo)
 #   5. muda los enganches de Graphify a .claude/settings.local.json (settings.json viaja con el proyecto)
-#   6. guarda (commit) SOLO .gitignore y CLAUDE.md, por nombre; nunca «todo». No sube nada (no hace push).
+#   6. guarda (commit) SOLO .gitignore y el archivo de instrucciones (CLAUDE.md o AGENTS.md), por nombre; nunca «todo». No sube nada (no hace push).
 # Termina con una línea: «Listo ✓ …» o «Falta: … ✗».
 # Versión de Graphify fijada: la revisada en docs/GRAPHIFY.md. Con otra versión no corre.
 
-VERSION=0.9.65
+VERSION=0.9.121
 
 main() {
 set -uo pipefail
@@ -37,7 +37,7 @@ v=$(graphify --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1
 
 # Lo que este programa guarda no puede tener cambios tuyos sin guardar: se mezclarían en el mismo commit.
 local f sucios=()
-for f in .gitignore CLAUDE.md .claude/CLAUDE.md; do
+for f in .gitignore CLAUDE.md .claude/CLAUDE.md AGENTS.md .claude/AGENTS.md; do
   [ -n "$(git status --porcelain -- "$f" 2>/dev/null)" ] && sucios+=("$f")
 done
 [ ${#sucios[@]} -eq 0 ] || falta "guardá primero tus cambios en ${sucios[*]} (o pedile a Claude que los guarde) y repetí"
@@ -84,16 +84,19 @@ def guardar(ruta, datos):
         json.dump(datos, f, indent=2); f.write("\n")
     os.replace(tmp, ruta)
 s = json.load(open(src))
-pre = s.get("hooks", {}).get("PreToolUse", [])
-g = [h for h in pre if "graphify" in json.dumps(h)]
-if g:
+hs = s.get("hooks", {})
+mover = {ev: [h for h in lst if "graphify" in json.dumps(h)] for ev, lst in hs.items()}
+mover = {ev: g for ev, g in mover.items() if g}
+if mover:
     d = json.load(open(dst)) if os.path.exists(dst) else {}
-    dp = d.setdefault("hooks", {}).setdefault("PreToolUse", [])
-    dp += [h for h in g if h not in dp]
+    for ev, g in mover.items():          # cada evento (PreToolUse, SessionStart…) con enganches de Graphify
+        dp = d.setdefault("hooks", {}).setdefault(ev, [])
+        dp += [h for h in g if h not in dp]
     guardar(dst, d)                       # primero el destino...
-    s["hooks"]["PreToolUse"] = [h for h in pre if h not in g]
-    if not s["hooks"]["PreToolUse"]: del s["hooks"]["PreToolUse"]
-    if not s["hooks"]: del s["hooks"]
+    for ev, g in mover.items():
+        hs[ev] = [h for h in hs[ev] if h not in g]
+        if not hs[ev]: del hs[ev]
+    if not hs: del s["hooks"]
     guardar(src, s)                       # ...recién después se saca del origen
 PY
 fi
@@ -116,7 +119,7 @@ fi
 
 # 6. Guardar SOLO .gitignore y CLAUDE.md, por nombre (lo que ya tenías preparado para guardar no entra)
 local cambios=()
-for f in .gitignore CLAUDE.md .claude/CLAUDE.md; do
+for f in .gitignore CLAUDE.md .claude/CLAUDE.md AGENTS.md .claude/AGENTS.md; do
   [ -e "$f" ] && [ -n "$(git status --porcelain -- "$f")" ] && cambios+=("$f")
 done
 local guardado="sin cambios para guardar"

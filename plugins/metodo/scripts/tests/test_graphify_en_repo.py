@@ -15,7 +15,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "graphify-en-repo"
 
 FALSO = r"""#!/bin/bash
 case "$1" in
-  --version) echo "graphify ${FALSO_VERSION:-0.9.65}";;
+  --version) echo "graphify ${FALSO_VERSION:-0.9.121}";;
   install)
     mkdir -p .claude/skills/graphify && echo "skill" > .claude/skills/graphify/SKILL.md
     grep -q '^## graphify' CLAUDE.md 2>/dev/null || printf '\n## graphify\nUsá graphify query antes de leer archivos.\n' >> CLAUDE.md
@@ -25,6 +25,9 @@ p = ".claude/settings.json"
 s = json.load(open(p)) if os.path.exists(p) else {}
 s.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
     {"matcher": "Glob|Grep", "hooks": [{"type": "command", "command": "graphify hook"}]})
+# Graphify 0.9.121 suma un enganche de otro evento (SessionStart) en el mismo settings.json
+s["hooks"].setdefault("SessionStart", []).append(
+    {"matcher": "compact", "hooks": [{"type": "command", "command": "graphify hook-guard compact"}]})
 json.dump(s, open(p, "w"))
 PY
     ;;
@@ -74,7 +77,7 @@ class GraphifyEnRepoTest(unittest.TestCase):
         self.git("add", *archivos)
         self.git("commit", "-q", "-m", "inicio")
 
-    def poner_falso(self, version="0.9.65"):
+    def poner_falso(self, version="0.9.121"):
         g = self.bin / "graphify"
         g.write_text(FALSO)
         g.chmod(0o755)
@@ -95,7 +98,7 @@ class GraphifyEnRepoTest(unittest.TestCase):
         self.iniciar_repo()
         rc, out = self.correr()
         self.assertEqual(rc, 1)
-        self.assertIn("uv tool install graphifyy==0.9.65", out[-1])
+        self.assertIn("uv tool install graphifyy==0.9.121", out[-1])
         self.assertTrue(out[-1].endswith("✗"))
         self.assertFalse((self.repo / ".gitignore").exists(), "no tiene que tocar nada si falta graphify")
 
@@ -156,6 +159,8 @@ class GraphifyEnRepoTest(unittest.TestCase):
         self.assertEqual((self.repo / ".gitignore").read_text().count("graphify-out/"), 1)
         local2 = json.loads((self.repo / ".claude/settings.local.json").read_text())
         self.assertEqual(len(local2["hooks"]["PreToolUse"]), 1)
+        self.assertEqual(len(local2["hooks"]["SessionStart"]), 1)
+        self.assertNotIn("SessionStart", (self.repo / ".claude/settings.json").read_text())
 
     def test_settings_json_creado_solo_por_graphify_va_a_la_papelera(self):
         self.iniciar_repo()
