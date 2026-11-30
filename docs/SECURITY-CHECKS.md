@@ -1476,3 +1476,13 @@ Revisión de solo lectura (agente `security-reviewer`, distinto del autor) del d
 - Instrucciones: piden no apuntar pruebas a producción, no pasar a plan pago sin la persona y decir el costo antes de publicar. Nada desactiva controles.
 - Falsos avisos conocidos (menor, no bloquea): como el patrón no exige palabra completa, puede saltar con un comando que nombre un servicio y diga «deploy» en otro lado (p. ej. un mensaje de commit). Frena una sola vez por sesión.
 - Escáneres de dependencias: no aplican (el cambio no agrega ni cambia dependencias ni código ejecutable).
+
+### 2026-11-30 · metodo 0.76.8 (commit b3d1ed32e95c; PR #166) — PASS
+- Alcance: `metodo` 0.76.7 → 0.76.8, los 4 hallazgos bajos de la revisión de 0.72.0 (lectura de agentes de repos clonados): `raices_agentes.py`, `mapa_lector.py`, `skill-en-agente.py` (corre en un hook), `herramientas-para.py`, pruebas nuevas, versión y `CHANGELOG.md`. Revisión de solo lectura (agente `security-reviewer`, distinto del autor); no ejecutó código.
+- Los 4 quedaron cerrados leyendo el código: solo archivos comunes con destino dentro de una carpeta confiable, tope de 64 KB y apertura sin bloqueo (FIFO); fuera de la carpeta personal se anota solo el nombre del proyecto; carpetas con `[` literales y `~otro` ignorado; lo que viene de un proyecto sale recortado y marcado como dato de terceros.
+- Segunda mirada (commit a88120b de la rama): guarda en memoria las rutas reales de las carpetas confiables porque el hook pasaba de 0,17 s a 0,67 s (quedó en 0,20 s, medido por el autor). Se mantiene el PASS: no agranda la lista de lugares confiables.
+- Cambio posterior a la revisión: solo el archivo de pruebas (fines de línea de Windows en la prueba del tope); ningún programa cambió después de a88120b.
+- Riesgo residual aceptado: la carpeta personal entera es confiable, así que un repo clonado dentro de ella puede enlazar un agente a otro archivo de esa carpeta; de ese archivo solo se usarían `name` y `description` de su encabezado (deducido del código, no probado).
+- Pruebas: controles y tests de GitHub en verde en Mac, Linux y Windows (Python 3.9 y 3.12). OK del dueño para la zona sensible: commit f700765.
+- Vía de escáneres: manual, motivo: el cambio usa solo la biblioteca estándar de Python, sin dependencias nuevas ni `package-lock.json` / `requirements.txt`; el historial de git no se revisó con escáner.
+
