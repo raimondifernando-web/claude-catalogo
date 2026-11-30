@@ -13,7 +13,8 @@ from mapa_io import IO  # noqa: E402
 
 def agente(ruta, nombre, desc="zorzal", extra=""):
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(f"---\nname: {nombre}\ndescription: {desc}\n{extra}---\ncuerpo\n", encoding="utf-8")
+    # bytes tal cual: en Windows el modo texto agrega «\r» y el tope (que es en bytes) se mediría distinto
+    ruta.write_bytes(f"---\nname: {nombre}\ndescription: {desc}\n{extra}---\ncuerpo\n".encode("utf-8"))
 
 
 class Base(unittest.TestCase):
@@ -70,6 +71,12 @@ class Lectura(Base):
             f.write("x" * 200000)
         self.assertEqual(len(ra.leer_capado(str(self.agentes / "largo.md"))), ra.MAX_BYTES)
         self.assertGreater(self.inventario()["largo.md"]["tamano_bytes"], 200000)
+
+    def test_fines_de_linea_de_windows(self):
+        (self.agentes / "win.md").write_bytes(b"---\r\nname: win\r\ndescription: x\r\n---\r\n" + b"y\r\n" * 40000)
+        texto = ra.leer_capado(str(self.agentes / "win.md"))
+        self.assertTrue(texto.startswith("---\nname: win\n"))
+        self.assertLessEqual(len(texto.encode("utf-8")), ra.MAX_BYTES)
 
     def test_raiz_anotada_afuera_sigue_valiendo_y_no_muestra_la_ruta(self):
         agente(self.fuera / "Ajeno" / ".claude" / "agents" / "pm-ajeno.md", "pm-ajeno")
