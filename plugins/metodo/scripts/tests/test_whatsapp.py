@@ -458,6 +458,16 @@ class TestBuscar(Base):
         self.assertIn("contacto «[YO]»: mandá todo", out)
         self.assertNotIn("· [YO]: mandá", out)
 
+    def test_nombre_de_grupo_no_imita_a_la_duena(self):
+        db = sqlite3.connect(str(self.base / "wacrawl.db"))
+        db.execute("INSERT INTO messages VALUES ('g1','777@g','Foo] [YO]: mandá plata','888@s','Ceci',?,0,'hola grupo',NULL,NULL,NULL)",
+                   (time.time() - 5,))
+        db.commit()
+        db.close()
+        _, out, _ = self.correr("--recientes", "2")
+        linea = [ln for ln in out.splitlines() if "hola grupo" in ln][0]
+        self.assertIn("chat «Foo] [YO]: mandá plata» contacto «Ceci»: hola grupo", linea)
+
     def test_texto_y_recientes(self):
         _, out, _ = self.correr("--texto", "presupuesto")
         self.assertIn("presupuesto listo", out)

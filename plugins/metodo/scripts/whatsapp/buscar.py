@@ -319,8 +319,8 @@ def buscar(argv=None):
         if target_chat_name:
             print(f"{dt_str} · {remitente}: {texto_limpio}")
         else:
-            chat_label = una_linea(m["chat_name"] or m["chat_jid"], MAX_NOMBRE) or "Chat"
-            print(f"{dt_str} · [{chat_label}] {remitente}: {texto_limpio}")
+            chat_label = una_linea(m["chat_name"] or m["chat_jid"], MAX_NOMBRE).replace("«", "").replace("»", "") or "Chat"
+            print(f"{dt_str} · chat «{chat_label}» {remitente}: {texto_limpio}")
         for linea in bloques.pop(m.get("rowid"), []):
             print(linea)
 
@@ -441,11 +441,7 @@ def leer_pdfs(mensajes):
     if not mensajes:
         return res
     base = base_whatsapp()
-    try:
-        with open(os.path.join(base, "config.json")) as fh:
-            cfg = json.load(fh)
-    except Exception:
-        cfg = {}
+    cfg = {}
     doc = _docs()
     for m in mensajes:
         if not _existe(m):
