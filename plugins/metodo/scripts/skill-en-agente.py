@@ -14,11 +14,20 @@ CFG = os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude"))
 INTEGRADOS_SIN_SKILL = {"claude-code-guide", "statusline-setup"}
 
 
-def _fm(path):
-    try:
-        t = open(path, encoding="utf-8", errors="ignore").read(6000)
-    except OSError:
+def _raices_agentes():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import raices_agentes
+    return raices_agentes
+
+
+def _fm(path, cwd):
+    # Un agente de un repo clonado puede ser un enlace a otro lado o un FIFO (trabaría el hook): solo archivos comunes confiables.
+    ra = _raices_agentes()
+    real = ra.leible(path, CFG, extra=(cwd,))
+    t = ra.leer_capado(real) if real else None
+    if t is None:
         return None
+    t = t[:6000]
     m = re.match(r"---\r?\n(.*?)\r?\n---", t, re.S)
     if not m:
         return None
@@ -37,19 +46,19 @@ def puede_skill(tools):
 def indice_agentes(cwd):
     """{nombre_corto: [(plugin_o_'', tools, ruta)]}"""
     idx = {}
-    pats = [(cwd + "/.claude/agents/*.md", "")]
+    cfg = glob.escape(CFG)
+    pats = [(glob.escape(cwd) + "/.claude/agents/*.md", "")]
     try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import raices_agentes
-        pats = [(r + "/*.md", "") for r in raices_agentes.raices(CFG)] + pats
+        pats = [(glob.escape(r) + "/*.md", "") for r in _raices_agentes().raices(CFG)] + pats
     except Exception:
-        pats = [(CFG + "/agents/*.md", "")] + pats
-    for p in glob.glob(CFG + "/plugins/cache/*/*/*"):
+        pats = [(cfg + "/agents/*.md", "")] + pats
+    for p in glob.glob(cfg + "/plugins/cache/*/*/*"):
         plug = p.split(os.sep)[-3]
+        p = glob.escape(p)
         pats += [(p + "/agents/**/*.md", plug), (p + "/*.md", plug)]
     for pat, plug in pats:
         for f in glob.glob(pat, recursive=True):
-            r = _fm(f)
+            r = _fm(f, cwd)
             if r:
                 idx.setdefault(r[0], []).append((plug, r[1], f))
     return idx
@@ -71,8 +80,9 @@ def tools_de(idx, subagent):
 
 def skills_conocidas(cwd):
     rutas = {}
-    for pat in (CFG + "/skills/*/SKILL.md", cwd + "/.claude/skills/*/SKILL.md",
-                CFG + "/plugins/cache/*/*/*/skills/*/SKILL.md"):
+    cfg = glob.escape(CFG)
+    for pat in (cfg + "/skills/*/SKILL.md", glob.escape(cwd) + "/.claude/skills/*/SKILL.md",
+                cfg + "/plugins/cache/*/*/*/skills/*/SKILL.md"):
         for f in glob.glob(pat):
             rutas.setdefault(os.path.basename(os.path.dirname(f)), f)
     return rutas

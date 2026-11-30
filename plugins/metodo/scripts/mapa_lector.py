@@ -275,7 +275,7 @@ def fecha_de(io: IO, ruta: Path) -> str:
     return ""
 
 
-def ficha_md(io: IO, ruta: Path, nombre_defecto: str) -> Dict[str, Any]:
+def ficha_md(io: IO, ruta: Path, nombre_defecto: str, capado: bool = False) -> Dict[str, Any]:
     """
     Lee el frontmatter de un SKILL.md / agente .md. Devuelve solo metadatos:
     nombre, descripción (recortada a 300), bytes de la descripción completa, tamaño,
@@ -290,7 +290,11 @@ def ficha_md(io: IO, ruta: Path, nombre_defecto: str) -> Dict[str, Any]:
         t_bytes = io.tamano(ruta)
         ficha["tamano_bytes"] = t_bytes if t_bytes is not None else 0
         ficha["fecha_modificacion"] = fecha_de(io, ruta)
-        contenido = io.leer_texto(ruta)
+        if capado:   # agentes: pueden venir de un repo clonado (tope de 64 KB; io.tamano ya registró el archivo)
+            import raices_agentes
+            contenido = raices_agentes.leer_capado(str(ruta))
+        else:
+            contenido = io.leer_texto(ruta)
         if contenido is not None:
             fm = parse_yaml_frontmatter(contenido)
             # parse_yaml_frontmatter recorta a 300; para el peso real se mide aparte
@@ -456,13 +460,16 @@ def inventariar_agentes(io: IO) -> List[Dict[str, Any]]:
             if real in vistos:
                 continue
             vistos.add(real)
+            if raices_agentes.leible(str(e.ruta), claude_dir=cd) is None:   # enlace afuera, FIFO o roto: no se lee
+                continue
             agente_file = e.ruta
             _cuerpo_agente(io, items, agente_file, raices_agentes.raiz_de(str(agente_file), claude_dir=cd))
     return items
 
 
 def _cuerpo_agente(io: IO, items: List[Dict[str, Any]], agente_file, raiz: str) -> None:
-    f = ficha_md(io, agente_file, agente_file.stem)
+    f = ficha_md(io, agente_file, agente_file.stem, capado=True)
+    base, ruta = str(io.claude_dir.parent), str(agente_file)
     item = {
         "nombre": f["nombre"],
         "archivo": agente_file.name,
@@ -475,7 +482,8 @@ def _cuerpo_agente(io: IO, items: List[Dict[str, Any]], agente_file, raiz: str) 
         "tamano_bytes": f["tamano_bytes"],
         "fecha_modificacion": f["fecha_modificacion"],
         "raiz": raiz,
-        "ruta": str(agente_file).replace(str(io.claude_dir.parent), "~", 1),
+        # fuera de la carpeta personal, nunca la ruta absoluta
+        "ruta": "~" + ruta[len(base):] if ruta.startswith(base.rstrip(os.sep) + os.sep) else f"{raiz}/{agente_file.name}",
     }
     item.update(campos_uso_vacios())
     items.append(item)
