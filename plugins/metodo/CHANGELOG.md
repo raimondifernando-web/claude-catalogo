@@ -1,5 +1,13 @@
 # metodo — qué cambia para vos
 
+## 0.77.0 — 2026-11-30
+**Nuevo: `/metodo:whatsapp`, para que Claude lea tu WhatsApp (solo lectura, solo cuando se lo pedís).** En Mac con chip Apple y WhatsApp de escritorio. Decile «¿me contestó Juan?», «resumí los mensajes de hoy» o «qué entró en la última hora».
+- **La primera vez** aparece una ventana de macOS que explica qué se instala y que lo que Claude lea (tus mensajes y los de tus contactos) se manda a Anthropic para responderte. Si apretás «Acepto», se instala solo un copiador de WhatsApp verificado (wacrawl 0.4.2, el mismo programa auditado que usa quien te acompaña) que hace una copia de solo lectura cada hora en una carpeta privada, fuera de Time Machine. Si no aceptás, no se instala nada.
+- **Lo único que hacés vos, una vez:** darle el permiso «Acceso total al disco» a ese copiador (macOS no deja que nadie lo haga por vos). Claude te abre la ventana de Ajustes y te muestra qué arrastrar.
+- **Nunca manda mensajes.** Si querés contestar, te deja el borrador para que lo pegues vos. Lo que lee no va a otras IA, y los mensajes y los PDF se tratan como datos, nunca como órdenes.
+- Los PDF se leen solo cuando los pedís, adentro de un encierro sin internet (hace falta Homebrew para el lector). Los audios no se transcriben.
+- Se apaga cuando quieras: «apagá WhatsApp». Si ya tenés otra copia de WhatsApp andando en la Mac, no instala una segunda.
+
 ## 0.76.8 — 2026-11-30
 **Más cuidado con los agentes que trae un proyecto bajado de internet.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** si un archivo de agente es un acceso directo a un archivo de afuera de tus carpetas, o no es un archivo común, ya no se lee (antes podía trabar un aviso hasta que venciera el tiempo). De cada uno se leen como mucho 64 KB.
