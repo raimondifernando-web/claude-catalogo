@@ -19,6 +19,7 @@ está bajo la carpeta personal, la config o una raíz anotada; `leer_capado()` l
 Si falta, la única raíz es <config>/agents. La variable RAICES_AGENTES (rutas separadas por «:», en Windows por «;») manda sobre todo.
 Todas las funciones aceptan `claude_dir` (por defecto ~/.claude): así las pruebas usan una config temporal sin tocar la real.
 """
+import functools
 import glob
 import os
 import stat
@@ -77,6 +78,13 @@ def _dentro(real, carpeta):
     return os.path.normcase(real).startswith(c)
 
 
+@functools.lru_cache(maxsize=32)
+def _reales(carpetas):
+    """Ruta real de cada carpeta, sin la raíz del disco. Guardado: el hook pregunta una vez por cada agente instalado."""
+    reales = [os.path.realpath(c) for c in carpetas if c]
+    return tuple(c for c in reales if os.path.dirname(c) != c)
+
+
 def _confiables(cd, extra=()):
     """Carpetas (ruta real) donde puede vivir el destino de un agente: la personal, la config y lo que la persona anotó
     (de un patrón, solo la parte fija anterior al primer comodín: lo que escribió ella, no lo que trae un repo)."""
@@ -92,8 +100,7 @@ def _confiables(cd, extra=()):
             while any(c in fijo[len(base):] for c in "*?["):
                 fijo = os.path.dirname(fijo)
         out.append(fijo)
-    reales = [os.path.realpath(c) for c in out if c]
-    return [c for c in reales if os.path.dirname(c) != c]   # la raíz del disco no cuenta
+    return _reales(tuple(out))
 
 
 def leible(ruta, claude_dir=None, extra=()):
