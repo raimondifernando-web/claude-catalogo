@@ -362,10 +362,14 @@ def instalar(bajar_fn=None, correr_fn=None, poppler=True):
         raise RuntimeError("ya hay otra copia de WhatsApp andando en esta Mac: no instalo una segunda")
     lineas = []
     preparar_carpeta(correr_fn)
-    import fcntl
+    try:
+        import fcntl   # solo Mac/Linux; la pieza es de Mac (en Windows no hay launchd: ver estado())
+    except ImportError:
+        fcntl = None
     candado = os.open(ruta(".instalar.lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(candado, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if fcntl:
+            fcntl.flock(candado, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         os.close(candado)
         raise RuntimeError("ya hay una instalación en curso")
