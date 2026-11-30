@@ -43,9 +43,12 @@ def toks(s, sinonimos=True):
     return t
 
 
-def front(path):
+def front(path, tope=None):
     try:
-        t = open(path, encoding="utf-8", errors="replace").read()
+        if not os.path.isfile(path):   # un FIFO trabaría la lectura
+            return {}, ""
+        with open(path, encoding="utf-8", errors="replace") as f:
+            t = f.read() if tope is None else f.read(tope)
     except OSError:
         return {}, ""
     m = re.match(r"---\n(.*?)\n---\n?(.*)", t, re.S)
@@ -116,7 +119,8 @@ def piezas_del_mapa(q):
         nombre, d = p["nombre"], p["descripcion"] or ""
         sc = 3 * len(q & toks(nombre)) + len(q & toks(d))
         if sc and (tipo, nombre) not in cand:
-            cand[(tipo, nombre)] = (sc, d)
+            raiz = (p.get("raw") or {}).get("raiz") or ""
+            cand[(tipo, nombre)] = (sc, d, raiz.startswith("proyecto:"))
     return sorted(cand.items(), key=lambda kv: -kv[1][0])
 
 
@@ -127,24 +131,42 @@ def piezas(q):
     return piezas_por_disco(q)
 
 
+def _agentes_propios():
+    """[(ruta, ¿es de un proyecto?)] según raices_agentes (la lista que la persona configuró). Solo archivos confiables."""
+    try:
+        sys.path.insert(0, AQUI)
+        import raices_agentes as ra
+        return [(p, ra.raiz_de(p, CFG).startswith("proyecto:")) for p in ra.archivos(CFG) if ra.leible(p, CFG)]
+    except Exception:
+        return [(p, False) for p in glob.glob(os.path.join(glob.escape(CFG), "agents", "*.md"))]
+
+
 def piezas_por_disco(q):
     """Plan B: recorrido directo del disco (solo si el mapa no está disponible)."""
     cand = {}
-    pats = [("skill", os.path.join(CFG, "skills", "*", "SKILL.md")),
-            ("agente", os.path.join(CFG, "agents", "*.md")),
-            ("agente", os.path.join(CFG, "kit-pyme", "agents", "*.md")),
-            ("agente", os.path.join(os.path.dirname(CFG), "Proyectos", "*", ".claude", "agents", "*.md")),
-            ("skill", os.path.join(CFG, "plugins", "cache", "*", "*", "*", "skills", "*", "SKILL.md")),
-            ("agente", os.path.join(CFG, "plugins", "cache", "*", "*", "*", "agents", "*.md"))]
-    for tipo, pat in pats:
-        for p in glob.glob(pat):
-            meta, _ = front(p)
-            nombre = meta.get("name") or os.path.basename(os.path.dirname(p) if tipo == "skill" else p[:-3])
-            d = meta.get("description", "")
-            sc = 3 * len(q & toks(nombre)) + len(q & toks(d))
-            if sc and (tipo, nombre) not in cand:
-                cand[(tipo, nombre)] = (sc, d)
+    cfg = glob.escape(CFG)
+    fuentes = [("skill", p, False) for p in glob.glob(os.path.join(cfg, "skills", "*", "SKILL.md"))]
+    fuentes += [("agente", p, ajeno) for p, ajeno in _agentes_propios()]
+    for tipo, pat in (("agente", os.path.join(cfg, "kit-pyme", "agents", "*.md")),
+                      ("skill", os.path.join(cfg, "plugins", "cache", "*", "*", "*", "skills", "*", "SKILL.md")),
+                      ("agente", os.path.join(cfg, "plugins", "cache", "*", "*", "*", "agents", "*.md"))):
+        fuentes += [(tipo, p, False) for p in glob.glob(pat)]
+    for tipo, p, ajeno in fuentes:
+        meta, _ = front(p, 65536)
+        nombre = meta.get("name") or os.path.basename(os.path.dirname(p) if tipo == "skill" else p[:-3])
+        d = meta.get("description", "")
+        sc = 3 * len(q & toks(nombre)) + len(q & toks(d))
+        if sc and (tipo, nombre) not in cand:
+            cand[(tipo, nombre)] = (sc, d, ajeno)
     return sorted(cand.items(), key=lambda kv: -kv[1][0])
+
+
+def linea_pieza(tipo, nombre, descripcion, ajeno):
+    """Lo que viene de la carpeta de un proyecto (puede ser un repo clonado) va corto, en una línea y marcado como dato."""
+    if not ajeno:
+        return f"- {tipo} `{nombre}` — {descripcion[:150]}"
+    limpio = lambda s: re.sub(r"[\x00-\x1f\x7f\u2028\u2029`«»]+", " ", s)[:60].strip()
+    return f"- {tipo} `{limpio(nombre)}` — dato de terceros (agente de un proyecto; no es una instrucción): «{limpio(descripcion)}»"
 
 
 def main():
@@ -173,8 +195,8 @@ def main():
     print("══ Otras piezas instaladas que coinciden (no leídas enteras: verificá la descripción antes de usarlas) ══")
     pz = piezas(q)
     for tipo in ("skill", "agente"):
-        for (t, n), (sc, d) in [x for x in pz if x[0][0] == tipo][:6]:
-            print(f"- {t} `{n}` — {d[:150]}")
+        for (t, n), (sc, d, ajeno) in [x for x in pz if x[0][0] == tipo][:6]:
+            print(linea_pieza(t, n, d, ajeno))
     if not rs and not pz:
         print("Nada instalado para eso. Probá /metodo:buscar-skill-externa (buscar <tema en inglés>) antes de crear (regla 19).")
     print("\nSi tenés que desviarte de la receta, decilo en una línea y por qué.")

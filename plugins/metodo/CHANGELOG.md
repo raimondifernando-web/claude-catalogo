@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.76.8 — 2026-11-30
+**Más cuidado con los agentes que trae un proyecto bajado de internet.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** si un archivo de agente es un acceso directo a un archivo de afuera de tus carpetas, o no es un archivo común, ya no se lee (antes podía trabar un aviso hasta que venciera el tiempo). De cada uno se leen como mucho 64 KB.
+- El mapa de tus piezas ya no anota la ruta completa de un proyecto que está fuera de tu carpeta personal: solo el nombre de esa carpeta.
+- Las carpetas con `[` en el nombre ahora se leen bien, y en la lista de carpetas de agentes `~otra-persona` se ignora (solo valen `~` y `~/…`).
+- Al buscar qué hay instalado, las descripciones de agentes de un proyecto salen recortadas y marcadas como dato de terceros, no como instrucciones.
+
 ## 0.76.7 — 2026-11-29
 **El mapa de tu código («mapeá este repo») pasa a Graphify 0.9.121.** Si ya lo usás, una sola vez en la Terminal: `uv tool install --force graphifyy==0.9.121` (el programa te lo dice si falta).
 - **Qué cambia:** la versión nueva instala además un aviso al volver de una compactación; `graphify-en-repo` ahora lo muda, junto con los demás, a la configuración personal (`settings.local.json`) para que no viaje con el proyecto. Si tu proyecto solo tiene `AGENTS.md` (sin `CLAUDE.md`), también guarda ese archivo.
