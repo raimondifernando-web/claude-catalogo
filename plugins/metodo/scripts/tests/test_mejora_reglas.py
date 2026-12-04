@@ -216,7 +216,7 @@ class CicloDeEstados(Base):
         rc, out = self.correr("confirmar", i, "--revisor", "b", "--evidencia", "es a propósito")
         self.assertEqual(rc, 0, out)                      # descartar no exige que la medición deje de verlo
         self.correr("ciclo")
-        self.assertEqual(self.reg()[i]["como"], "descartado")
+        self.assertEqual((self.reg()[i]["estado"], self.reg()[i]["como"]), ("cerrado", "descartado"))
 
     def test_json_para_el_circuito(self):
         i = self.preparar()
@@ -260,6 +260,26 @@ class NotaLocal(Base):
         self.correr("rechazar", k, "--motivo", "eso no es un ajuste", "--revisor", "b")
         self.assertFalse((self.cfg / "rules" / "metodo-locales.md").exists())
         self.assertNotIn("nota_pendiente", self.reg()[k])
+
+    def test_ruta_rota_del_paquete_se_resuelve_con_nota_local_sin_trabarse(self):
+        (self.cfg / "CLAUDE.md").write_text(
+            "# Ficha\n<!-- reglas-del-metodo:inicio -->\nLeer `~/tampoco/existe.md`\n<!-- reglas-del-metodo:fin -->\n",
+            encoding="utf-8")
+        self.correr("ciclo")
+        k = [x for x in self.ids("ruta:") if self.reg()[x]["origen"] == "paquete"][0]
+        self.correr("nota-local", k, "--texto", "La ruta de la regla vive en otra carpeta acá.", "--por", "a")
+        rc, out = self.correr("confirmar", k, "--revisor", "b", "--evidencia", "leí el texto")
+        self.assertEqual(rc, 0, out)                       # el bloque sigue igual a propósito: no vuelve a abierto
+        self.assertIn("otra carpeta", (self.cfg / "rules" / "metodo-locales.md").read_text(encoding="utf-8"))
+        self.correr("ciclo")
+        self.assertEqual(self.reg()[k]["estado"], "cerrado")  # el ciclo siguiente no lo reabre
+
+    def test_el_revisor_ve_el_texto_entero_que_se_va_a_escribir(self):
+        k = self.anotar()
+        self.correr("nota-local", k, "--texto", "Línea uno del ajuste.\nLínea dos que nadie leería.", "--por", "a")
+        _, out = self.correr("hallazgos")
+        self.assertIn("TEXTO QUE SE VA A ESCRIBIR", out)
+        self.assertIn("| Línea dos que nadie leería.", out)
 
     def test_copias_previas_con_tope(self):
         for i in range(8):

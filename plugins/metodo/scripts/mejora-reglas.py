@@ -419,6 +419,8 @@ def fusionar(reg: dict, medidos: list) -> tuple:
             reg[h["id"]] = e = {**h, "estado": "abierto", "visto_primero": f, "rechazos": 0, "fuente": "medicion"}
             nuevos += 1
             nota(e, "detectado")
+        elif e.get("estado") == "cerrado" and e.get("fuente") != "medicion":
+            pass    # descartado o resuelto con nota local: el detector lo sigue viendo a propósito
         elif e.get("estado") == "cerrado":
             e.update(estado="abierto", volvio=e.get("volvio", 0) + 1, rechazos=0)
             e.pop("trabado", None)
@@ -481,6 +483,13 @@ def cmd_hallazgos(a) -> int:
     for k, e in sorted(lista):
         marca = " · TRABADO" if e.get("trabado") else ""
         print(f"{e.get('estado'):<11} {e.get('origen', 'propio'):<8} {k}{marca}\n    {e.get('titulo')}\n    evidencia: {e.get('evidencia')}")
+        if e.get("estado") == "a-confirmar":
+            if e.get("nota_pendiente"):
+                print("    TEXTO QUE SE VA A ESCRIBIR en rules/metodo-locales.md (el revisor lo lee entero y lo cita):")
+                for linea in str(e["nota_pendiente"]).splitlines() or [""]:
+                    print(f"    | {linea}")
+            elif e.get("arreglo"):
+                print(f"    arreglo: {e.get('arreglo')}")
     if not reg:
         print("Sin hallazgos todavía (corré: mejora-reglas.py ciclo).")
     return 0
@@ -529,7 +538,9 @@ def cmd_confirmar(a) -> int:
         if not a.revisor.strip() or a.revisor.strip().lower() == str(e.get("arreglado_por", "")).strip().lower():
             print("Falta: el revisor tiene que ser distinto de quien arregló (un segundo par de ojos) ✗")
             return 2
-        if e.get("accion") != "descartar" and _sigue_medido(e):
+        # Con nota local el texto del paquete sigue igual (el ajuste va a rules/metodo-locales.md):
+        # volver a medir lo vería siempre. Se cierra como resuelto localmente y no se reabre solo.
+        if e.get("accion") != "descartar" and not e.get("nota_pendiente") and _sigue_medido(e):
             e.update(estado="abierto", rechazos=e.get("rechazos", 0) + 1, medicion="lo-ve")
             if e["rechazos"] >= RECHAZOS_TRABA:
                 e["trabado"] = True
@@ -540,6 +551,8 @@ def cmd_confirmar(a) -> int:
         aplicado = ""
         if e.get("nota_pendiente"):
             aplicado = " · " + escribir_nota_local(e, e.pop("nota_pendiente"))
+            if e.get("fuente") == "medicion":
+                e["fuente"] = "medicion-nota-local"
         como = "descartado" if e.get("accion") == "descartar" else "confirmado"
         if como == "descartado" and e.get("fuente") == "medicion":
             e["fuente"] = "medicion-descartada"     # no se reabre solo; se ve con `hallazgos --todos`
