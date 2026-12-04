@@ -59,7 +59,7 @@ DECISOR = "pplx-decider-v1.3"                 # fijado: el alias «latest» pued
 PRECIO_DECISOR = 0.02 / 1e6                   # US$ por token de ENTRADA (la salida no se cobra; doc decisions-post, 2026-12-04)
 CORTES = {"verificable": 0.5, "contradice": 0.6, "respalda": 0.7, "floja": 0.4}   # puntos de partida de la receta, no valores probados
 A_REVISAR = ("floja", "sin respaldo", "contradicha", "sin cita")
-MAX_FRASES, MAX_REVISAR, TOPE_VERIFICAR = 40, 3, 0.05
+MAX_FRASES, MAX_REVISAR, TOPE_VERIFICAR, MAX_LINEA = 40, 3, 0.05, 4000
 # --office: skill incorporada «office» (docs.perplexity.ai/docs/agent-api/skills): arma el archivo en la zona de código, siempre en segundo plano.
 OFFICE = ("xlsx", "pdf", "docx", "pptx")
 MAX_ARCHIVOS, MAX_BYTES_ARCHIVO = 10, 50 * 1024 * 1024
@@ -526,7 +526,7 @@ def normalizar_citas(texto, fuentes):
     def cambiar(m):
         n = por_url.get(m.group(2).rstrip("/"))
         return "%s [%d]" % (m.group(1), n) if n is not None else "%s (%s)" % (m.group(1), m.group(2))
-    return ENLACE.sub(cambiar, texto.replace("**", ""))
+    return "\n".join(ENLACE.sub(cambiar, l) if len(l) <= MAX_LINEA else l for l in texto.replace("**", "").split("\n"))
 
 
 def partir_frases(texto):
@@ -535,6 +535,8 @@ def partir_frases(texto):
     for parrafo in re.split(r"\n\s*\n", texto.replace("**", "")):
         lineas = [l for l in parrafo.split("\n") if l.strip() and not l.lstrip().startswith(("#", "|", "```", ">"))]
         for linea in lineas:
+            if len(linea) > MAX_LINEA:      # texto hostil: las expresiones de abajo crecen al cuadrado con el largo de la línea
+                continue
             cuerpo = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", linea)
             cuerpo = MARCAS_ANTES_DEL_PUNTO.sub(r"\2\1", cuerpo)
             for m in FRASE.finditer(cuerpo):
@@ -669,7 +671,9 @@ def verificar_fuentes(r, texto, llave):
             lugar = ubicar(texto, p[1]) if p[4] != "reescrita" else None
             if lugar:
                 texto = texto[:lugar[1]] + " [⚠ %s]" % p[2] + texto[lugar[1]:]
-    except Salida as e:
+    except (Salida, ValueError, TypeError, AttributeError, KeyError) as e:
+        if not isinstance(e, Salida):
+            e = Salida(67, "respuesta inesperada (%s)" % e.__class__.__name__)
         avisos.append("la verificación de fuentes se cortó (%s): lo que no llegó a revisarse quedó sin marcar" % limpiar(e.mensaje, llave)[:160])
     finally:
         if pedidos:
@@ -730,7 +734,16 @@ def _bajar(llave, ruta, destino):
         raise Salida(67, "no pude bajar un archivo (%s)" % e.__class__.__name__)
 
 
-def bajar_archivos(r, llave, carpeta, avisos):
+def _cuarentena(ruta):
+    """Marca de cuarentena de macOS: Gatekeeper pregunta antes de abrir algo bajado de internet. Si no se puede, sigue."""
+    try:
+        subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", "0081;%08x;perplexity;" % int(time.time()), ruta],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def bajar_archivos(r, llave, carpeta, avisos, formato=None):
     """Baja los archivos que el agente entregó (share_file) a carpeta. Devuelve la lista de rutas."""
     rid = urllib.parse.quote(str(r.get("id", "")), safe="")
     try:
@@ -751,9 +764,14 @@ def bajar_archivos(r, llave, carpeta, avisos):
         if not ID_OK.match(fid):
             avisos.append("un archivo vino con un id inválido y no se bajó")
             continue
-        destino = _nombre_seguro(x.get("filename"), carpeta)
+        nombre = str(x.get("filename") or "")
+        if formato and not nombre.lower().endswith("." + formato):
+            avisos.append("no se bajó «%s»: se pidió %s y no se aceptan otros tipos de archivo" % (limpiar(os.path.basename(nombre))[:80], formato))
+            continue
+        destino = _nombre_seguro(nombre, carpeta)
         try:
             _bajar(llave, "/v1/agent/%s/files/%s/content" % (rid, urllib.parse.quote(fid, safe="")), destino)
+            _cuarentena(destino)
             rutas.append(destino)
         except Salida as e:
             avisos.append("no se bajó «%s»: %s" % (os.path.basename(destino), limpiar(e.mensaje, llave)[:120]))
@@ -783,13 +801,19 @@ def entregar(r, llave, salida, es_json, herr, peor, nivel_corrido, avisos, verif
         if not _fuentes_num(r):
             avisos.append("--verificar-fuentes: la respuesta no trajo resultados de búsqueda numerados; no hay contra qué verificar")
         else:
-            texto, informe, av, gasto_v = verificar_fuentes(r, texto, llave)
-            numeradas = _fuentes_num(r)
-            avisos.extend(av)
-            err("Verificación de fuentes: costo %s." % usd(gasto_v))
+            try:
+                texto, informe, av, gasto_v = verificar_fuentes(r, texto, llave)
+                numeradas = _fuentes_num(r)
+                avisos.extend(av)
+                err("Verificación de fuentes: costo %s." % usd(gasto_v))
+            except Exception as e:      # la respuesta ya está pagada: se entrega igual, sin verificar
+                avisos.append("la verificación de fuentes falló (%s): se entrega la respuesta sin verificar" % e.__class__.__name__)
     archivos = []
     if office and estado == "completed":
-        archivos = bajar_archivos(r, llave, os.path.dirname(os.path.abspath(salida)) if salida else os.getcwd(), avisos)
+        try:
+            archivos = bajar_archivos(r, llave, os.path.dirname(os.path.abspath(salida)) if salida else os.getcwd(), avisos, office)
+        except Exception as e:
+            avisos.append("no se pudieron bajar los archivos (%s): siguen en Perplexity; reintentá más tarde" % e.__class__.__name__)
         for x in archivos:
             err("Archivo: %s" % x)
     destino = CA.escribir_respuesta(_salida_texto(texto, _fuentes(r), es_json, numeradas) + (("\n" + informe) if informe else ""), salida, avisos)
@@ -956,6 +980,8 @@ def cmd_correr(a):
     if a.verificar_fuentes:
         err("Con verificación de fuentes: cada frase contra su fuente (API Decisions) y hasta %d búsquedas nuevas; tope propio %s, incluido en el peor caso." % (
             MAX_REVISAR, usd(TOPE_VERIFICAR)))
+    if cuerpo.get("background"):
+        err("En segundo plano la respuesta (y lo que mandes con --entrada) queda guardada en Perplexity hasta que se trae: sin eso no se puede traer.")
     if a.office:
         err("Con --office %s: el archivo lo arma Perplexity en su zona de código y se baja al traer el resultado." % a.office)
     if piezas:
@@ -1073,13 +1099,19 @@ def cmd_resultado(a):
             err("Falta: traer el resultado ✗")
             return 2
         time.sleep(10)
-    info = _cerrar_pendiente(rid) or info
     verificar = bool(info.get("verificar")) and r.get("status") == "completed"
     office = info.get("office") if info.get("office") in OFFICE else None
-    rid_v = reservar(TOPE_VERIFICAR) if verificar else None   # la reserva del segundo plano ya se cerró: la verificación reserva la suya
+    avisos, rid_v = [], None
+    if verificar:   # se reserva ANTES de cerrar el pendiente: si el tope no alcanza, se entrega igual, sin verificar (nunca se pierde lo pagado)
+        try:
+            rid_v = reservar(TOPE_VERIFICAR)
+        except Salida as e:
+            verificar = False
+            avisos.append("no se verificaron las fuentes: %s" % e.mensaje.replace("Falta: ", "").rstrip(" ✗"))
+    info = _cerrar_pendiente(rid) or info
     try:
         return entregar(r, llave, a.salida, bool(info.get("json")), info.get("herramienta", "otra"), float(info.get("peor", 0)),
-                        str(r.get("effort") or info.get("nivel", "")), [], verificar=verificar, office=office)
+                        str(r.get("effort") or info.get("nivel", "")), avisos, verificar=verificar, office=office)
     finally:
         liberar(rid_v)
 

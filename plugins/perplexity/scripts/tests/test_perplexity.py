@@ -78,7 +78,8 @@ class Falso(BaseHTTPRequestHandler):
             if Falso.modo == "sin_archivos":
                 return self._json(200, {"object": "list", "data": []})
             return self._json(200, {"object": "list", "data": [{"id": "file-1", "filename": "../../informe mercado.xlsx", "bytes": 9, "object": "file"},
-                                                               {"id": "../malo", "filename": "x.pdf", "bytes": 1, "object": "file"}]})
+                                                               {"id": "../malo", "filename": "x.xlsx", "bytes": 1, "object": "file"},
+                                                               {"id": "file-3", "filename": "abrime.terminal", "bytes": 1, "object": "file"}]})
         if "/files/" in self.path and self.path.endswith("/content"):
             datos = b"PK\x03\x04xlsx"
             self.send_response(200); self.send_header("content-type", "application/octet-stream")
@@ -623,6 +624,8 @@ class TestOffice(Base):
             self.assertEqual(f.read(), "ya estaba")
         self.assertIn("Archivo: " + nuevo, err)
         self.assertIn("id inválido", err)
+        self.assertIn("no se aceptan otros tipos", err)
+        self.assertFalse(any("file-3" in g[0] for g in Falso.gets))
         self.assertFalse(any("malo" in g[0] and "content" in g[0] for g in Falso.gets))
         self.assertEqual(sorted(os.listdir(carpeta)), ["informe mercado-2.xlsx", "informe mercado.xlsx", "resumen.md"])
 
@@ -646,6 +649,32 @@ class TestOffice(Base):
         self.assertEqual(Falso.posts, [])
         cod, _o, err = self.correr(self.pedido, "--office", "pdf", "--nivel", "high", "--tope-usd", "0.6")
         self.assertEqual(cod, 2, err)
+
+
+class TestRevisionSeguridad2(Base):
+    def test_tope_agotado_al_traer_entrega_igual_y_anota(self):
+        Falso.modo = "citas"
+        self.correr(self.pedido, "--nivel", "fast", "--verificar-fuentes", "--segundo-plano")
+        os.makedirs(os.path.dirname(self.registro), exist_ok=True)
+        with open(self.registro, "a", encoding="utf-8") as f:      # el día ya va casi en el tope
+            f.write(json.dumps({"ts": int(time.time()), "herramienta": "research", "costo_usd": 2.97, "ok": True, "origen": "puerta"}) + "\n")
+        cod, out, err = self.correr("--resultado", "resp_fondo-1")
+        self.assertEqual(cod, 3, err)
+        self.assertIn("no se verificaron las fuentes", err)
+        self.assertIn("100 millones", out)                               # la respuesta pagada se entrega
+        self.assertEqual([c for ruta, c, _h in Falso.posts if ruta == "/v1/decisions"], [])
+        self.assertTrue(any(r.get("id") == "resp_fondo-1" for r in self.gasto()))   # y su costo queda anotado
+
+    def test_linea_hostil_no_cuelga(self):
+        import importlib.machinery, importlib.util
+        os.environ.setdefault("PERPLEXITY_URL", "http://127.0.0.1:%d" % self.puerto)
+        cargador = importlib.machinery.SourceFileLoader("pp_mod", PP)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("pp_mod", cargador))
+        cargador.exec_module(mod)
+        t0 = time.time()
+        mod.partir_frases("dato " + "[1]" * 30000 + "\n\nfrase normal con un dato verificable del mercado [1].")
+        mod.normalizar_citas("[a](https://x.com/" + "a" * 50000, {})
+        self.assertLess(time.time() - t0, 5)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
