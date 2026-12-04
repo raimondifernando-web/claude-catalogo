@@ -13,6 +13,8 @@ Uso:
   perplexity <pedido.txt> [--nivel fast|low|medium|high|xhigh|ultra] [--version AAAA-MM-DD.N] [--esquema esquema.json]
              [--segundo-plano] [--finanzas] [--leer-url] [--sandbox] [--max-pasos N] [--max-salida N] [--tope-usd N]
              [--entrada archivo --archivos-publicos] [--salida archivo] [--ensayo]
+             [--verificar-fuentes]        (cada frase contra la fuente que cita, con la API Decisions; las flojas se buscan de nuevo)
+             [--office xlsx|pdf|docx|pptx] (Perplexity arma el archivo en su zona de código; siempre en segundo plano, nivel medium por defecto)
   perplexity --resultado <id> [--esperar N] [--salida archivo]   (trae lo que quedó en segundo plano y anota el costo)
   perplexity --estado            (gasto de hoy/mes de esta puerta, topes, si hay llave; no la usa)
   perplexity --probar            (consulta mínima real, nivel fast: ~US$0,001-0,002; cierra con «listo ✓»)
@@ -32,6 +34,12 @@ Topes (solo lo de esta puerta; el conector MCP no cuenta): por corrida US$0,50 (
   con candado y reservas para varias sesiones a la vez. El peor caso por nivel es ESTIMADO (Perplexity no cobra por adelantado): se limita
   con --max-salida y --max-pasos (xhigh/ultra: 60 pasos salvo --max-pasos) y el gasto real sale de usage.cost.total_cost. Registro: el mismo
   ~/.cerebro/perplexity-gasto.jsonl del conector (o ~/.claude/metodo/…), con "origen": "puerta"; nunca la pregunta, la respuesta ni la llave.
+Verificar fuentes (--verificar-fuentes, receta oficial «Judge Citation Accuracy»): hasta 40 frases, cada una contra el fragmento de la fuente
+  que cita (modelo de decisión fijado pplx-decider-v1.3, US$0,02 por millón de tokens de entrada); las flojas, sin cita o contradichas se buscan de nuevo
+  en nivel fast (hasta 3) y la reescritura se usa solo si su fuente la respalda. Lo que no se confirma queda marcado con ⚠. Tope propio
+  US$0,05, sumado al peor caso de la corrida. Son probabilidades, no prueba: lo importante se mira en la fuente.
+Archivos (--office): skill incorporada office de Perplexity; el archivo se baja al traer el resultado a la carpeta de --salida (o la actual),
+  sin pisar nada, con nombre saneado, hasta 10 archivos de 50 MB. En segundo plano no se manda store false (no se podría traer: 404).
 Salidas: 0 ok · 2 en segundo plano / sin terminar · 3 respuesta cortada/vacía/sin costo · 64 uso o archivos rechazados · 65 frenado por tope
   o privacidad · 66 sin llave · 67 error de API/red · 68 tope diario/mensual agotado."""
 import argparse, datetime, fcntl, pwd, importlib.machinery, importlib.util, json, math, os, re, socket, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, uuid
@@ -43,7 +51,18 @@ NIVELES = ("fast", "low", "medium", "high", "xhigh", "ultra")
 HERRAMIENTA = {"fast": "ask", "medium": "reason", "high": "research", "low": "low", "xhigh": "xhigh", "ultra": "ultra"}   # = el conector
 # Peor caso ESTIMADO por nivel (US$), con lo medido (fast ~0,002 · medium ~0,09 · high ~0,22, 2026-12-04) y margen; xhigh/ultra sin medir.
 PEOR = {"fast": 0.01, "low": 0.05, "medium": 0.20, "high": 0.50, "xhigh": 2.00, "ultra": 3.00}
-EXTRA = {"finanzas": 0.05, "leer_url": 0.01, "sandbox": 0.09}    # finance_search US$0,005 c/u · fetch_url US$0,0005 · sandbox US$0,03 cada 20 min
+EXTRA = {"finanzas": 0.05, "leer_url": 0.01, "sandbox": 0.09,    # finance_search US$0,005 c/u · fetch_url US$0,0005 · sandbox US$0,03 cada 20 min
+         "verificar": 0.05}                                        # = TOPE_VERIFICAR: Decisions + hasta MAX_REVISAR búsquedas nuevas en nivel fast
+# --verificar-fuentes: receta oficial «Judge Citation Accuracy» (docs.perplexity.ai/docs/cookbook/examples/decisions-api-answer-gate, 2026-12-04).
+# Cada frase se puntúa contra el fragmento de la fuente que cita (API Decisions: probabilidades, no prosa); las flojas vuelven a buscarse.
+DECISOR = "pplx-decider-v1.3"                 # fijado: el alias «latest» puede cambiar de modelo sin aviso
+PRECIO_DECISOR = 0.02 / 1e6                   # US$ por token de ENTRADA (la salida no se cobra; doc decisions-post, 2026-12-04)
+CORTES = {"verificable": 0.5, "contradice": 0.6, "respalda": 0.7, "floja": 0.4}   # puntos de partida de la receta, no valores probados
+A_REVISAR = ("floja", "sin respaldo", "contradicha", "sin cita")
+MAX_FRASES, MAX_REVISAR, TOPE_VERIFICAR = 40, 3, 0.05
+# --office: skill incorporada «office» (docs.perplexity.ai/docs/agent-api/skills): arma el archivo en la zona de código, siempre en segundo plano.
+OFFICE = ("xlsx", "pdf", "docx", "pptx")
+MAX_ARCHIVOS, MAX_BYTES_ARCHIVO = 10, 50 * 1024 * 1024
 PASOS_LARGOS = 60                             # xhigh (300 por defecto) y ultra (sin tope publicado): se cortan acá salvo --max-pasos
 TOPE_CORRIDA, TOPE_CORRIDA_MAX = 0.50, 3.00
 TOPE_DIARIO, TOPE_MES = 3.00, 15.00
@@ -456,7 +475,13 @@ def _costo(r):
     return float(v) if isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 else None
 
 
-def _salida_texto(texto, fuentes, es_json):
+def _salida_texto(texto, fuentes, es_json, numeradas=None):
+    if numeradas:                          # con --verificar-fuentes las marcas [n] del texto son el número del resultado de búsqueda
+        lin = ["", "Fuentes (leídas el %s; el número es el de las marcas [n] del texto):" % hoy_str()]
+        for n in sorted(numeradas):
+            u, _s, t = numeradas[n]
+            lin.append("[%d] %s%s" % (n, u, (" — " + limpiar(t)[:120]) if t else ""))
+        return texto + "\n" + "\n".join(lin)
     if es_json or not fuentes:
         return texto
     lin = ["", "Fuentes (leídas el %s):" % hoy_str()]
@@ -465,7 +490,277 @@ def _salida_texto(texto, fuentes, es_json):
     return texto + "\n" + "\n".join(lin)
 
 
-def entregar(r, llave, salida, es_json, herr, peor, nivel_corrido, avisos):
+# ---------------------------------------------------------------------------------------------- --verificar-fuentes
+MARCA = re.compile(r"\[(\d+)\]")
+MARCAS_ANTES_DEL_PUNTO = re.compile(r"((?:\s*\[\d+\])+)\s*([.!?])")
+FRASE = re.compile(r"(.+?(?:(?<!\s[A-Z])(?<!e\.g)(?<!i\.e)[.!?][\"'”’)]*|$))((?:\s*\[\d+\])*)(?:\s+|$)", re.DOTALL)
+
+
+def _fuentes_num(r):
+    """{número de la búsqueda: (url, fragmento)} de los ítems search_results de la respuesta."""
+    out = {}
+    for item in r.get("output") or []:
+        if not (isinstance(item, dict) and item.get("type") == "search_results"):
+            continue
+        for x in item.get("results") or []:
+            if not isinstance(x, dict):
+                continue
+            try:
+                n = int(x.get("id"))
+            except (TypeError, ValueError):
+                continue
+            u = str(x.get("url") or "")
+            if u.startswith(("http://", "https://")):
+                out[n] = (u, str(x.get("snippet") or x.get("title") or "")[:4000], str(x.get("title") or ""))
+    return out
+
+
+ENLACE = re.compile(r"\[([^\[\]]{1,300})\]\((https?://[^)\s]+)\)")
+
+
+def normalizar_citas(texto, fuentes):
+    """Lleva el texto a la forma que puntúa la receta: sin negritas y con los enlaces markdown a un resultado de búsqueda como «texto [n]».
+    (Perplexity a veces cita con enlaces en vez de marcas [n].) Un enlace que no es de la búsqueda queda «texto (url)»."""
+    por_url = {u.rstrip("/"): n for n, (u, _s, _t) in fuentes.items()}
+
+    def cambiar(m):
+        n = por_url.get(m.group(2).rstrip("/"))
+        return "%s [%d]" % (m.group(1), n) if n is not None else "%s (%s)" % (m.group(1), m.group(2))
+    return ENLACE.sub(cambiar, texto.replace("**", ""))
+
+
+def partir_frases(texto):
+    """[(crudo, frase sin marcas, [números citados])] de los párrafos en prosa. Títulos, tablas, código y líneas sueltas cortas no se puntúan."""
+    frases = []
+    for parrafo in re.split(r"\n\s*\n", texto.replace("**", "")):
+        lineas = [l for l in parrafo.split("\n") if l.strip() and not l.lstrip().startswith(("#", "|", "```", ">"))]
+        for linea in lineas:
+            cuerpo = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", linea)
+            cuerpo = MARCAS_ANTES_DEL_PUNTO.sub(r"\2\1", cuerpo)
+            for m in FRASE.finditer(cuerpo):
+                crudo = m.group(0).strip()
+                frase = MARCA.sub("", m.group(1)).strip()
+                if len(frase) >= 25:
+                    frases.append((crudo, frase, [int(x) for x in MARCA.findall(m.group(1) + m.group(2))]))
+    return frases
+
+
+def ubicar(texto, frase):
+    """(inicio, fin) de la frase en el texto original, con sus marcas [n] y su punto final; None si no se encuentra tal cual."""
+    nucleo = frase.rstrip(".!?\"'”’) ").strip()
+    if len(nucleo) < 10:
+        return None
+    i = texto.find(nucleo)
+    if i < 0:
+        return None
+    m = re.compile(r"(?:\s*\[\d+\])*\s*[.!?]?[\"'”’)]*(?:\s*\[\d+\])*").match(texto, i + len(nucleo))
+    return i, m.end()
+
+
+def pedir_decision(llave, frase, pasajes):
+    """Una frase contra sus fragmentos numerados: 2N+1 preguntas sí/no (receta oficial). Devuelve (verificable, respalda, contradice, tokens)."""
+    preguntas = {"checkable": {"type": "noul", "instructions": (
+        "Is the claim a factual statement that could be verified against a source? Opinions, transitions, and questions are not checkable.")}}
+    for n in pasajes:
+        preguntas["supports_%d" % n] = {"type": "noul", "instructions": (
+            "Does passage %d state or directly imply the claim? Being about the same topic is not support; "
+            "the passage has to back the specific claim." % n)}
+        preguntas["contradicts_%d" % n] = {"type": "noul", "instructions": "Does passage %d state something that cannot be true if the claim is true?" % n}
+    cuerpo = {"model": DECISOR, "state": {"claim": frase, "passages": {str(n): t for n, t in pasajes.items()}}, "questions": preguntas}
+    _st, d = llamar(llave, "POST", "/v1/decisions", cuerpo, 120)
+    resp = d.get("answers") if isinstance(d, dict) else None
+    if not isinstance(resp, dict):
+        raise Salida(67, "la API Decisions no devolvió respuestas")
+
+    def prob(nombre):
+        try:
+            v = float((resp.get(nombre) or {}).get("noul"))
+        except (TypeError, ValueError, AttributeError):
+            return 0.0
+        return v if math.isfinite(v) else 0.0
+    try:
+        tokens = int((d.get("usage") or {}).get("input_tokens") or 0)
+    except (TypeError, ValueError, AttributeError):
+        tokens = 0
+    return (prob("checkable"), {n: prob("supports_%d" % n) for n in pasajes}, {n: prob("contradicts_%d" % n) for n in pasajes},
+            max(tokens, 0) or len(json.dumps(cuerpo)) // 3)    # si no informa tokens, se estima por lo alto
+
+
+def etiquetar(verificable, respalda, contradice):
+    """Primera regla que coincide gana (igual que la receta): la contradicción va antes que el respaldo."""
+    mejor, peor_c = max(respalda.values(), default=0.0), max(contradice.values(), default=0.0)
+    if verificable < CORTES["verificable"]:
+        return "no verificable"
+    if peor_c >= CORTES["contradice"]:
+        return "contradicha"
+    if not respalda:
+        return "sin cita"
+    if mejor >= CORTES["respalda"]:
+        return "respaldada"
+    return "floja" if mejor >= CORTES["floja"] else "sin respaldo"
+
+
+def _rebuscar(llave, parrafo, frase):
+    """Busca de nuevo UNA frase floja (nivel fast) y devuelve la respuesta cruda. Lo que vuelve se puntúa igual antes de usarlo."""
+    cuerpo = {"effort": "fast@" + VERSION, "max_output_tokens": 600, "store": False, "tools": [{"type": "web_search"}],
+              "instructions": SISTEMA + (" Escribí en prosa simple, sin viñetas ni títulos. Poné una marca como [3] al final de cada frase con un "
+                                         "dato, citando el resultado de búsqueda que la respalda. Cada frase tiene que entenderse sola."),
+              "input": ("Este es un párrafo de un informe:\n<material>\n%s\n</material>\n\nSus fuentes no respaldan con claridad esta frase:\n"
+                        "<material>\n%s\n</material>\n\nBuscá evidencia sobre esa frase y escribí entre una y tres frases que puedan reemplazarla, "
+                        "diciendo solo lo que respaldan las fuentes que encuentres y corrigiendo lo que esté mal. Dejá afuera lo que no puedas "
+                        "respaldar." % (parrafo[:3000], frase[:1000]))}
+    _st, r = llamar(llave, "POST", "/v1/agent", cuerpo, 180)
+    return r
+
+
+def verificar_fuentes(r, texto, llave):
+    """Puntúa cada frase contra la fuente que cita, rebusca las flojas (hasta MAX_REVISAR) y devuelve (texto, informe, avisos, costo).
+    Nunca pasa de TOPE_VERIFICAR: lo que no entra queda «sin revisar» y se dice."""
+    fuentes = _fuentes_num(r)
+    texto = normalizar_citas(texto, fuentes)
+    frases = partir_frases(texto)
+    avisos, gastado, tokens, pedidos, rebusquedas, mayor = [], 0.0, 0, 0, 0, 0.002   # mayor = lo más caro que costó un pedido a Decisions
+    conteo, problemas, reemplazos, sin_revisar = {}, [], 0, 0
+    costo_dec = lambda t: t * PRECIO_DECISOR
+
+    def puntuar(frase, citas, fuentes_de):
+        nonlocal gastado, tokens, pedidos, mayor
+        pasajes = {n: fuentes_de[n][1] for n in citas if n in fuentes_de}
+        v, sup, con, tk = pedir_decision(llave, frase, pasajes)
+        tokens += tk; pedidos += 1; gastado += costo_dec(tk); mayor = max(mayor, costo_dec(tk))
+        return etiquetar(v, sup, con), {n: fuentes_de[n][0] for n in pasajes}, max(sup.values(), default=0.0)
+
+    try:
+        if len(frases) > MAX_FRASES:
+            avisos.append("el texto tiene %d frases: se verificaron las primeras %d" % (len(frases), MAX_FRASES))
+        for crudo, frase, citas in frases[:MAX_FRASES]:
+            if gastado + mayor > TOPE_VERIFICAR:
+                sin_revisar += 1
+                continue
+            etiqueta, _urls, prob = puntuar(frase, citas, fuentes)
+            conteo[etiqueta] = conteo.get(etiqueta, 0) + 1
+            if etiqueta in A_REVISAR:
+                problemas.append([crudo, frase, etiqueta, prob, "sin revisar"])
+        for p in problemas:
+            crudo, frase, etiqueta = p[0], p[1], p[2]
+            if rebusquedas >= MAX_REVISAR or gastado + PEOR["fast"] + mayor > TOPE_VERIFICAR:
+                continue
+            parrafo = next((x for x in re.split(r"\n\s*\n", texto) if frase.rstrip(".!? ")[:60] in x), frase)
+            r2 = _rebuscar(llave, parrafo, frase)
+            rebusquedas += 1
+            c2 = _costo(r2)
+            gastado += c2 if c2 is not None else PEOR["fast"]
+            f2 = _fuentes_num(r2)
+            buenas = []
+            for _c, fr2, citas2 in partir_frases(normalizar_citas(limpiar(_texto(r2), llave), f2))[:3]:
+                if gastado + mayor > TOPE_VERIFICAR:
+                    break
+                et2, urls2, _p = puntuar(fr2, citas2, f2)
+                if et2 == "respaldada":
+                    buenas.append(fr2 + " (fuente: " + ", ".join(urls2.values()) + ")")
+            lugar = ubicar(texto, frase)
+            if buenas and lugar:
+                texto = texto[:lugar[0]] + " ".join(buenas) + " [✓ reescrita tras buscar de nuevo]" + texto[lugar[1]:]
+                p[4] = "reescrita"
+                reemplazos += 1
+            else:
+                p[4] = "sin confirmar"
+        for p in problemas:
+            lugar = ubicar(texto, p[1]) if p[4] != "reescrita" else None
+            if lugar:
+                texto = texto[:lugar[1]] + " [⚠ %s]" % p[2] + texto[lugar[1]:]
+    except Salida as e:
+        avisos.append("la verificación de fuentes se cortó (%s): lo que no llegó a revisarse quedó sin marcar" % limpiar(e.mensaje, llave)[:160])
+    finally:
+        if pedidos:
+            anotar("decisions", costo_dec(tokens), True, nota="verificar fuentes", pedidos=pedidos)
+        if rebusquedas:
+            anotar("ask", max(gastado - costo_dec(tokens), 0.0), True, nivel="fast", nota="verificar fuentes: búsquedas nuevas", pedidos=rebusquedas)
+    orden = ("respaldada", "floja", "sin respaldo", "contradicha", "sin cita", "no verificable")
+    lin = ["", "Verificación de fuentes (API Decisions de Perplexity, receta «Judge Citation Accuracy»: son probabilidades, no prueba de que sea cierto):",
+           "- %d frases revisadas: %s" % (sum(conteo.values()), " · ".join("%s: %d" % (k, conteo[k]) for k in orden if conteo.get(k))),
+           "- Buscadas de nuevo: %d · reescritas con respaldo: %d · costo de la verificación: %s (tope US$%.2f)" % (
+               rebusquedas, reemplazos, usd(gastado), TOPE_VERIFICAR)]
+    if sin_revisar:
+        lin.append("- %d frases quedaron sin revisar por el tope de la verificación" % sin_revisar)
+    for crudo, frase, etiqueta, prob, final in problemas:
+        lin.append("- %s (respaldo %.2f, %s): %s" % (etiqueta, prob, final, frase[:160]))
+    flojas = sum(1 for p in problemas if p[4] != "reescrita")
+    if flojas:
+        avisos.append("%d frase(s) quedaron sin respaldo claro de su fuente: están marcadas con ⚠ en el texto" % flojas)
+    return texto, "\n".join(lin), avisos, gastado
+
+
+# ---------------------------------------------------------------------------------------------- --office
+def _nombre_seguro(nombre, carpeta):
+    base = re.sub(r"[^A-Za-z0-9._ -]", "_", os.path.basename(str(nombre or "")))[:120].strip(" .") or "archivo"
+    raiz, ext = os.path.splitext(base)
+    destino, i = os.path.join(carpeta, base), 1
+    while os.path.lexists(destino):
+        i += 1
+        destino = os.path.join(carpeta, "%s-%d%s" % (raiz, i, ext))
+    return destino
+
+
+def _bajar(llave, ruta, destino):
+    """Baja bytes crudos (no JSON) con tope de tamaño; nunca sigue redirecciones (R.ABRIR) ni sobrescribe."""
+    req = urllib.request.Request(url_api() + ruta, method="GET", headers={"authorization": "Bearer " + llave, "user-agent": "perplexity-puerta/1"})
+    try:
+        with R.ABRIR.open(req, timeout=300) as resp:
+            fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            total = 0
+            try:
+                while True:
+                    bloque = resp.read(65536)
+                    if not bloque:
+                        break
+                    total += len(bloque)
+                    if total > MAX_BYTES_ARCHIVO:
+                        raise Salida(67, "un archivo pasa de %d MB" % (MAX_BYTES_ARCHIVO // (1024 * 1024)))
+                    os.write(fd, bloque)
+            except BaseException:
+                os.close(fd)
+                os.unlink(destino)
+                raise
+            os.close(fd)
+            return total
+    except urllib.error.HTTPError as e:
+        raise Salida(67, "HTTP %d al bajar un archivo" % e.code)
+    except (urllib.error.URLError, OSError) as e:
+        raise Salida(67, "no pude bajar un archivo (%s)" % e.__class__.__name__)
+
+
+def bajar_archivos(r, llave, carpeta, avisos):
+    """Baja los archivos que el agente entregó (share_file) a carpeta. Devuelve la lista de rutas."""
+    rid = urllib.parse.quote(str(r.get("id", "")), safe="")
+    try:
+        _st, lista = llamar(llave, "GET", "/v1/agent/%s/files" % rid, None, 120)
+    except Salida as e:
+        avisos.append("no pude listar los archivos del resultado (%s)" % limpiar(e.mensaje, llave)[:160])
+        return []
+    datos = [x for x in (lista.get("data") or []) if isinstance(x, dict)] if isinstance(lista, dict) else []
+    if not datos:
+        avisos.append("el agente no entregó ningún archivo (se pidió --office): mirá el texto de la respuesta")
+        return []
+    if len(datos) > MAX_ARCHIVOS:
+        avisos.append("el agente entregó %d archivos: se bajaron los primeros %d" % (len(datos), MAX_ARCHIVOS))
+    os.makedirs(carpeta, exist_ok=True)
+    rutas = []
+    for x in datos[:MAX_ARCHIVOS]:
+        fid = str(x.get("id", ""))
+        if not ID_OK.match(fid):
+            avisos.append("un archivo vino con un id inválido y no se bajó")
+            continue
+        destino = _nombre_seguro(x.get("filename"), carpeta)
+        try:
+            _bajar(llave, "/v1/agent/%s/files/%s/content" % (rid, urllib.parse.quote(fid, safe="")), destino)
+            rutas.append(destino)
+        except Salida as e:
+            avisos.append("no se bajó «%s»: %s" % (os.path.basename(destino), limpiar(e.mensaje, llave)[:120]))
+    return rutas
+
+
+def entregar(r, llave, salida, es_json, herr, peor, nivel_corrido, avisos, verificar=False, office=None):
     """Anota el costo real, revisa la respuesta y la entrega. Devuelve el código de salida."""
     costo = _costo(r)
     if costo is None:
@@ -481,9 +776,23 @@ def entregar(r, llave, salida, es_json, herr, peor, nivel_corrido, avisos):
             json.loads(texto)
         except ValueError:
             avisos.append("se pidió JSON con --esquema y lo que volvió no es JSON válido")
-    if not texto.strip():
+    if not texto.strip() and not office:
         avisos.append("la respuesta quedó VACÍA (costo %s)" % usd(costo if costo is not None else peor))
-    destino = CA.escribir_respuesta(_salida_texto(texto, _fuentes(r), es_json), salida, avisos)
+    informe, numeradas = "", None
+    if verificar and estado == "completed" and texto.strip():
+        if not _fuentes_num(r):
+            avisos.append("--verificar-fuentes: la respuesta no trajo resultados de búsqueda numerados; no hay contra qué verificar")
+        else:
+            texto, informe, av, gasto_v = verificar_fuentes(r, texto, llave)
+            numeradas = _fuentes_num(r)
+            avisos.extend(av)
+            err("Verificación de fuentes: costo %s." % usd(gasto_v))
+    archivos = []
+    if office and estado == "completed":
+        archivos = bajar_archivos(r, llave, os.path.dirname(os.path.abspath(salida)) if salida else os.getcwd(), avisos)
+        for x in archivos:
+            err("Archivo: %s" % x)
+    destino = CA.escribir_respuesta(_salida_texto(texto, _fuentes(r), es_json, numeradas) + (("\n" + informe) if informe else ""), salida, avisos)
     err("Estado %s · nivel %s · costo %s · hoy %s de US$%.2f · mes %s de US$%.2f%s" % (
         estado, nivel_corrido or herr, usd(costo if costo is not None else peor), usd(gasto_puerta(hoy_str())), TOPE_DIARIO,
         usd(gasto_puerta(hoy_str()[:7])), TOPE_MES, (" · salida: " + destino) if destino else ""))
@@ -558,6 +867,8 @@ def armar(a):
     """Valida todo SIN red ni llave y devuelve (cuerpo, peor, herramienta, piezas)."""
     if not a.pedido:
         raise Salida(64, "Falta: uso → perplexity <pedido.txt> [--nivel high] [--segundo-plano] [--esquema e.json] (perplexity --estado para ver topes) ✗")
+    if a.nivel is None:
+        a.nivel = "medium" if a.office else "high"
     if a.nivel not in NIVELES:
         raise Salida(64, "Falta: --nivel tiene que ser uno de %s ✗" % ", ".join(NIVELES))
     if a.version and not re.match(r"^\d{4}-\d{2}-\d{2}\.\d+$", a.version):
@@ -575,6 +886,13 @@ def armar(a):
         raise Salida(65, "Falta: más de %d pasos solo con --tope-usd explícito (el peor caso crece con los pasos) ✗" % PASOS_LARGOS)
     if a.archivos_publicos and not a.entrada:
         raise Salida(64, "Falta: --archivos-publicos solo vale con --entrada ✗")
+    if a.office and a.office not in OFFICE:
+        raise Salida(64, "Falta: --office tiene que ser uno de %s ✗" % ", ".join(OFFICE))
+    if a.verificar_fuentes and a.esquema:
+        raise Salida(64, "Falta: --verificar-fuentes revisa frases en prosa; con --esquema (JSON) no hay frases que puntuar ✗")
+    if a.office and (a.esquema or a.verificar_fuentes):
+        raise Salida(64, "Falta: --office no se combina con --esquema ni con --verificar-fuentes: el archivo lo arma Perplexity y no se puede "
+                         "revisar frase por frase. Primero investigá con --verificar-fuentes y después pedí el archivo con --office y --entrada ✗")
     # privacidad primero y sin red
     for ruta, que in [(a.pedido, "el pedido"), (a.esquema, "el --esquema")] + [(r, "la entrada") for r in (a.entrada or [])]:
         if ruta:
@@ -593,6 +911,9 @@ def armar(a):
         raise Salida(64, "Falta: la entrada pasa de %d KB; mandá menos o partí en varias corridas ✗" % (CA.TOPE_ENTRADA // 1024))
     if a.salida and os.path.exists(a.salida):
         raise Salida(64, "Falta: --salida «%s» ya existe y no se sobrescribe; elegí otro nombre (no se llamó, no se gastó nada) ✗" % a.salida)
+    if a.office:
+        pedido += ("\n\nEntregá el resultado como UN archivo %s, con las fuentes adentro (una línea por fuente, con su dirección web), "
+                   "compartido con la herramienta share_file. En el texto de la respuesta poné solo un resumen de una línea." % a.office.upper())
     cuerpo = {"effort": "%s@%s" % (a.nivel, a.version or VERSION), "instructions": SISTEMA,
               "input": CA.armar_mensaje(pedido + "\n\n(Fecha de hoy: %s.)" % hoy_str(), piezas), "max_output_tokens": a.max_salida}
     herramientas, peor = [], PEOR[a.nivel]
@@ -600,8 +921,14 @@ def armar(a):
         herramientas.append({"type": "finance_search"}); peor += EXTRA["finanzas"]
     if a.leer_url:
         herramientas.append({"type": "fetch_url"}); peor += EXTRA["leer_url"]
-    if a.sandbox:
+    if a.sandbox or a.office:
         herramientas.append({"type": "sandbox"}); peor += EXTRA["sandbox"]
+    if a.office:
+        cuerpo["skills"] = [{"type": "builtin", "name": "office/" + a.office}]
+    if a.verificar_fuentes:
+        peor += EXTRA["verificar"]
+        cuerpo["instructions"] = SISTEMA + (" Poné una marca como [3] al final de cada frase con un dato, con el número del resultado de búsqueda "
+                                            "que la respalda (no uses enlaces en el texto). Cada frase tiene que entenderse sola.")
     if herramientas:
         cuerpo["tools"] = herramientas            # se SUMAN a las del nivel (la doc: las herramientas se combinan por tipo)
     pasos = a.max_pasos if a.max_pasos is not None else (PASOS_LARGOS if a.nivel in ("xhigh", "ultra") else None)
@@ -613,9 +940,10 @@ def armar(a):
         peor *= a.max_salida / float(MAX_SALIDA_DEF)
     if a.esquema:
         cuerpo["response_format"] = _leer_esquema(a.esquema)
-    if a.segundo_plano:
+    if a.segundo_plano or a.office:            # la skill office corre en el servidor durable: siempre en segundo plano (doc skills)
         cuerpo["background"] = True
-    cuerpo["store"] = False
+    else:
+        cuerpo["store"] = False               # sin guardar; en segundo plano NO: una respuesta con store false no se puede traer (404, doc agent-get)
     return cuerpo, peor, tope, HERRAMIENTA[a.nivel], piezas
 
 
@@ -625,6 +953,11 @@ def cmd_correr(a):
     err("Perplexity · nivel %s%s · %d archivo(s) · peor caso estimado %s (tope de la corrida %s)%s" % (
         cuerpo["effort"], (" + " + ", ".join(extras)) if extras else "", len(piezas), usd(peor), usd(tope),
         " · en segundo plano" if cuerpo.get("background") else ""))
+    if a.verificar_fuentes:
+        err("Con verificación de fuentes: cada frase contra su fuente (API Decisions) y hasta %d búsquedas nuevas; tope propio %s, incluido en el peor caso." % (
+            MAX_REVISAR, usd(TOPE_VERIFICAR)))
+    if a.office:
+        err("Con --office %s: el archivo lo arma Perplexity en su zona de código y se baja al traer el resultado." % a.office)
     if piezas:
         err("Ojo: esta corrida junta archivos con búsqueda en internet (dijiste que son públicos con --archivos-publicos).")
     if a.ensayo:
@@ -660,13 +993,14 @@ def cmd_correr(a):
                 raise Salida(67, "Falta: Perplexity no devolvió un id para traer el resultado; se anotó el peor caso ✗")
             mover_reserva(rid, rid_resp, RESERVA_FONDO)
             liberar_al_final = False
-            _guardar_pendiente(rid_resp, herr, peor, a.nivel, bool(cuerpo.get("response_format")))
+            _guardar_pendiente(rid_resp, herr, peor, a.nivel, bool(cuerpo.get("response_format")), a.verificar_fuentes, a.office)
             print(rid_resp)
             err(("Quedó corriendo en segundo plano (id arriba, estado %s). Traelo con: " + CMD + " --resultado %s [--esperar 600] [--salida f]") % (
                 r.get("status"), rid_resp))
             err("Falta: traer el resultado ✗")
             return 2
-        return entregar(r, llave, a.salida, bool(cuerpo.get("response_format")), herr, peor, str(r.get("effort") or a.nivel), [])
+        return entregar(r, llave, a.salida, bool(cuerpo.get("response_format")), herr, peor, str(r.get("effort") or a.nivel), [],
+                        verificar=a.verificar_fuentes, office=a.office)
     finally:
         if liberar_al_final:
             liberar(rid)
@@ -681,11 +1015,12 @@ def _pendientes():
         return {}
 
 
-def _guardar_pendiente(rid, herr, peor, nivel, es_json):
+def _guardar_pendiente(rid, herr, peor, nivel, es_json, verificar=False, office=None):
     fd = _con_candado()
     try:
         d = _pendientes()
-        d[rid] = {"herramienta": herr, "peor": peor, "nivel": nivel, "json": es_json, "ts": int(time.time())}
+        d[rid] = {"herramienta": herr, "peor": peor, "nivel": nivel, "json": es_json, "ts": int(time.time()), "verificar": bool(verificar),
+                  "office": office if office in OFFICE else None}
         arch = os.path.join(casa(), "pendientes.json")
         tmp = "%s.%d.tmp" % (arch, os.getpid())
         with open(tmp, "w", encoding="utf-8") as f:
@@ -739,8 +1074,14 @@ def cmd_resultado(a):
             return 2
         time.sleep(10)
     info = _cerrar_pendiente(rid) or info
-    return entregar(r, llave, a.salida, bool(info.get("json")), info.get("herramienta", "otra"), float(info.get("peor", 0)),
-                    str(r.get("effort") or info.get("nivel", "")), [])
+    verificar = bool(info.get("verificar")) and r.get("status") == "completed"
+    office = info.get("office") if info.get("office") in OFFICE else None
+    rid_v = reservar(TOPE_VERIFICAR) if verificar else None   # la reserva del segundo plano ya se cerró: la verificación reserva la suya
+    try:
+        return entregar(r, llave, a.salida, bool(info.get("json")), info.get("herramienta", "otra"), float(info.get("peor", 0)),
+                        str(r.get("effort") or info.get("nivel", "")), [], verificar=verificar, office=office)
+    finally:
+        liberar(rid_v)
 
 
 class Parser(argparse.ArgumentParser):
@@ -751,13 +1092,15 @@ class Parser(argparse.ArgumentParser):
 def main(argv=None):
     p = Parser(prog="perplexity", add_help=True)
     p.add_argument("pedido", nargs="?")
-    p.add_argument("--nivel", default="high")
+    p.add_argument("--nivel")
     p.add_argument("--version")
     p.add_argument("--esquema")
     p.add_argument("--segundo-plano", action="store_true")
     p.add_argument("--finanzas", action="store_true")
     p.add_argument("--leer-url", action="store_true")
     p.add_argument("--sandbox", action="store_true")
+    p.add_argument("--verificar-fuentes", action="store_true")
+    p.add_argument("--office")
     p.add_argument("--max-pasos", type=int)
     p.add_argument("--max-salida", type=int, default=MAX_SALIDA_DEF)
     p.add_argument("--tope-usd", type=float)

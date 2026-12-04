@@ -23,6 +23,42 @@ def respuesta(cuerpo, estado="completed", texto="El mercado ronda US$ 100 millon
     return r
 
 
+TEXTO_CITAS = ("El mercado de indumentaria deportiva ronda US$ 100 millones en 2026 según la cámara del sector [1]. "
+               "Las ventas online del rubro crecieron 30% en el último año según el informe anual [2].\n\n"
+               "La marca líder del país tiene el 40% del mercado nacional según consultoras privadas [2].")
+
+
+def respuesta_citas(cuerpo, rid="resp_citas-1", costo=0.002):
+    pedido = json.dumps(cuerpo.get("input", "")) if cuerpo else ""
+    if "Sus fuentes no respaldan" in pedido:          # una búsqueda nueva de --verificar-fuentes
+        texto = ("La marca líder tiene una porción grande del mercado según la prensa [1]." if "40%" in pedido else
+                 "Las ventas online del rubro crecieron 25% en el último año, confirmado por la cámara [1].")
+        res = [{"id": 1, "url": "https://ejemplo.com/nueva", "title": "Nueva", "snippet": "Las ventas online crecieron 25% (cámara)."}]
+    else:
+        texto = TEXTO_CITAS
+        res = [{"id": 1, "url": URL_A, "title": "Informe A", "snippet": "El mercado ronda US$ 100 millones en 2026."},
+               {"id": 2, "url": "https://ejemplo.com/b", "title": "B", "snippet": "La marca líder tiene el 25% del mercado."}]
+    return {"id": rid, "status": "completed", "effort": (cuerpo or {}).get("effort", "high@2026-11-11.0"),
+            "output": [{"type": "search_results", "results": res},
+                       {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": texto}]}],
+            "usage": {"input_tokens": 300, "output_tokens": 50, "cost": {"currency": "USD", "total_cost": costo}}}
+
+
+def decision(cuerpo, tokens=1000):
+    """Decide como un decisor de juguete según la frase: respaldada, sin respaldo o contradicha."""
+    frase = cuerpo["state"]["claim"]
+    if "confirmado" in frase or "100 millones" in frase:
+        sup, con = 0.92, 0.02
+    elif "40%" in frase:
+        sup, con = 0.10, 0.85
+    else:
+        sup, con = 0.20, 0.05
+    resp = {"checkable": {"noul": 0.97}}
+    for n in cuerpo["state"]["passages"]:
+        resp["supports_" + n], resp["contradicts_" + n] = {"noul": sup}, {"noul": con}
+    return {"model": cuerpo["model"], "answers": resp, "usage": {"input_tokens": tokens, "output_tokens": 0}}
+
+
 class Falso(BaseHTTPRequestHandler):
     posts, gets, modo, fallos, consultas = [], [], "ok", 0, 0
 
@@ -38,7 +74,20 @@ class Falso(BaseHTTPRequestHandler):
 
     def do_GET(self):
         Falso.gets.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
+        if self.path.endswith("/files"):
+            if Falso.modo == "sin_archivos":
+                return self._json(200, {"object": "list", "data": []})
+            return self._json(200, {"object": "list", "data": [{"id": "file-1", "filename": "../../informe mercado.xlsx", "bytes": 9, "object": "file"},
+                                                               {"id": "../malo", "filename": "x.pdf", "bytes": 1, "object": "file"}]})
+        if "/files/" in self.path and self.path.endswith("/content"):
+            datos = b"PK\x03\x04xlsx"
+            self.send_response(200); self.send_header("content-type", "application/octet-stream")
+            self.send_header("content-length", str(len(datos))); self.end_headers(); self.wfile.write(datos)
+            return
         if self.path.startswith("/v1/agent/"):
+            if Falso.modo == "citas":
+                Falso.consultas += 1
+                return self._json(200, respuesta_citas({"effort": "high@2026-11-11.0"}, rid=self.path.rsplit("/", 1)[1], costo=0.2))
             Falso.consultas += 1
             if Falso.modo == "fondo_lento":
                 return self._json(200, {"id": self.path.rsplit("/", 1)[1], "status": "in_progress"})
@@ -59,8 +108,17 @@ class Falso(BaseHTTPRequestHandler):
         if Falso.modo == "429dos" and Falso.fallos < 2:
             Falso.fallos += 1
             return self._json(429, {"error": {"message": "ocupado"}}, {"Retry-After": "1"})
+        if self.path == "/v1/decisions":
+            return self._json(200, decision(cuerpo, tokens=1000000 if Falso.modo == "citas_caro" else 1000))
         if cuerpo.get("background"):
             return self._json(200, {"id": "resp_fondo-1", "status": "queued"})
+        if Falso.modo in ("citas", "citas_caro"):
+            return self._json(200, respuesta_citas(cuerpo))
+        if Falso.modo == "enlaces":                  # como contestó Perplexity real el 2026-12-04: enlaces markdown y negritas, sin [n]
+            r = respuesta_citas(cuerpo)
+            r["output"][1]["content"][0]["text"] = ("El mercado de indumentaria deportiva ronda **US$ 100 millones** en 2026 según la "
+                                                    "[cámara del sector](%s/). Ver también [otra nota](https://otro.com/x)." % URL_A)
+            return self._json(200, r)
         if Falso.modo == "probar":
             return self._json(200, respuesta(cuerpo, texto="OK", costo=0.00125))
         if Falso.modo == "json":
@@ -450,6 +508,144 @@ class TestRevisionSeguridad(Base):
         with open(SKILL, encoding="utf-8") as f:
             self.assertIn("python3 -I", f.read())
 
+
+
+class TestVerificarFuentes(Base):
+    def decisiones(self):
+        return [c for ruta, c, _h in Falso.posts if ruta == "/v1/decisions"]
+
+    def test_marca_reescribe_y_anota(self):
+        Falso.modo = "citas"
+        cod, out, err = self.correr(self.pedido, "--nivel", "fast", "--verificar-fuentes")
+        self.assertEqual(cod, 3, err)                                   # queda una frase contradicha sin confirmar → aviso
+        dec = self.decisiones()
+        self.assertTrue(dec and all(c["model"] == "pplx-decider-v1.3" for c in dec))
+        self.assertEqual(set(dec[0]["questions"]), {"checkable", "supports_1", "contradicts_1"})
+        self.assertIn("US$ 100 millones", dec[0]["state"]["claim"])
+        self.assertNotIn("[1]", dec[0]["state"]["claim"])                # la marca de cita no va en la frase
+        self.assertIn("ronda US$ 100 millones en 2026", dec[0]["state"]["passages"]["1"])
+        self.assertIn("crecieron 25% en el último año, confirmado por la cámara", out)
+        self.assertIn("[✓ reescrita tras buscar de nuevo]", out)
+        self.assertNotIn("crecieron 30%", out.split("Verificación de fuentes")[0])
+        self.assertIn("[⚠ contradicha]", out)
+        self.assertIn("Verificación de fuentes", out)
+        self.assertIn("respaldada: 1", out)
+        rebus = [c for ruta, c, _h in Falso.posts if ruta == "/v1/agent" and "Sus fuentes no respaldan" in json.dumps(c["input"])]
+        self.assertEqual(len(rebus), 2)
+        self.assertTrue(all(c["effort"].startswith("fast@") and c["store"] is False for c in rebus))
+        g = self.gasto()
+        dec_reg = [r for r in g if r["herramienta"] == "decisions"]
+        self.assertEqual(len(dec_reg), 1)
+        self.assertEqual(dec_reg[0]["origen"], "puerta")
+        self.assertAlmostEqual(dec_reg[0]["costo_usd"], len(dec) * 1000 * 0.02 / 1e6, places=6)
+        self.assertTrue(any(r.get("nota") == "verificar fuentes: búsquedas nuevas" for r in g))
+        self.assertIn("frase(s) quedaron sin respaldo claro", err)
+        self.assertIn("Con verificación de fuentes", err)
+
+    def test_respeta_su_tope(self):
+        Falso.modo = "citas_caro"                                       # cada pedido a Decisions cuesta US$0,02
+        cod, out, err = self.correr(self.pedido, "--nivel", "fast", "--verificar-fuentes")
+        self.assertEqual(len(self.decisiones()), 2)
+        self.assertIn("quedaron sin revisar por el tope", out)
+        extra = sum(r["costo_usd"] for r in self.gasto() if r["herramienta"] in ("decisions",) or "verificar" in str(r.get("nota")))
+        self.assertLessEqual(extra, 0.05 + 1e-9)
+
+    def test_entra_en_el_peor_caso_y_el_ensayo(self):
+        cod, _o, err = self.correr(self.pedido, "--nivel", "high", "--verificar-fuentes", "--ensayo")
+        self.assertEqual(cod, 0, err)
+        self.assertIn("US$0,55", err.replace(".", ","))                 # 0,50 del nivel + 0,05 de la verificación
+        self.assertIn("pasa del tope", err)
+        self.assertEqual(Falso.posts, [])
+
+    def test_con_esquema_no(self):
+        esq = os.path.join(self.tmp, "e.json"); self.escribir(esq, "{}")
+        cod, _o, err = self.correr(self.pedido, "--verificar-fuentes", "--esquema", esq)
+        self.assertEqual(cod, 64)
+        self.assertEqual(Falso.posts, [])
+
+    def test_en_segundo_plano_verifica_al_traer(self):
+        Falso.modo = "citas"
+        cod, out, err = self.correr(self.pedido, "--nivel", "fast", "--verificar-fuentes", "--segundo-plano")
+        self.assertEqual(cod, 2, err)
+        self.assertEqual(self.decisiones(), [])
+        cuerpo = Falso.posts[0][1]
+        self.assertNotIn("store", cuerpo)                               # store false no se puede traer después (404)
+        cod, out, err = self.correr("--resultado", "resp_fondo-1")
+        self.assertEqual(cod, 3, err)
+        self.assertTrue(self.decisiones())
+        self.assertIn("Verificación de fuentes", out)
+
+    def test_enlaces_markdown_cuentan_como_cita(self):
+        Falso.modo = "enlaces"
+        cod, out, err = self.correr(self.pedido, "--nivel", "fast", "--verificar-fuentes")
+        dec = self.decisiones()
+        self.assertTrue(dec)
+        self.assertEqual(set(dec[0]["state"]["passages"]), {"1"})        # el enlace a la fuente 1 (con o sin barra final) cuenta como [1]
+        self.assertNotIn("**", dec[0]["state"]["claim"])
+        self.assertIn("según la cámara del sector [1].", out)
+        self.assertIn("otra nota (https://otro.com/x)", out)
+        self.assertIn("[1] " + URL_A, out)                              # la lista de fuentes usa el mismo número que las marcas
+        self.assertIn("respaldada: 1", out)
+        self.assertIn("sin cita: 1", out)
+        rebus = [c for ruta, c, _h in Falso.posts if ruta == "/v1/agent" and "Sus fuentes no respaldan" in json.dumps(c["input"])]
+        self.assertEqual(len(rebus), 1)
+        principal = Falso.posts[0][1]
+        self.assertIn("número del resultado de búsqueda", principal["instructions"])
+
+    def test_sin_resultados_numerados_avisa(self):
+        cod, out, err = self.correr(self.pedido, "--nivel", "fast", "--verificar-fuentes")
+        self.assertEqual(cod, 3)
+        self.assertIn("no trajo resultados de búsqueda numerados", err)
+        self.assertEqual(self.decisiones(), [])
+
+
+class TestOffice(Base):
+    def test_lanza_en_fondo_con_la_skill_y_baja_el_archivo(self):
+        cod, out, err = self.correr(self.pedido, "--office", "xlsx")
+        self.assertEqual(cod, 2, err)
+        ruta, cuerpo, _h = Falso.posts[0]
+        self.assertEqual(cuerpo["skills"], [{"type": "builtin", "name": "office/xlsx"}])
+        self.assertIn({"type": "sandbox"}, cuerpo["tools"])
+        self.assertIs(cuerpo["background"], True)
+        self.assertNotIn("store", cuerpo)
+        self.assertTrue(cuerpo["effort"].startswith("medium@"))         # sin --nivel, office corre en medium (entra en el tope de US$0,50)
+        self.assertIn("UN archivo XLSX", json.dumps(cuerpo["input"], ensure_ascii=False))
+        carpeta = os.path.join(self.tmp, "entregas")
+        os.makedirs(carpeta)
+        self.escribir(os.path.join(carpeta, "informe mercado.xlsx"), "ya estaba")
+        cod, out, err = self.correr("--resultado", "resp_fondo-1", "--salida", os.path.join(carpeta, "resumen.md"))
+        self.assertEqual(cod, 3, err)                                   # un archivo vino con id raro → aviso
+        nuevo = os.path.join(carpeta, "informe mercado-2.xlsx")         # no pisa lo que ya estaba, no sale de la carpeta
+        with open(nuevo, "rb") as f:
+            self.assertEqual(f.read(), b"PK\x03\x04xlsx")
+        self.assertEqual(os.stat(nuevo).st_mode & 0o777, 0o600)
+        with open(os.path.join(carpeta, "informe mercado.xlsx"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "ya estaba")
+        self.assertIn("Archivo: " + nuevo, err)
+        self.assertIn("id inválido", err)
+        self.assertFalse(any("malo" in g[0] and "content" in g[0] for g in Falso.gets))
+        self.assertEqual(sorted(os.listdir(carpeta)), ["informe mercado-2.xlsx", "informe mercado.xlsx", "resumen.md"])
+
+    def test_sin_archivos_avisa(self):
+        self.correr(self.pedido, "--office", "pdf")
+        Falso.modo = "sin_archivos"
+        cod, out, err = self.correr("--resultado", "resp_fondo-1")
+        self.assertEqual(cod, 3)
+        self.assertIn("no entregó ningún archivo", err)
+
+    def test_formato_y_combinaciones_invalidas(self):
+        esq = os.path.join(self.tmp, "e.json"); self.escribir(esq, "{}")
+        for extra in (["--office", "zip"], ["--office", "pdf", "--verificar-fuentes"], ["--office", "pdf", "--esquema", esq]):
+            cod, _o, err = self.correr(self.pedido, *extra)
+            self.assertEqual(cod, 64, (extra, err))
+        self.assertEqual(Falso.posts, [])
+
+    def test_en_high_pide_tope_explicito(self):
+        cod, _o, err = self.correr(self.pedido, "--office", "pdf", "--nivel", "high")
+        self.assertEqual(cod, 65)                                       # 0,50 + 0,09 de la zona de código > 0,50
+        self.assertEqual(Falso.posts, [])
+        cod, _o, err = self.correr(self.pedido, "--office", "pdf", "--nivel", "high", "--tope-usd", "0.6")
+        self.assertEqual(cod, 2, err)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
