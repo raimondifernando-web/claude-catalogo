@@ -22,7 +22,7 @@ S
 cat > "$STUBS/node" <<'S'
 #!/bin/bash
 { echo "ARGS=$*"; echo "CWD=$PWD"; if [ -n "$PERPLEXITY_API_KEY" ]; then echo "KEY_SET=yes"; else echo "KEY_SET=no"; fi
-  [ "$PERPLEXITY_API_KEY" = "$FAKE_ESPERADA" ] && echo "KEY_MATCH=yes" || echo "KEY_MATCH=no"; } > "$STUB_LOG"
+  [ "$PERPLEXITY_API_KEY" = "$FAKE_ESPERADA" ] && echo "KEY_MATCH=yes" || echo "KEY_MATCH=no"; echo "BASE=${PERPLEXITY_BASE_URL:-}"; } > "$STUB_LOG"
 S
 cat > "$STUBS/npm" <<'S'
 #!/bin/bash
@@ -46,7 +46,7 @@ chk "bash 3.2 lee perplexity-clave" "/bin/bash -n '$AQUI/perplexity-clave'"
 chk "sin «latest» ni npx -y en el envoltorio" "! grep -v '^#' '$AQUI/perplexity-mcp' '$RAIZ/.mcp.json' | grep -qiE 'latest|npx'"
 chk "el .mcp.json apunta al envoltorio del plugin" "grep -q 'CLAUDE_PLUGIN_ROOT}/scripts/perplexity-mcp' '$RAIZ/.mcp.json'"
 chk "el hook llama a --aviso" "grep -q 'perplexity-clave.* --aviso' '$RAIZ/hooks/hooks.json'"
-chk "cada pieza trae su línea Disparador:" "for f in '$AQUI/perplexity-mcp' '$AQUI/perplexity-clave' '$RAIZ/skills/perplexity/SKILL.md' '$AQUI/tests/probar.sh'; do grep -q 'Disparador:' \"\$f\" || exit 1; done"
+chk "cada pieza trae su línea Disparador:" "for f in '$AQUI/perplexity-mcp' '$AQUI/perplexity-clave' '$AQUI/perplexity-gasto-proxy.py' '$AQUI/tests/test_gasto_proxy.py' '$RAIZ/skills/perplexity/SKILL.md' '$AQUI/tests/probar.sh'; do grep -q 'Disparador:' \"\$f\" || exit 1; done"
 
 echo "[2] sin la clave"
 rm -f "$STUB_STORE" "$STUB_LOG" "$STUB_NPM"
@@ -89,6 +89,7 @@ chk "la primera vez instala EXACTO el lock, sin scripts (npm ci --ignore-scripts
 chk "lanza el servidor ya instalado (node …/mcp-server/dist/index.js)" "grep -q 'ARGS=.*node_modules/@perplexity-ai/mcp-server/dist/index.js' '$STUB_LOG'"
 chk "desde la carpeta raíz (no hereda .npmrc de un proyecto)" "grep -qx 'CWD=/' '$STUB_LOG'"
 chk "le pasa la clave por variable de entorno" "grep -qx 'KEY_SET=yes' '$STUB_LOG' && grep -qx 'KEY_MATCH=yes' '$STUB_LOG'"
+chk "arranca el contador de gasto (solo 127.0.0.1) y el servidor lo usa" "grep -qE '^BASE=http://127\\.0\\.0\\.1:[0-9]+$' '$STUB_LOG'"
 chk "la clave no quedó en los logs" "! grep -q '$FAKE' '$STUB_LOG' '$STUB_NPM'"
 rm -f "$STUB_NPM"; PATH="$SOLO" /bin/bash "$AQUI/perplexity-mcp" >/dev/null 2>&1
 chk "la segunda vez NO vuelve a instalar" "[ ! -e '$STUB_NPM' ]"
@@ -101,7 +102,7 @@ chk "una instalación fallida NO deja la marca de listo" "[ ! -e '$T/datos/.lock
 mkdir "$T/datos.lock"; SAL="$(PERPLEXITY_ESPERA=2 PATH="$SOLO" /bin/bash "$AQUI/perplexity-mcp" 2>&1 >/dev/null)"
 chk "con otra instalación en curso espera y avisa si no termina (sin pisarla)" "[ -d '$T/datos.lock' ]"
 rmdir "$T/datos.lock" 2>/dev/null
-chk "el lock fija 1.3.0 y todo paquete trae integrity" "/usr/bin/python3 -c \"import json,sys;d=json.load(open('$RAIZ/runtime/package-lock.json'));p=d['packages'];assert p['node_modules/@perplexity-ai/mcp-server']['version']=='1.3.0';assert all('integrity' in v for k,v in p.items() if k)\""
+chk "el lock fija 1.5.0 y todo paquete trae integrity" "/usr/bin/python3 -c \"import json,sys;d=json.load(open('$RAIZ/runtime/package-lock.json'));p=d['packages'];assert p['node_modules/@perplexity-ai/mcp-server']['version']=='1.5.0';assert all('integrity' in v for k,v in p.items() if k)\""
 chk "servicio de llavero raro: rechazado" "PERPLEXITY_LLAVERO_SERVICIO='x -w y' PATH='$SOLO' /bin/bash '$AQUI/perplexity-clave' --estado | grep -q 'inválido'"
 
 echo "[5] borrar y sin Node"
@@ -115,6 +116,10 @@ if true; then
   SAL="$(PATH="$STUBS:/usr/bin:/bin" /bin/bash "$AQUI/perplexity-clave" --estado)"
   chk "--estado sin node: «Falta: Node»" "echo \"\$SAL\" | grep -q '^Falta: Node'"
 fi
+
+echo "[7] contador de gasto (servidor falso, sin red)"
+chk "las 10 pruebas del contador pasan" "/usr/bin/python3 -I '$AQUI/tests/test_gasto_proxy.py' >'$T/contador.log' 2>&1 || { cat '$T/contador.log'; false; }"
+chk "el contador escucha solo en 127.0.0.1" "grep -q '(\"127.0.0.1\", 0)' '$AQUI/perplexity-gasto-proxy.py' && ! grep -q '0\\.0\\.0\\.0' '$AQUI/perplexity-gasto-proxy.py'"
 
 echo "[6] la clave falsa no está escrita en ningún archivo del plugin"
 chk "ni en scripts, ni en JSON, ni en la skill" "! grep -rq 'pplx-' '$RAIZ' --include='*' --exclude='probar.sh'"
