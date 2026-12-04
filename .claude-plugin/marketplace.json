@@ -371,8 +371,8 @@
     {
       "name": "perplexity",
       "source": "./plugins/perplexity",
-      "description": "Perplexity (búsqueda en internet con respuesta armada y fuentes citadas) dentro de Claude: servidor oficial fijado en 1.5.0 (incluye leer páginas a US$0,001 cada una), registro local de cuánto costó cada consulta, tu clave en el llavero de la Mac (no en archivos) y un aviso en castellano con un solo comando si falta. Cada persona usa su propia cuenta de Perplexity. Solo Mac.",
-      "version": "0.2.0",
+      "description": "Perplexity (búsqueda en internet con respuesta armada y fuentes citadas) dentro de Claude: servidor oficial fijado en 1.5.0 (incluye leer páginas a US$0,001 cada una), registro local de cuánto costó cada consulta, tu clave en el llavero de la Mac (no en archivos) y un aviso en castellano con un solo comando si falta. Suma una puerta para investigaciones largas o en segundo plano, con topes de gasto. Cada persona usa su propia cuenta de Perplexity. Solo Mac.",
+      "version": "0.3.0",
       "category": "productivity",
       "tags": [
         "es",

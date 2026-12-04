@@ -1,14 +1,14 @@
 ---
 name: perplexity
-description: Cuándo y cómo usar Perplexity (búsqueda en internet con respuesta ya armada y fuentes citadas) y cómo poner tu clave. Usala cuando pidan buscar algo actual del mundo exterior (precios, normas vigentes, proveedores, novedades, comparar opciones) y se quiera la respuesta con citas, o cuando digan «Perplexity», «buscá en internet con fuentes», «¿qué dice la norma hoy?», «falta la clave de Perplexity», «cómo pongo la clave», «leé estas páginas» o «cuánto gasté en Perplexity».
-version: "0.2.0"
+description: Cuándo y cómo usar Perplexity (búsqueda en internet con respuesta ya armada y fuentes citadas) y cómo poner tu clave. Usala cuando pidan buscar algo actual del mundo exterior (precios, normas vigentes, proveedores, novedades, comparar opciones) y se quiera la respuesta con citas, o cuando digan «Perplexity», «preguntale a Perplexity», «investigá con fuentes», «buscá en internet con fuentes», «investigación de mercado o competencia», «armame una tabla con fuentes», «dejalo corriendo en segundo plano», «¿qué dice la norma hoy?», «falta la clave de Perplexity», «leé estas páginas» o «cuánto gasté en Perplexity».
+version: "0.3.0"
 origen: propio (Consultoría IA); usa el servidor oficial @perplexity-ai/mcp-server (MIT) fijado en 1.5.0
 sync: si
 ---
 
 # Perplexity — búsqueda con citas
 
-Disparador: por intención (las frases de arriba) · encadenado: el aviso de arranque del plugin la nombra cuando falta la clave.
+Disparador: por intención (las frases de arriba) · encadenado: el aviso de arranque del plugin la nombra cuando falta la clave, y `radar.py elegir investigacion_web` (plugin metodo) lista los niveles con su costo. Prueba de disparo: en una sesión limpia pedir «investigá con fuentes cuánto cobra un hostel en Bariloche en temporada alta» y ver que elija `perplexity_research` (o la puerta) diciendo el costo; automática: `scripts/tests/test_perplexity.py` (test_disparador).
 
 ## Qué es
 Una forma de preguntarle cosas actuales a internet y recibir la respuesta ya armada, con los links de donde salió. Funciona con **tu propia cuenta** de Perplexity (la paga quien la crea; la clave es tuya y no se comparte).
@@ -18,14 +18,31 @@ Una forma de preguntarle cosas actuales a internet y recibir la respuesta ya arm
 - Cuando querés la respuesta **con fuentes** y no solo una lista de links.
 No sirve para navegar ni para páginas con usuario y contraseña.
 
-## Cómo usarla (cinco herramientas)
-| Herramienta | Para qué | Ojo |
+## Elegí por tamaño (la más barata que alcance)
+| Necesidad | Herramienta | Costo aproximado |
 |---|---|---|
-| `perplexity_ask` | Respuesta rápida con citas. **La de todos los días.** | — |
-| `perplexity_search` | Resultados crudos (links) con filtros de fecha o sitio | — |
-| `perplexity_context` | **Leer páginas** (hasta 50 links por pedido): trae el texto ya limpio. US$0,001 por página | Solo páginas públicas. Para una sola página, la lectura web de Claude alcanza |
-| `perplexity_reason` | Un análisis que necesita razonar paso a paso | Más lenta |
-| `perplexity_research` | Investigación profunda en muchas fuentes | **Cara y tarda minutos: solo con un motivo claro y avisando antes** |
+| Un dato actual (precio, norma, fecha). **La de todos los días** | `perplexity_ask` | ~US$0,001-0,002 |
+| Links crudos con fecha y sitio | `perplexity_search` | US$0,005 |
+| **Leer 1-50 páginas públicas** que ya conocés | `perplexity_context` | US$0,001 por página |
+| Razonar paso a paso con fuentes | `perplexity_reason` | ~US$0,09 |
+| **Investigar con fuentes** (mercado, competencia, proveedores) | `perplexity_research`, o la puerta `--nivel high` si querés segundo plano o JSON | ~US$0,22, tarda minutos |
+| Tabla o JSON con formato fijo | puerta `--esquema esquema.json` | según el nivel |
+| Datos de empresas que cotizan | puerta `--finanzas` | +US$0,005 por consulta |
+| Informe largo que corre código | puerta `--nivel xhigh --sandbox --tope-usd 3 --segundo-plano` | sin medir; peor caso ~US$2 |
+
+Antes de gastar más de US$0,20 en una corrida, decilo en una línea. Para una sola página pública alcanza la lectura web de Claude.
+
+## La puerta (investigaciones largas, segundo plano, JSON fijo)
+Un programa del plugin que habla con la Agent API de Perplexity con **tu misma clave** (la del llavero; no hay que cargar otra). Ruta (la usa Claude, la persona no corre nada): `find ~/.claude/plugins/cache -path '*/perplexity/*/scripts/perplexity' | sort -V | tail -1`.
+1. Pedido en un archivo de texto (qué querés y en qué formato).
+2. `python3 -I <ruta> <pedido.txt> --nivel fast|low|medium|high|xhigh|ultra [--esquema e.json] [--segundo-plano] [--finanzas] [--leer-url] [--sandbox] [--salida f]`
+   - `--ensayo` muestra nivel, herramientas y peor caso sin gastar. `--estado` muestra gasto y topes. `--probar` cuesta ~US$0,002.
+   - El nivel va **fijado por versión**: Perplexity cambia los niveles sin aviso.
+3. Con `--segundo-plano` devuelve un id; traelo con `--resultado <id> --esperar 600`. El costo se anota al traerlo, una sola vez.
+4. Abrí 2 o 3 fuentes antes de afirmar algo importante (la salida cierra con «Fuentes (leídas el …)»).
+
+**Topes de la puerta:** US$0,50 por corrida (`--tope-usd` sube hasta US$3) · US$3 por día · US$15 por mes, entre todas tus sesiones. `ultra` solo con `--tope-usd`. Si un tope frena, se avisa a la persona: no se rodea.
+**Privacidad:** frena las carpetas de tu lista de sensibles (`~/.claude/metodo/sensibles.txt`) mientras Perplexity no figure con «no entrenar» en `no-entrena.txt`. **Nunca archivos privados junto con búsqueda web:** `--entrada` solo con `--archivos-publicos`; si son privados, usá la puerta de Claude (`usar-credito-api`). La puerta necesita el plugin `metodo` instalado.
 
 Reglas de uso:
 1. **Una pregunta por vez.** Si se hacen varias juntas, Perplexity responde «demasiadas pedidas» (error 429).

@@ -1,5 +1,12 @@
 # Changelog — perplexity
 
+## 0.3.0 (2026-12-04)
+- **Puerta a la Agent API** (`scripts/perplexity`): para investigaciones largas o en segundo plano, tablas o JSON con formato fijo, datos de empresas que cotizan y lectura de URLs puntuales. Usa **tu misma clave** del llavero: no hay que cargar nada nuevo. Niveles fijados por versión (Perplexity los cambia sin aviso).
+- **Topes de gasto** de la puerta: US$0,50 por corrida (sube hasta US$3 a pedido), US$3 por día y US$15 por mes, entre todas tus sesiones. El nivel más caro (`ultra`) solo con tope explícito. Anota en el mismo registro que el contador del conector.
+- **Privacidad:** frena tus carpetas sensibles mientras Perplexity no figure con «no entrenar» en tu lista, filtra claves en el pedido y nunca manda archivos privados junto con búsqueda web.
+- La guía ahora dice qué herramienta usar según el tamaño del pedido y cuánto cuesta cada una.
+- Necesita el plugin `metodo` (usa su núcleo de lectura y filtro de claves). Pruebas: 33 nuevas con servidor y llavero falsos (incluye los arreglos de la revisión de seguridad: la carpeta de configuración y la personal no se pueden mudar con una variable, lo que quedó en segundo plano sin traer cuenta igual, más pasos piden tope explícito y un error 502/503 no se reintenta), sumadas a los controles automáticos.
+
 ## 0.2.0 (2026-12-04)
 - Servidor oficial `@perplexity-ai/mcp-server` **1.3.0 → 1.5.0** (2026-11-25), con sus 129 paquetes fijados por huella en `runtime/package-lock.json`. Mismas dependencias que 1.3.0; sin instaladores ni ejecución de comandos nuevos.
 - Herramienta nueva **`perplexity_context`**: lee hasta 50 páginas públicas por pedido y devuelve el texto limpio (US$0,001 por página). La guía explica cuándo usarla.
