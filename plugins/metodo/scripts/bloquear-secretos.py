@@ -24,10 +24,25 @@ que parece secreta con un valor largo y variado), el freno PREGUNTA (permissionD
 el momento. Valores vacíos, de relleno (changeme, your_key, <token>, ${VAR}) o locales pasan. El valor nunca aparece
 en el mensaje: solo el nombre de la variable y el número de línea.
 
-Límites conocidos (no se cubren): escribir el archivo con redirecciones de Bash (echo X=… > archivo), buscar con grep -r o la herramienta Grep sobre una carpeta sin nombrar el archivo,
-find -exec, ssh a otra máquina, una copia del archivo con otro nombre, y Windows: los comandos de PowerShell no
-pasan por acá (el freno es solo para Mac y Linux).
+Almacenes de claves de la persona (2026-12-04): las mismas rutas que el `deny` recomendado de lectura y edición
+(~/.ssh, ~/.aws, ~/.config/gh*, ~/.kube, ~/.config/gcloud, ~/.notebooklm, ~/Library/Keychains, ~/.claude.json y sus
+copias, ~/.claude/backups…). La doc oficial de permisos dice que el `deny` alcanza a Bash solo en los comandos que
+Claude Code puede analizar: por eso acá se frenan también por su cuenta, y más fuerte que un .env del proyecto:
+guardarlas en una variable (`x=$(cat ~/.ssh/…)`), copiarlas, empaquetarlas, pasárselas a un programa, buscar adentro
+con grep -r o find, pararse adentro (`cd ~/.ssh && …`), buscar con grep -r en toda la carpeta personal, o nombrarlas
+escondidas en base64 (`base64 -d`).
+
+Límites conocidos (no se cubren): escribir el archivo con redirecciones de Bash (echo X=… > archivo), buscar con grep -r
+o la herramienta Grep sobre una carpeta del proyecto sin nombrar el .env, ssh a otra máquina, una copia de un .env con
+otro nombre, rutas armadas dentro de un programa (`'.s'+'sh'` en python) o con variables que vienen de otro comando,
+un script escrito antes y corrido después (eso solo lo cubre el `deny`), buscar con grep -r dentro de ~/.claude (se
+deja a propósito: es trabajo de todos los días; sus copias de ~/.claude.json las cuida el `deny`), y
+Windows: los comandos de PowerShell no pasan por acá (el freno es solo para Mac y Linux).
 """
+import base64
+import binascii
+import glob
+import itertools
 import json
 import os
 import re
@@ -63,11 +78,148 @@ LOGIN_STDIN = ("--with-token", "--password-stdin")
 DESTINOS_PANTALLA = ("/dev/stderr", "/dev/stdout", "/dev/tty", "/dev/fd/1", "/dev/fd/2")
 
 
+# Almacenes de claves de la persona: las mismas rutas que el `deny` de Read/Edit recomendado (receta arneses, A1).
+_ALMACENES = (r"\.ssh|\.aws|\.kube|\.notebooklm|\.config/gh(?:-[\w.]+)?|\.config/gcloud|Library/Keychains|\.claude/backups"
+              r"|\.gnupg")
+_ARCHIVOS_ALMACEN = (r"\.claude\.json(?:\.backup[^/]*)?|\.claude/\.credentials\.json|\.config/git/credentials"
+                     r"|\.git-credentials|\.netrc|\.npmrc|\.pypirc|\.modal\.toml|\.docker/config\.json")
+RUTA_PROTEGIDA = re.compile(r"(?:^|[/=@])(?:(?:" + _ALMACENES + r")(?:/.*)?|(?:" + _ARCHIVOS_ALMACEN + r"))/?$", I)
+# lo mismo, dentro de un texto libre (programas de una línea, textos decodificados de base64)
+MENCION_PROTEGIDA = re.compile(r"""(?:^|[\s'"=:@/~(,`])(?:""" + _ALMACENES + "|" + _ARCHIVOS_ALMACEN
+                               + r""")(?=$|[/\s'"),;`\]])""", I)
+# carpetas de la persona donde vive cada almacén (para saber si una búsqueda recursiva o un find los alcanza).
+# ~/.claude queda afuera a propósito: buscar ahí es trabajo de todos los días; sus copias de ~/.claude.json
+# (~/.claude/backups) las cuida la regla `deny` y este freno cuando se las nombra.
+ALMACENES_EN_CASA = (".ssh", ".aws", ".kube", ".notebooklm", ".config/gh", ".config/gh-claude", ".config/gcloud",
+                     ".config/git/credentials", "Library/Keychains", ".gnupg", ".docker/config.json", ".claude.json",
+                     ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".modal.toml")
+CASA = os.path.expanduser("~").replace("\\", "/")
+COPIADORES = {"cp", "mv", "ln", "rsync", "scp", "sftp", "install", "ditto", "tar", "zip", "7z", "7za", "cpio", "gzip",
+              "gunzip", "bzip2", "xz", "zstd", "openssl", "gpg", "pbcopy", "split", "zcat"}
+FIND_EJECUTA = re.compile(r"^-(?:exec|execdir|ok|okdir|fprint0?|fprintf|fls)$")
+# programas que leen un archivo aunque no estén en LECTORES (solo cuentan para los almacenes de claves)
+LECTORES_ALMACEN = {"sqlite3", "plutil", "iconv", "vi", "vim", "nvim", "view", "nano", "ed", "ex", "emacs", "mapfile",
+                    "readarray", "read", "source", ".", "zcat"}
+# opciones cuyo valor es una llave que el programa USA (no la muestra): scp -i, rsync -e "ssh -i …", gpg --homedir
+# por programa: en cp, mv, ln, rsync o zip, `-i`/`-e` no llevan valor (pedir confirmación, cifrar), así que no se saltean
+OPCIONES_DE_USO = {"scp": {"-i", "-F", "-o", "-S"}, "sftp": {"-i", "-F", "-o", "-S"},
+                   "rsync": {"-e", "--rsh"}, "gpg": {"--homedir"}}
+OPCIONES_DE_USO_PEGADAS = {"scp": r"^-[iFS]\S|^-oIdentity|^IdentityFile=", "sftp": r"^-[iFS]\S|^-oIdentity|^IdentityFile=",
+                           "rsync": r"^--rsh=", "gpg": r"^--homedir="}
+# con topes ({0,300}): sin ellos, un comando larguísimo tardaba de más y el freno, al pasarse de tiempo, dejaba pasar
+B64_DECODIFICA = re.compile(r"\bbase64\b[^|;&\n]{0,300}?\s(?:-[A-Za-z]*[dD][A-Za-z]*|--decode)\b|b64decode|\batob\s*\("
+                            r"|['\"]base64['\"]|\bopenssl\s+(?:base64|enc)\b[^|;&\n]{0,300}?\s-d\b|decode64", I)
+
+
+def _sin_comillas(tok):
+    return str(tok).strip("'\"<>").replace("\\", "/")
+
+
+def es_ruta_protegida(tok):
+    """¿el argumento nombra un almacén de claves de la persona (o algo adentro)? ~/.ssh, ~/.aws, ~/.claude.json…"""
+    t = _sin_comillas(tok)
+    return bool(t) and not t.startswith("-") and bool(RUTA_PROTEGIDA.search(t.rstrip("/") or t))
+
+
+def menciona_protegida(texto):
+    return bool(MENCION_PROTEGIDA.search(str(texto).replace("\\", "/")))
+
+
+def ruta_completa(tok, cwd=""):
+    """La ruta con ~ / $HOME resueltos y, si es relativa, pegada a la carpeta actual (sin tocar el disco)."""
+    t = _sin_comillas(tok)
+    t = re.sub(r"^(?:~|\$\{HOME\}|\$HOME)(?=/|$)", CASA, t)
+    if not t.startswith("/") and cwd:
+        base = ruta_completa(cwd)
+        if base.startswith("/"):
+            t = base.rstrip("/") + "/" + t
+    return os.path.normpath(t).replace("\\", "/") if t.startswith("/") else t
+
+
+def contiene_almacen(tok, cwd=""):
+    """¿la carpeta es la personal, una de más arriba, o una de la que cuelga un almacén (~/.config, ~/Library…)?
+    Buscar ahí con grep -r o abrir lo que encuentra find entra también en los almacenes."""
+    ruta = ruta_completa(tok, cwd)
+    if ruta in ("/", "/Users", "/home", "/private", "/private/var"):
+        return True
+    m = re.match(r"^(/Users/[^/]+|/home/[^/]+|/root|/private/var/root)(/.*)?$", ruta)
+    if not m:
+        return False
+    rel = (m.group(2) or "").strip("/")
+    return not rel or any(a == rel or a.startswith(rel + "/") for a in ALMACENES_EN_CASA)
+
+
+def _variantes(tok, ctx):
+    """El argumento como lo vería bash: variables del mismo comando (d=.ssh; cat ~/$d/x), escapes ($'\x2essh'),
+    llaves ({a,b}) y comodines (~/.s*h/*, buscados en el disco: solo nombres, nunca contenido)."""
+    t = _sin_comillas(tok)
+    out = [t]
+    for nombre, valor in (ctx or {}).get("vars", {}).items():
+        t = re.sub(r"\$\{" + nombre + r"\}|\$" + nombre + r"\b", lambda _m, v=valor: v, t)
+    crudo = str(tok).strip("'\"")
+    if re.search(r"\\x[0-9a-fA-F]{2}|\\[0-7]{3}", crudo):   # se mira el texto crudo: _sin_comillas cambia \ por /
+        try:
+            out.append(re.sub(r"^\$", "", crudo.encode("latin-1", "ignore").decode("unicode_escape")))
+        except (UnicodeDecodeError, ValueError):
+            pass
+    out.append(t)
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", t)
+    if m:
+        out += [t[:m.start()] + parte + t[m.end():] for parte in m.group(1).split(",")[:20]]
+    if re.search(r"[*?\[]", t) and len(re.findall(r"[*?\[]", t)) <= 4 and not re.match(r"^/[*?\[]", t):
+        try:   # tope: un comodín amplísimo (/*/*/*) recorrería medio disco y el freno se pasaría de tiempo
+            for x in out[:]:
+                out += list(itertools.islice(glob.iglob(os.path.expanduser(re.sub(r"^\$\{?HOME\}?", "~", x))), 100))
+        except (OSError, ValueError, re.error):
+            pass
+    return out
+
+
+def protegida_en(tok, cwd="", ctx=None):
+    """¿el argumento nombra un almacén de claves, contando la carpeta actual, variables, escapes, llaves y comodines?"""
+    if not tok or str(tok).startswith("-"):
+        return False
+    for v in _variantes(tok, ctx):
+        if es_ruta_protegida(v) or es_ruta_protegida(ruta_completa(v, cwd)):
+            return True
+    return False
+
+
+def entradas_redir(toks):
+    """Archivos que entran por cualquier redirección de lectura: `< x`, `<x`, `3< x`, `0<x`, `<> x` (no heredocs)."""
+    out = []
+    for k, t in enumerate(toks):
+        m = re.fullmatch(r"\d*<>?(\S*)", t)
+        if m and not t.startswith(("<<", "<(")) and "<<" not in t:
+            out.append(m.group(1) or (toks[k + 1] if k + 1 < len(toks) else ""))
+    return [x for x in out if x]
+
+
+def textos_base64(cmd):
+    """Si el comando decodifica base64, los textos legibles que salen de decodificar cada pedazo con forma de base64."""
+    if not B64_DECODIFICA.search(cmd):
+        return []
+    out = []
+    for tok in set(re.findall(r"[A-Za-z0-9+/_-]{6,}={0,2}", cmd)):
+        for alt in (tok, tok.replace("-", "+").replace("_", "/")):
+            try:
+                limpio = alt.rstrip("=")
+                dec = base64.b64decode(limpio + "=" * (-len(limpio) % 4), validate=True).decode("utf-8")
+            except (binascii.Error, ValueError, UnicodeDecodeError):
+                continue
+            if dec and all(c.isprintable() or c in "\n\t" for c in dec):
+                out.append(dec)
+                break
+    return out
+
+
 def es_archivo_secreto(tok):
     """¿el argumento es (la ruta de) un archivo de secretos? Compara el nombre completo, no un pedazo de texto."""
     t = tok.strip("'\"<>")
     if not t or t.startswith("-"):
         return False
+    if es_ruta_protegida(t):
+        return True
     base = t.rstrip("/").split("/")[-1]
     if re.fullmatch(r"\.env(?:\.[^/]*)?|.*\.env|\.env[*?\[].*", base, I):
         # plantillas sin valores: .env.example, .env.local.example, sample.env, example.env
@@ -387,6 +539,13 @@ def patrones_grep(args):
     return sueltos[:1] or [""]
 
 
+def archivos_grep(args):
+    """Archivos de secretos que un grep recibe como archivo y no como patrón (`grep -r "PATRON" docs/` busca el texto)."""
+    pats = patrones_grep(args) or []
+    sueltos = [a for a in args if not a.startswith("-")]
+    return [a for a in sueltos if es_archivo_secreto(a) and not (a in pats and sueltos.count(a) == 1 and a == sueltos[0])]
+
+
 def solo_filtra(despues):
     """¿la salida pasa por un grep que solo cuenta o cuyos patrones (TODOS) buscan una variable exacta que no es secreta?"""
     for n, a in despues:
@@ -409,6 +568,9 @@ def razones_interprete(texto, args):
         out.append("un programa de una línea (python, node…) que abre un archivo de secretos y lo imprime muestra su valor.")
     elif any(re.fullmatch(r"-[a-z]*[np][a-z]*", a) for a in args) and any(es_archivo_secreto(a) for a in args):
         out.append("este programa lee e imprime línea por línea un archivo de secretos.")
+    if lee and menciona_protegida(texto) and not out:
+        out.append("ese programa abre un almacén de claves de la persona (llaves SSH, credenciales de la nube, de GitHub o de "
+                   "Claude): nadie debe leerlo, ni para guardarlo en una variable.")
     if re.search(r"(?:print|puts|echo|console\.\w+|printf|write|say)[^;\n]*"
                  r"(?:process\.env\.|os\.environ\W{0,3}|ENV\W{0,3}|getenv\W{0,3}|Deno\.env\.get\W{0,3})\w*" + SECRETISH,
                  texto, I):
@@ -453,17 +615,26 @@ def solo_nombres(nom, args):
     return delim and any(re.fullmatch(r"\{\s*print\s+\$1\s*\}", a) for a in args)
 
 
-def analizar_pipeline(etapas, razones, profundidad, cuerpos):
+def analizar_pipeline(etapas, razones, profundidad, cuerpos, adentro=False, cwd="", ctx=None):
     progs = [programa(e) for e in etapas]
     for k, (nom, args) in enumerate(progs):
         toks = etapas[k]
         despues = progs[k + 1:]
         stdin = entradas_stdin(toks)
+        redir = [f for f in entradas_redir(toks) if protegida_en(f, cwd, ctx)]
+        if redir:   # `read k < ~/.claude.json`, `mapfile a < …`, `exec 3< …`: cualquier programa que la reciba la lee
+            razones.append(f"una redirección lee «{redir[0]}», un almacén de claves de la persona (llaves SSH, "
+                           "credenciales de la nube, de GitHub o de Claude), que nadie debe leer ni guardar en una variable.")
+            continue
         if nom == "done":  # bucle que lee un archivo de secretos: while read l; do …; done < archivo
             if any(es_archivo_secreto(f) for f in stdin):
                 razones.append("un bucle que lee línea por línea un archivo de secretos puede mostrar sus valores.")
             continue
         if not nom:
+            continue
+        razon = razon_almacen(nom, args, stdin, despues, adentro, cwd, ctx)
+        if razon:
+            razones.append(razon)
             continue
         # mandar un archivo de secretos a otra máquina: se frena aunque la salida vaya a un archivo
         if nom in SUBIDAS and subida_secreta(args):
@@ -480,15 +651,15 @@ def analizar_pipeline(etapas, razones, profundidad, cuerpos):
             if profundidad < 3:
                 for idx, a in enumerate(args):
                     if re.fullmatch(r"-[a-z]*c[a-z]*", a) and idx + 1 < len(args):
-                        razones.extend(analizar(args[idx + 1], profundidad + 1))
+                        razones.extend(analizar(args[idx + 1], profundidad + 1, cwd, ctx))
                 if cuerpo:
-                    razones.extend(analizar(cuerpo, profundidad + 1))
+                    razones.extend(analizar(cuerpo, profundidad + 1, cwd, ctx))
             continue
         if nom == "eval":
             if profundidad < 3:
                 texto_eval = " ".join(args)
                 if not re.fullmatch(r"\s*(?:\$\([^()]*\)|`[^`]*`)\s*", texto_eval):  # eval "$(cmd)" solo carga lo que imprime cmd
-                    razones.extend(analizar(texto_eval, profundidad + 1))
+                    razones.extend(analizar(texto_eval, profundidad + 1, cwd, ctx))
             continue
         archivos = [a for a in args if es_archivo_secreto(a)] + [f for f in stdin if es_archivo_secreto(f)]
         if nom in LECTORES and archivos:
@@ -496,7 +667,7 @@ def analizar_pipeline(etapas, razones, profundidad, cuerpos):
                 or (nom in ("cut", "awk") and solo_nombres(nom, args) and todos_env(archivos))
             if not inofensivo:
                 razones.append(f"`{nom}` sobre «{archivos[0]}» muestra en pantalla el contenido de un archivo de secretos.")
-        elif nom in GREPS and archivos and not grep_solo_cuenta(args):
+        elif nom in GREPS and not grep_solo_cuenta(args) and (archivos_grep(args) or any(es_archivo_secreto(f) for f in stdin)):
             razones.append("buscar con grep dentro de un archivo de secretos muestra la línea con el valor. "
                            "Para saber si existe, usá `grep -c '^NOMBRE=' archivo` (cuenta, no muestra).")
         elif nom == "git" and git_muestra_secreto(args):
@@ -544,22 +715,112 @@ def analizar_pipeline(etapas, razones, profundidad, cuerpos):
                            "Sin `-w` ni `-g` solo confirma que existe.")
 
 
-def analizar(cmd, profundidad=0):
+def _grep_recursivo(nom, args):
+    if nom in ("rg", "ag", "ack"):   # recorren carpetas solos, pero saltean las ocultas salvo que se les pida
+        return any(a in ("--hidden", "--unrestricted", "-.") or re.fullmatch(r"-u+", a) for a in args)
+    return any(a in ("--recursive", "--dereference-recursive") or re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*", a)
+               for a in args)
+
+
+def razon_almacen(nom, args, stdin, despues, adentro, cwd, ctx=None):
+    """Almacenes de claves de la persona (~/.ssh, ~/.aws, ~/.claude.json…): más estricto que un .env del proyecto.
+    Frena leerlos aunque la salida vaya a un archivo o a una variable, copiarlos, empaquetarlos, buscar adentro (o en
+    una carpeta de la que cuelgan) y usar estos programas parado dentro de la carpeta."""
+    pats = (patrones_grep(args) or []) if nom in GREPS else []
+    if nom in OPCIONES_DE_USO:   # scp -i ~/.ssh/x, rsync -e "ssh -i …", gpg --homedir ~/.gnupg: la llave se USA, no se muestra
+        sueltos = [a for k, a in enumerate(args) if not (k and args[k - 1] in OPCIONES_DE_USO[nom])
+                   and not re.match(OPCIONES_DE_USO_PEGADAS[nom], a)]
+    elif nom in GREPS:
+        sueltos = [a for a in args if a not in pats]
+    else:
+        sueltos = args
+    prot = [a for a in sueltos + stdin if protegida_en(a, cwd, ctx)]
+    motivo = "toca un almacén de claves de la persona (llaves SSH, credenciales de la nube, de GitHub o de Claude), " \
+             "que nadie debe leer, copiar ni guardar en una variable."
+    if nom in GREPS:
+        if grep_solo_cuenta(args):
+            return ""
+        if prot:
+            return f"`{nom}` sobre «{prot[0]}» {motivo}"
+        objetivos = [a for a in sueltos if not a.startswith("-")]
+        if _grep_recursivo(nom, args) and any(contiene_almacen(a, cwd) for a in (objetivos or ["."])):
+            return (f"`{nom}` recursivo sobre una carpeta que contiene almacenes de claves (la personal, ~/.config, "
+                    "~/Library…) entra también en ~/.ssh, ~/.aws o ~/.claude.json. Buscá en la carpeta del proyecto.")
+    elif nom == "find":
+        objetivos = []
+        for a in args:
+            if a.startswith(("-", "(", "!")):
+                break
+            objetivos.append(a)
+        ejecuta = any(FIND_EJECUTA.match(a) for a in args) or any(
+            n in LECTORES or n in GREPS or n in INTERPRETES or n in COPIADORES for n, _a in despues)
+        if ejecuta and any(protegida_en(a, cwd, ctx) or contiene_almacen(a, cwd) for a in (objetivos or ["."])):
+            return f"`find` que abre lo que encuentra en una carpeta con almacenes de claves {motivo}"
+    elif prot and (nom in LECTORES or nom in LECTORES_ALMACEN or nom in COPIADORES or nom in INTERPRETES
+                   or nom in SUBIDAS):
+        return f"`{nom}` sobre «{prot[0]}» {motivo}"
+    if adentro and (nom in LECTORES or nom in LECTORES_ALMACEN or nom in GREPS or nom in INTERPRETES
+                    or nom in COPIADORES or nom in SUBIDAS or nom == "find"):
+        return f"`{nom}` parado dentro de un almacén de claves ({cwd}) {motivo}"
+    return ""
+
+
+def _destino_cd(args):
+    sueltos = [a for a in args if not a.startswith("-") or a == "-"]
+    return sueltos[0] if sueltos else "~"
+
+
+def analizar(cmd, profundidad=0, cwd="", ctx=None):
     razones = []
     base, cuerpos = extraer_heredocs(cmd)
-    for pipeline in partir(base):
-        analizar_pipeline(pipeline, razones, profundidad, cuerpos)
+    cwd = cwd or ""
+    pipelines = partir(base)
+    if ctx is None:   # variables simples del mismo comando (d=.ssh; cat ~/$d/x): para ver la ruta como bash
+        ctx = {"vars": {}}
+        for pl in pipelines:
+            for etapa in pl:
+                for t in etapa:
+                    m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s$`]*)", t)
+                    if m:
+                        ctx["vars"][m.group(1)] = m.group(2)
+                    elif not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t) and t not in ENVOLTURAS and t not in PALABRAS \
+                            and t not in ("export", "local", "declare", "readonly", "typeset"):
+                        break
+    adentro = protegida_en(cwd, "", ctx) if cwd else False
+    anterior = ""
+    for pipeline in pipelines:
+        for etapa in pipeline:
+            nom, args = programa(etapa)
+            if nom in ("cd", "pushd", "chdir"):
+                destino = _destino_cd(args)
+                if destino == "-":   # vuelve a la carpeta anterior (que puede ser un almacén)
+                    cwd, anterior = anterior, cwd
+                    adentro = protegida_en(cwd, "", ctx) if cwd else False
+                else:
+                    anterior = cwd
+                    cwd = ruta_completa(destino, cwd)
+                    adentro = protegida_en(cwd, "", ctx)
+        analizar_pipeline(pipeline, razones, profundidad, cuerpos, adentro, cwd, ctx)
+    if profundidad == 0:   # rutas o comandos escondidos en base64 (`cat "$(echo fi5zc2gv… | base64 -d)"`)
+        for texto in textos_base64(cmd + "\n" + " ".join(t for p in partir(base) for e in p for t in e)):
+            if menciona_protegida(texto) or any(es_archivo_secreto(w) for w in texto.split()) \
+                    or analizar(texto, profundidad + 1, cwd, ctx):
+                razones.append("el comando decodifica de base64 una ruta o un comando que nombra un archivo de claves: "
+                               "esconder la ruta no la hace segura.")
+                break
     if profundidad < 3:  # $( … ) y `…`: el comando de adentro también corre, salvo que su salida se guarde o se cargue
         for m in re.finditer(r"\$\(([^()]*)\)|`([^`]*)`", base):
             inicio = max(base.rfind(";", 0, m.start()), base.rfind("\n", 0, m.start()), base.rfind("&", 0, m.start()),
                          base.rfind("|", 0, m.start()), base.rfind("(", 0, m.start() - 1))
-            if SIN_SALIDA.match(base[inicio + 1:m.start()]):
+            interior = m.group(1) or m.group(2) or ""
+            # guardar en una variable no muestra el valor; salvo que sea un almacén de claves de la persona (C308)
+            if SIN_SALIDA.match(base[inicio + 1:m.start()]) and not menciona_protegida(interior) \
+                    and not any(protegida_en(t, cwd, ctx) for p in partir(interior) for e in p for t in e):
                 continue
-            adentro = m.group(1) or m.group(2) or ""
-            lee = re.fullmatch(r"\s*<\s*(\S+)\s*(?:#.*)?", adentro, re.S)  # $(<archivo): bash pone el contenido del archivo en el comando
+            lee = re.fullmatch(r"\s*<\s*(\S+)\s*(?:#.*)?", interior, re.S)  # $(<archivo): bash pone el contenido del archivo en el comando
             if lee and es_archivo_secreto(re.sub(r"[\"'\\]", "", lee.group(1))):  # bash quita comillas y barras: ."env" = .env
                 razones.append("`$(<archivo)` pone el contenido de un archivo de secretos en el comando y lo muestra.")
-            razones.extend(analizar(adentro, profundidad + 1))
+            razones.extend(analizar(interior, profundidad + 1, cwd, ctx))
     out = []
     for r in razones:
         if r not in out:
@@ -715,7 +976,8 @@ def analizar_lectura(herramienta, ti, cwd):
     # Grep: solo «content» muestra líneas; «files_with_matches» (el de siempre) y «count» no muestran valores
     if (ti.get("output_mode") or "files_with_matches") != "content":
         return []
-    if es_ruta_secreta(ti.get("path") or "", cwd) or glob_secreto(ti.get("glob") or ""):
+    if es_ruta_secreta(ti.get("path") or "", cwd) or glob_secreto(ti.get("glob") or "") \
+            or contiene_almacen(ti.get("path") or cwd or "", cwd):
         return ["buscar en modo «content» dentro de un archivo de secretos muestra la línea con el valor. "
                 "Para saber si existe, buscá en modo «count» o «files_with_matches»."]
     return []
@@ -825,7 +1087,7 @@ def main():
             cmd = ti.get("command") or ""
             if not cmd.strip():
                 return 0
-            razones = analizar(cmd)
+            razones = analizar(cmd, 0, data.get("cwd") or "")
         elif herramienta == "PowerShell":
             cmd = ti.get("command") or ""
             if not cmd.strip():

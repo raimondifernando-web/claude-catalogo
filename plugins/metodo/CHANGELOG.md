@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.77.1 — 2026-12-04
+**El freno de claves cuida también tus llaves personales, aunque el comando las nombre de forma indirecta.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** las carpetas y archivos donde viven tus llaves y accesos (llaves SSH en `~/.ssh`, credenciales de la nube en `~/.aws`, `~/.kube` y `~/.config/gcloud`, el acceso a GitHub en `~/.config/gh`, la configuración de Claude en `~/.claude.json`, el llavero de la Mac) ahora se frenan también cuando el comando las guarda en una variable, las copia o empaqueta, las nombra escondidas en base64, busca adentro con `grep -r` o `find`, o se para dentro de la carpeta. Un `grep -r` sobre toda tu carpeta personal también se frena.
+- **Por qué:** la regla de permisos que protege esos archivos solo alcanza a los comandos que Claude Code puede analizar; ahora el freno los cuida por su cuenta.
+- Lo de siempre sigue andando: `gh`, `git`, `ssh`, mirar si un archivo existe (`ls`, `test -f`) y leer los archivos de tu proyecto.
+
 ## 0.77.0 — 2026-11-30
 **Nuevo: `/metodo:whatsapp`, para que Claude lea tu WhatsApp (solo lectura, solo cuando se lo pedís).** En Mac con chip Apple y WhatsApp de escritorio. Decile «¿me contestó Juan?», «resumí los mensajes de hoy» o «qué entró en la última hora».
 - **La primera vez** aparece una ventana de macOS que explica qué se instala y que lo que Claude lea (tus mensajes y los de tus contactos) se manda a Anthropic para responderte. Si apretás «Acepto», se instala solo un copiador de WhatsApp verificado (wacrawl 0.4.2, el mismo programa auditado que usa quien te acompaña) que hace una copia de solo lectura cada hora en una carpeta privada, fuera de Time Machine. Si no aceptás, no se instala nada.
