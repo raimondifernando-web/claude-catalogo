@@ -11,13 +11,11 @@ import re
 import resource
 import shutil
 import signal
-import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import unicodedata
-import pathlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -146,7 +144,11 @@ def sellar_todos(base):
     """Sella los documentos de la base cuyo archivo esté dentro de <base>/media. Barato si ya están sellados."""
     n = 0
     try:
-        db = sqlite3.connect(pathlib.Path(os.path.abspath(os.path.join(base, "wacrawl.db"))).as_uri() + "?mode=ro", uri=True)
+        d = os.path.dirname(os.path.abspath(__file__))
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        import whatsapp
+        db = whatsapp.abrir_lectura(os.path.join(base, "wacrawl.db"))
     except Exception:
         return 0
     try:

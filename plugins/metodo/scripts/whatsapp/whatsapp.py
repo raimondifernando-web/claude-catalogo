@@ -25,7 +25,9 @@ import json
 import os
 import platform
 import plistlib
+import pathlib
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -414,6 +416,70 @@ def prender(bajar_fn=None, correr_fn=None):
     return instalar(bajar_fn, correr_fn)
 
 
+# ---------- abrir la copia (solo lectura) ----------
+
+class NoSeLee(Exception):
+    """La copia existe pero no se puede abrir para leer; el texto va tal cual a la persona."""
+
+
+def _wal_vacio(ruta_db):
+    try:
+        return os.path.getsize(ruta_db + "-wal") == 0
+    except OSError:
+        return True  # no hay -wal: todo está en la base
+
+
+def abrir_lectura(ruta_db, conectar=None):
+    """Abre la copia de wacrawl en solo lectura, también cuando está en modo WAL.
+
+    Por qué así (probado con bases de prueba, SQLite 3.46): wacrawl deja la base en modo WAL con un `-wal` y un
+    `-shm` al lado. Con `mode=ro`, SQLite igual necesita abrir el `-shm` (y crearlo si falta); si no puede —la
+    carpeta o ese archivo no se pueden escribir o leer, como pasa en el encierro de la app de escritorio— da
+    «unable to open database file». Abrir «normal» + `query_only` falla en los mismos casos (no es el arreglo).
+    1) `mode=ro` + `query_only`: nunca escribe datos; es lo normal.
+    2) Si falla y el `-wal` está vacío (wacrawl lo vacía al terminar cada copia), todo está en la base:
+       `mode=ro&immutable=1` la lee sin tocar `-wal` ni `-shm` y sin candados, con los mismos datos.
+    3) Si el `-wal` tiene datos, hay una copia escribiéndose: leer solo la base daría datos a medias, así que se
+       dice tal cual y no se adivina."""
+    conectar = conectar or sqlite3.connect
+    uri = pathlib.Path(os.path.abspath(ruta_db)).as_uri()
+    try:
+        con = conectar(uri + "?mode=ro", uri=True)
+        try:
+            con.execute("PRAGMA query_only=1")
+            con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+            return con
+        except Exception:
+            con.close()
+            raise
+    except sqlite3.Error as e:
+        primero = e
+    if not _wal_vacio(ruta_db):
+        raise NoSeLee("la copia se está escribiendo ahora (%s): probá de nuevo en un par de minutos" % primero)
+    try:
+        con = conectar(uri + "?mode=ro&immutable=1", uri=True)
+        con.execute("PRAGMA query_only=1")
+        con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+        return con
+    except sqlite3.Error as e:
+        raise NoSeLee("%s (y en modo inmutable: %s)" % (primero, e))
+
+
+def probar_lectura(ruta_db):
+    """None si la copia se puede leer; si no, el error tal cual."""
+    try:
+        con = abrir_lectura(ruta_db)
+    except NoSeLee as e:
+        return str(e)
+    try:
+        con.execute("SELECT 1 FROM messages LIMIT 1").fetchall()
+        return None
+    except sqlite3.Error as e:
+        return str(e)
+    finally:
+        con.close()
+
+
 # ---------- copia a pedido ----------
 
 def corriendo(correr_fn=None):
@@ -491,8 +557,42 @@ def estado():
             return "FALTA_PERMISO", "Falta el permiso de macOS (Acceso total al disco) para el copiador: un paso tuyo."
         return "SIN_COPIA", ("Todavía no hay copia. Si no diste el permiso de macOS, falta eso; si ya lo diste, "
                              "pedí «actualizá WhatsApp».")
-    hace = int((time.time() - os.path.getmtime(db())) // 60)
-    return "LISTO", "Lista. Última copia hace %d min." % hace
+    error = probar_lectura(db())
+    if error:
+        return "NO_SE_LEE", "Hay copia, pero no se puede leer: %s" % error
+    hace = edad_copia_min()
+    frase = "Lista. Última copia hace %d min." % hace
+    if hace > 2 * INTERVALO_S // 60:
+        frase += (" La copia corre cada hora solo mientras la Mac está despierta (dormida o con la tapa cerrada "
+                  "se saltea); para traer lo último, pedí «actualizá WhatsApp».")
+        codigo = ultimo_codigo_salida()
+        if codigo:
+            frase += " La última copia terminó con error (código %s): mirá copia.log." % codigo
+    return "LISTO", frase
+
+
+def edad_copia_min():
+    """Minutos desde la última escritura de la copia. En modo WAL lo nuevo cae primero en el `-wal` y la base
+    cambia de fecha recién cuando se vuelca: se mira la más nueva de las dos (antes solo la base: exageraba)."""
+    fechas = [os.path.getmtime(p) for p in (db(), db() + "-wal") if os.path.exists(p)]
+    return int((time.time() - max(fechas)) // 60)
+
+
+def ultimo_codigo_salida(correr_fn=None):
+    """El «last exit code» de la tarea de copia según launchd; None si no se sabe o fue 0."""
+    correr_fn = correr_fn or correr
+    try:
+        rc, out = correr_fn(["/bin/launchctl", "print", "gui/%d/%s" % (uid(), LABEL)])
+    except Exception:
+        return None
+    if rc != 0:
+        return None
+    for linea in out.splitlines():
+        linea = linea.strip()
+        if linea.startswith("last exit code ="):
+            valor = linea.split("=", 1)[1].strip()
+            return None if valor in ("0", "(never exited)") else valor
+    return None
 
 
 # ---------- permiso (el único paso a mano) ----------
