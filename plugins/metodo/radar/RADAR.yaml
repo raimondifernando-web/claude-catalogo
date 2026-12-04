@@ -879,9 +879,17 @@ categorias:
         proveedor: Perplexity
         modelo: Agent API
         modelo_api: perplexity_ask
-        por_que: "A VERIFICAR el lugar. Su buscador es el mejor medido por Artificial Analysis (BrowseComp 87 contra 74 del de OpenAI, mismo modelo; índice 80, empatado 1.º con Exa) y su Agent API saca 86% en BrowseComp en la prueba de Parallel (GPT-5.6 Sol: 85%); pero en DeepSearchQA queda en 68% (Gemini 77, GPT 85) y no figura en Arena búsqueda. Respuesta ya sintetizada y con citas (`perplexity_ask`, preset fast); `perplexity_search` da resultados crudos con fecha y dominio; `perplexity_research` es el profundo y caro. El MCP oficial (v1.0) ya corre sobre la Agent API."
-        fuente: "https://docs.perplexity.ai/docs/resources/changelog"
-        fecha: 2026-10-29
+        por_que: "A VERIFICAR el lugar. Su buscador es el mejor medido por Artificial Analysis (BrowseComp 87 contra 74 del de OpenAI, mismo modelo; índice 80, empatado 1.º con Exa) y su Agent API saca 86% en BrowseComp en la prueba de Parallel (GPT-5.6 Sol: 85%); pero en DeepSearchQA queda en 68% (Gemini 77, GPT 85) y no figura en Arena búsqueda. Tiene un nivel por tamaño de pregunta (ver «niveles»): para un dato, `perplexity_ask`; para leer muchas páginas públicas, `perplexity_context`; para investigar con fuentes, `perplexity_research`. El conector oficial 1.5.0 corre sobre la Agent API."
+        fuente: "https://docs.perplexity.ai/docs/agent-api/effort.md"
+        fecha: 2026-12-04
+        niveles:
+          - "Dato puntual (precio, norma, fecha): perplexity_ask (nivel fast) · ~US$0,001-0,002 por pregunta (medido: 74 llamadas)"
+          - "Resultados crudos con fecha y sitio: perplexity_search · US$0,005 (rápida US$0,001)"
+          - "Leer 1-50 páginas públicas conocidas, o cómo estaba una página en una fecha pasada: perplexity_context · US$0,001 por página"
+          - "Razonar paso a paso con fuentes: perplexity_reason (nivel medium) · ~US$0,09 por pregunta (1 medición)"
+          - "Investigar con fuentes (mercado, competencia, proveedores): perplexity_research (nivel high) · ~US$0,22 por corrida (medido: 20); tarda minutos"
+          - "Informe largo que corre código, datos de empresas que cotizan (finance_search) o salida JSON fija: nivel xhigh por la puerta de línea de comandos, si está instalada · sin medir: poner tope"
+          - "ultra (Opus 5.5, sin tope de pasos publicado): solo a pedido de la persona y con tope explícito"
         datos_privados: true
         condiciones: "La API no entrena con lo que mandás por defecto; sin retención cero salvo acuerdo escrito. Claves y secretos nunca en la consulta."
         como_ver_cupo: "Saldo prepago: console.perplexity.ai → Billing (poné un tope mensual)"

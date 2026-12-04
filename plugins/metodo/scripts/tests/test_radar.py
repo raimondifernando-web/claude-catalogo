@@ -931,5 +931,33 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("17 6 * * *", self.texto)  # diario
 
 
+class TestNivelesPerplexity(unittest.TestCase):
+    """Que una sesión que pide «investigá con fuentes» vea qué herramienta de Perplexity usar y cuánto cuesta (2026-12-04)."""
+
+    def test_yaml_real_trae_niveles_con_costo(self):
+        radar = R.leer_yaml(YAML_REAL)
+        cat = next(c for c in radar["categorias"] if c["id"] == "investigacion_web")
+        pp = [p for p in cat["planes"] if p.get("proveedor") == "Perplexity"]
+        self.assertEqual(len(pp), 1)
+        niveles = R._niveles(pp[0])
+        self.assertGreaterEqual(len(niveles), 5)
+        texto = " ".join(niveles)
+        for h in ("perplexity_ask", "perplexity_context", "perplexity_research", "US$"):
+            self.assertIn(h, texto)
+
+    def test_texto_categoria_y_json_muestran_niveles(self):
+        radar = R.leer_yaml(YAML_REAL)
+        cat = next(c for c in radar["categorias"] if c["id"] == "investigacion_web")
+        self.assertIn("nivel: ", R.texto_categoria(cat))
+        js = R.a_json(radar)
+        cj = next(c for c in js["categorias"] if c["id"] == "investigacion_web")
+        self.assertTrue(any(p.get("niveles") for p in cj["planes"]))
+
+    def test_niveles_raros_se_ignoran(self):
+        self.assertEqual(R._niveles({"niveles": "texto suelto"}), [])
+        self.assertEqual(R._niveles({"niveles": ["a", {"x": 1}, 2]}), ["a", "2"])
+        self.assertEqual(R._niveles(None), [])
+
+
 if __name__ == "__main__":
     unittest.main()
