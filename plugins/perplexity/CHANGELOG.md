@@ -1,5 +1,12 @@
 # Changelog — perplexity
 
+## 0.4.0 (2026-12-04)
+- **Verificar fuentes** (`--verificar-fuentes`): la puerta revisa cada frase de la investigación contra la fuente que cita, con la API Decisions de Perplexity (receta oficial «Judge Citation Accuracy»). Las frases flojas, sin cita o contradichas se buscan de nuevo y se reemplazan solo si la nueva fuente las respalda; lo que no se confirma queda marcado con ⚠ y al final hay un resumen. Cuesta centavos (tope propio US$0,05 por corrida, dentro de los topes de siempre). Probado en una consulta real: con la verificación incluida costó menos de 1 centavo de dólar.
+- **Informe como archivo** (`--office xlsx|pdf|docx|pptx`): Perplexity arma el Excel, PDF, Word o PowerPoint con las fuentes adentro, en segundo plano. El archivo se baja a tu carpeta al traer el resultado, sin pisar nada. Mismos topes de gasto.
+- **Arreglo:** lo que se mandaba en segundo plano no se podía traer después (Perplexity no guarda una respuesta pedida «sin guardar» y devolvía «no existe»). Ahora en segundo plano sí se guarda; lo demás sigue sin guardarse.
+- Revisión de seguridad aplicada: si el tope del día no alcanza para verificar, la respuesta igual se entrega y su costo se anota; un error en la verificación nunca hace perder la respuesta ya pagada; solo se bajan archivos del tipo pedido y llegan con la marca de «bajado de internet» de la Mac; texto hostil muy largo no traba el programa.
+- Pruebas: 46 (antes 33), con servidor falso para la verificación, la bajada de archivos y el segundo plano.
+
 ## 0.3.0 (2026-12-04)
 - **Puerta a la Agent API** (`scripts/perplexity`): para investigaciones largas o en segundo plano, tablas o JSON con formato fijo, datos de empresas que cotizan y lectura de URLs puntuales. Usa **tu misma clave** del llavero: no hay que cargar nada nuevo. Niveles fijados por versión (Perplexity los cambia sin aviso).
 - **Topes de gasto** de la puerta: US$0,50 por corrida (sube hasta US$3 a pedido), US$3 por día y US$15 por mes, entre todas tus sesiones. El nivel más caro (`ultra`) solo con tope explícito. Anota en el mismo registro que el contador del conector.
