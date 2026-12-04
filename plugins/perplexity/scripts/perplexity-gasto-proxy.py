@@ -16,7 +16,8 @@ Uso: perplexity-gasto-proxy.py --pid N  → imprime «PUERTO <n>» y queda sirvi
 import argparse, http.client, json, os, re, ssl, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-UPSTREAM = os.environ.get("PERPLEXITY_UPSTREAM", "api.perplexity.ai")
+PRUEBA = os.environ.get("PERPLEXITY_PRUEBA") == "1"  # solo las pruebas pueden cambiar el destino o ir sin cifrar
+UPSTREAM = os.environ.get("PERPLEXITY_UPSTREAM", "api.perplexity.ai") if PRUEBA else "api.perplexity.ai"
 NIVELES = {"fast": "ask", "medium": "reason", "high": "research", "low": "low", "xhigh": "xhigh", "ultra": "ultra"}
 COSTO = re.compile(rb'"total_cost"\s*:\s*([0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)')
 ID = re.compile(rb'"id"\s*:\s*"([A-Za-z0-9_.:-]{1,200})"')
@@ -97,7 +98,10 @@ class Paso(BaseHTTPRequestHandler):
         pass
 
     def _reenviar(self):
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = max(0, min(int(self.headers.get("Content-Length") or 0), 50_000_000))
+        except ValueError:
+            n = 0
         cuerpo = self.rfile.read(n) if n else b""
         herr = herramienta_de(self.path, cuerpo) if self.command == "POST" else None
         fondo = bool(herr) and es_agente(self.path) and en_segundo_plano(cuerpo)
@@ -107,7 +111,7 @@ class Paso(BaseHTTPRequestHandler):
         cab["Content-Length"] = str(len(cuerpo))
         costo, ok, cabeza, cola = None, False, b"", b""
         try:
-            if os.environ.get("PERPLEXITY_UPSTREAM_PLANO"):  # solo para las pruebas (servidor falso local)
+            if PRUEBA and os.environ.get("PERPLEXITY_UPSTREAM_PLANO"):  # solo para las pruebas (servidor falso local)
                 con = http.client.HTTPConnection(UPSTREAM, timeout=330)
             else:
                 con = http.client.HTTPSConnection(UPSTREAM, timeout=330, context=ssl.create_default_context())

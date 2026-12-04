@@ -118,7 +118,7 @@ if true; then
 fi
 
 echo "[7] contador de gasto (servidor falso, sin red)"
-chk "las 9 pruebas del contador pasan" "/usr/bin/python3 -I '$AQUI/tests/test_gasto_proxy.py' >'$T/contador.log' 2>&1 || { cat '$T/contador.log'; false; }"
+chk "las 10 pruebas del contador pasan" "/usr/bin/python3 -I '$AQUI/tests/test_gasto_proxy.py' >'$T/contador.log' 2>&1 || { cat '$T/contador.log'; false; }"
 chk "el contador escucha solo en 127.0.0.1" "grep -q '(\"127.0.0.1\", 0)' '$AQUI/perplexity-gasto-proxy.py' && ! grep -q '0\\.0\\.0\\.0' '$AQUI/perplexity-gasto-proxy.py'"
 
 echo "[6] la clave falsa no está escrita en ningún archivo del plugin"

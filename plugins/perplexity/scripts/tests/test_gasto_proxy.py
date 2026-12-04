@@ -52,7 +52,7 @@ class Prueba(unittest.TestCase):
         self.srv = HTTPServer(("127.0.0.1", 0), Falso)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.tmp = tempfile.mkdtemp()
-        env = dict(os.environ, CEREBRO_HOME=self.tmp, PERPLEXITY_UPSTREAM="127.0.0.1:%d" % self.srv.server_address[1], PERPLEXITY_UPSTREAM_PLANO="1")
+        env = dict(os.environ, PERPLEXITY_PRUEBA="1", CEREBRO_HOME=self.tmp, PERPLEXITY_UPSTREAM="127.0.0.1:%d" % self.srv.server_address[1], PERPLEXITY_UPSTREAM_PLANO="1")
         self.p = subprocess.Popen([sys.executable, "-I", PROXY, "--pid", str(os.getpid())], stdout=subprocess.PIPE, text=True, env=env)
         self.puerto = int(self.p.stdout.readline().split()[1])
 
@@ -120,6 +120,13 @@ class Prueba(unittest.TestCase):
         self.registro(); crudo = open(self.ruta()).read()
         self.assertNotIn("PREGUNTA-SECRETA", crudo); self.assertNotIn("CLAVE-FALSA", crudo)
         self.assertEqual(oct(os.stat(self.ruta()).st_mode & 0o777), "0o600")
+
+
+class Destino(unittest.TestCase):
+    def test_fuera_de_prueba_el_destino_es_fijo(self):
+        cod = "import importlib.util as u;s=u.spec_from_file_location('p','%s');m=u.module_from_spec(s);s.loader.exec_module(m);print(m.UPSTREAM)" % PROXY
+        env = dict(os.environ, PERPLEXITY_UPSTREAM="malo.example:80", PERPLEXITY_UPSTREAM_PLANO="1"); env.pop("PERPLEXITY_PRUEBA", None)
+        self.assertEqual(subprocess.run([sys.executable, "-I", "-c", cod], env=env, capture_output=True, text=True).stdout.strip(), "api.perplexity.ai")
 
 
 class Ruta(unittest.TestCase):

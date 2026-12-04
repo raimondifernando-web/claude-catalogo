@@ -1514,3 +1514,11 @@ Revisión de solo lectura (agente `security-reviewer`, distinto del autor) del d
 - Riesgo residual aceptado: los programas de instalación de npm (postinstall) siguen corriendo como con `npm i -g` (agregar `--ignore-scripts` puede romper CLIs que bajan su binario al instalar); lo mitiga la espera de 3 días. `--sin-espera` lo limita el texto de la skill, no el código.
 - Pruebas: suite del vigía en verde en Mac (Python 3.12). Nunca se ejecutó el CLI real ni un instalador real.
 - Vía de escáneres: manual, motivo: solo biblioteca estándar de Python, sin dependencias nuevas; el historial de git no se revisó con escáner.
+
+## perplexity 0.2.0 (2026-12-04)
+- Revisión de solo lectura por un agente distinto del autor (security-reviewer, Opus): PASS en clave y contenido, valores de la respuesta y arranque; FLAG leve en dependencias.
+- Arreglado antes de publicar: el destino del contador es fijo fuera de las pruebas (`PERPLEXITY_UPSTREAM*` solo con `PERPLEXITY_PRUEBA=1`); el contador arranca sin la clave en su entorno (`env -u`); `Content-Length` inválido no traba la conexión.
+- Dependencias 1.3.0 → 1.5.0: sin paquetes nuevos ni quitados; 13 subidas menores. `cross-spawn 7.1.2` y `encodeurl 2.0.3` verificados con `npm view`: los publicaron los mismos mantenedores que las versiones anteriores (encodeurl desde GitHub con publicación de confianza). Instalación con `npm ci --ignore-scripts` y huella por paquete.
+- Riesgo residual aceptado: otro programa de la misma Mac puede usar el puerto local del contador (con su propia clave) y meter costos falsos en el registro de gasto; no obtiene nada que no tuviera.
+- Pruebas: 44 en verde (10 del contador contra un servidor falso). Nunca se usó la clave real.
+- Vía de escáneres: manual, motivo: el contador usa solo la biblioteca estándar de Python; `npm audit` no se corrió.

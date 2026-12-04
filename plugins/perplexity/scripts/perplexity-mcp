@@ -52,7 +52,7 @@ if [ -n "$PY" ] && [ -z "${PERPLEXITY_BASE_URL:-}" ] && [ -f "$RAIZ/scripts/perp
   SALIDA="$(mktemp -t perplexity-contador 2>/dev/null)"
   if [ -n "$SALIDA" ]; then
     # Vigila este mismo proceso ($$): tras el exec, $$ es el servidor; cuando el servidor termina, el contador también.
-    "$PY" -I "$RAIZ/scripts/perplexity-gasto-proxy.py" --pid $$ >"$SALIDA" 2>/dev/null &
+    env -u PERPLEXITY_API_KEY "$PY" -I "$RAIZ/scripts/perplexity-gasto-proxy.py" --pid $$ >"$SALIDA" 2>/dev/null &
     PUERTO=""; i=0
     while [ $i -lt 15 ] && [ -z "$PUERTO" ]; do PUERTO="$(sed -n 's/^PUERTO \([0-9][0-9]*\)$/\1/p' "$SALIDA" 2>/dev/null)"; [ -z "$PUERTO" ] && sleep 0.2; i=$((i+1)); done
     rm -f "$SALIDA"
