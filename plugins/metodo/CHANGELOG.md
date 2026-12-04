@@ -4,6 +4,7 @@
 **El radar dice qué herramienta de Perplexity usar según el tamaño de la pregunta y cuánto cuesta.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `radar.py elegir investigacion_web` (y `radar.py ver`) suma los niveles de Perplexity con su costo: un dato puntual (`perplexity_ask`, ~US$0,001-0,002), resultados crudos (`perplexity_search`), leer hasta 50 páginas públicas (`perplexity_context`, US$0,001 por página), razonar con fuentes y una investigación con fuentes (`perplexity_research`, ~US$0,22, tarda minutos).
 - **Por qué:** las sesiones usaban casi siempre la pregunta rápida por no saber que había otras herramientas, o la investigación cara para algo chico.
+
 ## 0.78.3 — 2026-12-04
 **El freno de claves cuida también tus llaves personales, aunque el comando las nombre de forma indirecta.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** las carpetas y archivos donde viven tus llaves y accesos (llaves SSH en `~/.ssh`, credenciales de la nube en `~/.aws`, `~/.kube` y `~/.config/gcloud`, el acceso a GitHub en `~/.config/gh`, la configuración de Claude en `~/.claude.json`, el llavero de la Mac) ahora se frenan también cuando el comando las guarda en una variable, las copia o empaqueta, las nombra escondidas en base64, busca adentro con `grep -r` o `find`, o se para dentro de la carpeta. Un `grep -r` sobre toda tu carpeta personal también se frena.

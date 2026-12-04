@@ -931,10 +931,6 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("17 6 * * *", self.texto)  # diario
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestNivelesPerplexity(unittest.TestCase):
     """Que una sesión que pide «investigá con fuentes» vea qué herramienta de Perplexity usar y cuánto cuesta (2026-12-04)."""
 
@@ -962,3 +958,6 @@ class TestNivelesPerplexity(unittest.TestCase):
         self.assertEqual(R._niveles({"niveles": ["a", {"x": 1}, 2]}), ["a", "2"])
         self.assertEqual(R._niveles(None), [])
 
+
+if __name__ == "__main__":
+    unittest.main()
