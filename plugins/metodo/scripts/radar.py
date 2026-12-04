@@ -813,6 +813,12 @@ def texto_respaldo(c):
     return "Orden PROVISORIO: %d de %d fuentes independientes." % (n, MIN_INDEPENDIENTES)
 
 
+def _niveles(p):
+    """Niveles de un plan (herramienta según el tamaño de la tarea, con su costo). Solo textos; lo raro se ignora."""
+    n = p.get("niveles") if isinstance(p, dict) else None
+    return [str(x) for x in n if isinstance(x, (str, int, float))] if isinstance(n, list) else []
+
+
 def texto_categoria(c):
     out = ["%s (%s)" % (c.get("nombre", c.get("id")), c.get("id")), "  " + texto_respaldo(c)]
     for p in c.get("planes") or []:
@@ -824,6 +830,8 @@ def texto_categoria(c):
             out.append("      condiciones: " + p["condiciones"])
         if p.get("como_ver_cupo"):
             out.append("      ver cupo: " + p["como_ver_cupo"])
+        for n in _niveles(p):
+            out.append("      nivel: " + n)
         if p.get("fuente"):
             out.append("      fuente: %s (%s)" % (p["fuente"], p.get("fecha", "sin fecha")))
     for ev in c.get("evidencia") or []:
@@ -1758,7 +1766,7 @@ def cmd_consejos(a):
 def a_json(radar):
     aviso = aviso_linea(radar)
     campos = ("plan", "herramienta", "proveedor", "modelo", "modelo_api", "por_que", "fuente", "fecha", "condiciones",
-              "datos_privados", "como_ver_cupo", "verificado")
+              "datos_privados", "como_ver_cupo", "verificado", "niveles")
     return {
         "actualizado": radar.get("actualizado"),
         "generado": hoy().isoformat(),
@@ -2075,6 +2083,12 @@ def cmd_elegir(a):
             print("Saldo: " + saldo_corto(dict(SALDO_PROV)[prov], saldo) + ".")
     if plan.get("como_ver_cupo"):
         print("Ver cupo: " + plan["como_ver_cupo"])
+    for p in c.get("planes") or []:
+        if _niveles(p):
+            print("%s %s — qué herramienta según el tamaño y cuánto cuesta:" % (
+                "Niveles de" if p is plan else "Si usás", _nombre_plan(p)))
+            for n in _niveles(p):
+                print("  · " + n)
     return 0
 
 
