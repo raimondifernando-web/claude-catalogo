@@ -1581,5 +1581,575 @@ class TestOrigenBorrado(unittest.TestCase):
         self.assertEqual(novedades, {})
 
 
+# --------------------------------------------------------------------------- #
+# El mismo CLI de npm instalado en más de un lugar (binarios FALSOS)
+# --------------------------------------------------------------------------- #
+
+PKG_FALSO = "@prueba/cli-falso"
+BIN_FALSO = "cli-falso"
+
+
+@unittest.skipIf(ES_WINDOWS, "usa enlaces simbólicos y rutas de Unix")
+class BaseCopias(ConHomeTemporal):
+    def setUp(self):
+        super().setUp()
+        self._path_previo = os.environ.get("PATH")
+        os.environ["PATH"] = ""  # nada del sistema real: solo las carpetas falsas
+
+    def tearDown(self):
+        if self._path_previo is None:
+            os.environ.pop("PATH", None)
+        else:
+            os.environ["PATH"] = self._path_previo
+        super().tearDown()
+
+    def instalar(self, prefijo, version, enlaces_extra=()):
+        """Simula `npm i -g --prefix <prefijo>`: paquete en lib/node_modules y enlace en bin."""
+        prefijo = Path(prefijo)
+        carpeta_pkg = prefijo / "lib/node_modules" / PKG_FALSO
+        (carpeta_pkg / "bin").mkdir(parents=True, exist_ok=True)
+        (carpeta_pkg / "package.json").write_text(
+            json.dumps({"name": PKG_FALSO, "version": version, "bin": {BIN_FALSO: "bin/cli.js"}}), encoding="utf-8"
+        )
+        real = carpeta_pkg / "bin/cli.js"
+        real.write_text("#!/bin/sh\necho falso\n", encoding="utf-8")
+        real.chmod(0o755)
+        (prefijo / "bin").mkdir(parents=True, exist_ok=True)
+        enlace = prefijo / "bin" / BIN_FALSO
+        enlace.symlink_to(real)
+        for extra in enlaces_extra:
+            Path(extra).parent.mkdir(parents=True, exist_ok=True)
+            Path(extra).symlink_to(enlace)
+        return enlace
+
+    def perfil(self):
+        return {"clis": {"npm": [PKG_FALSO], "pipx": [], "uv": [], "brew": []}, "confianza_cli": {PKG_FALSO: "oficial"}}
+
+    def detectar(self):
+        base, novedades, nuevas, degradado = {}, {}, [], []
+        n = vigia.fuente_cli_duplicados(self.perfil(), base, novedades, nuevas, degradado, "2026-12-04T00:00:00+00:00")
+        return n, base, novedades, nuevas, degradado
+
+
+
+@unittest.skipIf(ES_WINDOWS, "usa enlaces simbólicos y rutas de Unix")
+class TestCliDuplicado(BaseCopias):
+    def test_dos_copias_con_versiones_distintas(self):
+        nvm = self.home / ".nvm/versions/node/v24.14.1"
+        npm_global = self.home / ".local/share/npm-global"
+        self.instalar(nvm, "0.172.0")
+        self.instalar(npm_global, "0.158.0", enlaces_extra=[self.home / ".local/bin" / BIN_FALSO])
+        n, base, novedades, nuevas, degradado = self.detectar()
+        self.assertEqual(n, (1, 1))
+        self.assertEqual(degradado, [])
+        self.assertEqual(len(base[f"cli-copias:{PKG_FALSO}"]["copias"]), 2)  # el enlace de ~/.local/bin no suma
+        self.assertEqual(len(nuevas), 1)
+        nov = novedades[nuevas[0]]
+        self.assertEqual(nov["tipo"], "cli-duplicado")
+        self.assertEqual(nov["confianza"], "oficial")
+        self.assertIn("versiones distintas", nov["detalle"])
+        self.assertIn("0.158.0", nov["detalle"])
+        self.assertIn(f"actualizar_cli.py {PKG_FALSO}@0.172.0", nov["detalle"])
+        self.assertIn("~/.nvm/versions/node/v24.14.1 (0.172.0)", nov["detalle"])
+        self.assertIn("~/.local/share/npm-global (0.158.0)", nov["detalle"])
+        self.assertNotIn(str(self.home), nov["detalle"])
+
+    def test_misma_version_igual_avisa_que_hay_dos(self):
+        self.instalar(self.home / ".nvm/versions/node/v24.14.1", "0.172.0")
+        self.instalar(self.home / ".local/share/npm-global", "0.172.0")
+        n, _, novedades, nuevas, _ = self.detectar()
+        self.assertEqual(n, (0, 1))  # sin desparejo, pero igual avisa
+        self.assertIn("misma versión", novedades[nuevas[0]]["detalle"])
+
+    def test_una_sola_copia_con_enlaces_no_es_duplicado(self):
+        self.instalar(self.home / ".local/share/npm-global", "0.172.0", enlaces_extra=[self.home / ".local/bin" / BIN_FALSO])
+        n, base, novedades, nuevas, _ = self.detectar()
+        self.assertEqual(n, (0, 0))
+        self.assertEqual(nuevas, [])
+        self.assertEqual(len(base[f"cli-copias:{PKG_FALSO}"]["copias"]), 1)
+
+    def test_mismo_nombre_de_otro_programa_no_cuenta(self):
+        self.instalar(self.home / ".local/share/npm-global", "0.172.0")
+        ajeno = self.home / ".local/bin" / BIN_FALSO
+        ajeno.parent.mkdir(parents=True, exist_ok=True)
+        ajeno.write_text("#!/bin/sh\necho otro\n", encoding="utf-8")
+        ajeno.chmod(0o755)
+        n, _, _, nuevas, _ = self.detectar()
+        self.assertEqual(n, (0, 0))
+        self.assertEqual(nuevas, [])
+
+    def test_carpeta_del_path_cuenta(self):
+        otra = Path(self._tmp.name) / "otra raiz"
+        self.instalar(otra, "0.100.0")
+        self.instalar(self.home / ".local/share/npm-global", "0.172.0")
+        os.environ["PATH"] = str(otra / "bin")
+        n, _, novedades, nuevas, _ = self.detectar()
+        self.assertEqual(n, (1, 1))
+        detalle = novedades[nuevas[0]]["detalle"]
+        self.assertIn(f"{PKG_FALSO}@0.172.0", detalle)
+        self.assertIn(f"{otra} (0.100.0)", detalle)
+
+    def test_no_se_repite_y_vuelve_si_cambia(self):
+        self.instalar(self.home / ".nvm/versions/node/v24.14.1", "0.172.0")
+        npm_global = self.home / ".local/share/npm-global"
+        self.instalar(npm_global, "0.158.0")
+        base, novedades, nuevas, degradado = {}, {}, [], []
+        vigia.fuente_cli_duplicados(self.perfil(), base, novedades, nuevas, degradado, "t1")
+        vigia.fuente_cli_duplicados(self.perfil(), base, novedades, nuevas, degradado, "t2")
+        self.assertEqual(len(nuevas), 1)
+        meta = npm_global / "lib/node_modules" / PKG_FALSO / "package.json"
+        datos = json.loads(meta.read_text(encoding="utf-8"))
+        datos["version"] = "0.172.0"
+        meta.write_text(json.dumps(datos), encoding="utf-8")
+        vigia.fuente_cli_duplicados(self.perfil(), base, novedades, nuevas, degradado, "t3")
+        self.assertEqual(len(nuevas), 2)  # otra combinación de versiones = otra novedad
+
+    def test_nunca_ejecuta_las_copias(self):
+        self.instalar(self.home / ".nvm/versions/node/v24.14.1", "0.172.0")
+        self.instalar(self.home / ".local/share/npm-global", "0.158.0")
+        prohibido = AssertionError("no debe ejecutar")
+        with mock.patch.object(vigia.subprocess, "run", side_effect=prohibido), \
+                mock.patch.object(vigia.subprocess, "Popen", side_effect=prohibido), \
+                mock.patch.object(vigia.os, "system", side_effect=prohibido), \
+                mock.patch.object(vigia.os, "execv", side_effect=prohibido), \
+                mock.patch.object(vigia.os, "execvp", side_effect=prohibido):
+            n, *_ = self.detectar()
+        self.assertEqual(n, (1, 1))
+
+    def test_corrida_completa_cuenta_en_el_resumen(self):
+        self.instalar(self.home / ".nvm/versions/node/v24.14.1", "0.172.0")
+        self.instalar(self.home / ".local/share/npm-global", "0.158.0")
+        self.escribir(".claude/vigia/perfil.json", self.perfil())
+        salida = io.StringIO()
+        with mock.patch("sys.stdout", salida):
+            self.correr(["--dry-run"])
+        self.assertIn("clis_duplicados_desparejos: 1", salida.getvalue())
+        self.assertIn("clis_con_varias_copias: 1", salida.getvalue())
+        self.assertIn("cli-duplicado:", salida.getvalue())
+
+    def test_id_estable_aunque_cambie_el_orden_del_path(self):
+        nvm = self.home / ".nvm/versions/node/v24.14.1"
+        npm_global = self.home / ".local/share/npm-global"
+        self.instalar(nvm, "0.172.0")
+        self.instalar(npm_global, "0.158.0", enlaces_extra=[self.home / ".local/bin" / BIN_FALSO])
+        os.environ["PATH"] = os.pathsep.join([str(nvm / "bin"), str(npm_global / "bin")])
+        _, _, _, nuevas1, _ = self.detectar()
+        os.environ["PATH"] = os.pathsep.join([str(self.home / ".local/bin"), str(npm_global / "bin"), str(nvm / "bin")])
+        _, _, _, nuevas2, _ = self.detectar()
+        self.assertEqual(nuevas1, nuevas2)
+
+    def test_carpeta_sin_permiso_no_corta_la_busqueda(self):
+        self.instalar(self.home / ".nvm/versions/node/v24.14.1", "0.172.0")
+        self.instalar(self.home / ".local/share/npm-global", "0.158.0")
+        cerrada = Path(self._tmp.name) / "cerrada"
+        (cerrada / "adentro").mkdir(parents=True)
+        cerrada.chmod(0o000)
+        try:
+            os.environ["PATH"] = str(cerrada / "adentro")
+            n, _, _, _, degradado = self.detectar()
+        finally:
+            cerrada.chmod(0o755)
+        self.assertEqual(n, (1, 1))
+        self.assertEqual(degradado, [])
+
+    def test_ejecutable_suelto_estilo_windows(self):
+        """npm en Windows deja `<prefijo>/<bin>.cmd` suelto (sin enlace) y el paquete en
+        `<prefijo>/node_modules/<pkg>`: también cuenta como copia."""
+        self.instalar(self.home / ".local/share/npm-global", "0.172.0")
+        suelto = Path(self._tmp.name) / "npm windows"
+        carpeta_pkg = suelto / "node_modules" / PKG_FALSO
+        carpeta_pkg.mkdir(parents=True)
+        (carpeta_pkg / "package.json").write_text(json.dumps({"name": PKG_FALSO, "version": "0.150.0", "bin": {BIN_FALSO: "x.js"}}))
+        shim = suelto / BIN_FALSO
+        shim.write_text('#!/bin/sh\nexec node "$basedir\\node_modules\\@prueba\\cli-falso\\x.js" "$@"\n')
+        shim.chmod(0o755)
+        os.environ["PATH"] = str(suelto)
+        n, base, _, _, _ = self.detectar()
+        self.assertEqual(n, (1, 1))
+        self.assertIn("0.150.0", json.dumps(base))
+
+    def test_script_propio_al_lado_de_node_modules_no_cuenta(self):
+        self.instalar(self.home / ".local/share/npm-global", "0.172.0")
+        carpeta = Path(self._tmp.name) / "mis scripts"
+        (carpeta / "node_modules" / PKG_FALSO).mkdir(parents=True)
+        (carpeta / "node_modules" / PKG_FALSO / "package.json").write_text(json.dumps({"name": PKG_FALSO, "version": "1.0.0"}))
+        propio = carpeta / BIN_FALSO
+        propio.write_text("#!/bin/sh\necho mi script\n")
+        propio.chmod(0o755)
+        os.environ["PATH"] = str(carpeta)
+        n, *_ = self.detectar()
+        self.assertEqual(n, (0, 0))
+
+
+# --------------------------------------------------------------------------- #
+# actualizar_cli.py: instala en UN lugar y saca las otras copias (npm FALSO)
+# --------------------------------------------------------------------------- #
+
+NPM_FALSO_PY = r"""
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+with open(os.environ["FALSO_NPM_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(args) + "\n")
+if args[:2] == ["prefix", "-g"]:
+    print(os.environ.get("FALSO_NPM_PREFIJO", ""))
+    sys.exit(0)
+if args[:1] == ["uninstall"]:
+    sys.exit(0)
+if args[:1] == ["view"]:
+    print(os.environ.get("FALSO_NPM_TIEMPOS", "{}"))
+    sys.exit(0)
+if args[:2] == ["install", "-g"]:
+    prefijo = Path(args[args.index("--prefix") + 1])
+    pkg, _, version = args[-1].rpartition("@")
+    if os.environ.get("FALSO_NPM_FALLA") == "1":
+        sys.stderr.write("npm ERR! falla simulada\n")
+        sys.exit(1)
+    version = os.environ.get("FALSO_NPM_VERSION_REAL", version)
+    raiz = prefijo / "lib" / "node_modules"
+    raiz.mkdir(parents=True, exist_ok=True)
+    (raiz / ".package-lock.json").write_text(json.dumps({"nuevo": args[-1]}))
+    (raiz / pkg).parent.mkdir(parents=True, exist_ok=True)
+    (raiz / pkg).parent.joinpath("." + pkg.split("/")[-1] + "-tmp123").mkdir(exist_ok=True)
+    carpeta = raiz / pkg
+    (carpeta / "bin").mkdir(parents=True, exist_ok=True)
+    (carpeta / "package.json").write_text(json.dumps({"name": pkg, "version": version, "bin": {"cli-falso": "bin/cli.js", "cli-nuevo": "bin/cli.js"}}))
+    (prefijo / "bin").mkdir(parents=True, exist_ok=True)
+    nuevo = prefijo / "bin" / "cli-nuevo"
+    if not os.path.lexists(nuevo):
+        nuevo.symlink_to(carpeta / "bin" / "cli.js")
+    real = carpeta / "bin" / "cli.js"
+    real.write_text("#!/bin/sh\necho falso\n")
+    real.chmod(0o755)
+    (prefijo / "bin").mkdir(parents=True, exist_ok=True)
+    enlace = prefijo / "bin" / "cli-falso"
+    if os.path.lexists(enlace):
+        enlace.unlink()
+    enlace.symlink_to(real)
+    if os.environ.get("FALSO_NPM_FALLA") == "2":  # escribió a medias y después falló
+        sys.stderr.write("npm ERR! se cortó a la mitad\n")
+        sys.exit(1)
+    (raiz / pkg).parent.joinpath("." + pkg.split("/")[-1] + "-tmp123").rmdir()
+    sys.exit(0)
+sys.exit(2)
+"""
+
+
+@unittest.skipIf(ES_WINDOWS, "usa enlaces simbólicos y rutas de Unix")
+class TestActualizarCli(BaseCopias):
+    def setUp(self):
+        super().setUp()
+        global actualizar_cli
+        actualizar_cli = cargar_modulo("actualizar_cli", DIR_VIGIA / "actualizar_cli.py")
+        herramientas = Path(self._tmp.name) / "herramientas"
+        herramientas.mkdir()
+        script = herramientas / "npm_falso.py"
+        script.write_text(NPM_FALSO_PY, encoding="utf-8")
+        self.npm = herramientas / "npm"
+        self.npm.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        self.npm.chmod(0o755)
+        self.log_npm = herramientas / "npm.log"
+        os.environ["FALSO_NPM_LOG"] = str(self.log_npm)
+        for k in ("FALSO_NPM_FALLA", "FALSO_NPM_VERSION_REAL", "FALSO_NPM_PREFIJO"):
+            os.environ.pop(k, None)
+        self._parche = mock.patch.object(vigia, "encontrar_ejecutable", lambda nombre, extras=(): str(self.npm) if nombre == "npm" else None)
+        self._parche.start()
+        self._parche_dias = mock.patch.object(actualizar_cli, "dias_publicada", lambda pkg, ver: 30.0)
+        self._parche_dias.start()
+        self.nvm = self.home / ".nvm/versions/node/v24.14.1"
+        self.npm_global = self.home / ".local/share/npm-global"
+
+    def tearDown(self):
+        self._parche.stop()
+        self._parche_dias.stop()
+        for k in ("FALSO_NPM_LOG", "FALSO_NPM_FALLA", "FALSO_NPM_VERSION_REAL", "FALSO_NPM_PREFIJO"):
+            os.environ.pop(k, None)
+        super().tearDown()
+
+    def perfil_con(self, **extra):
+        perfil = self.perfil()
+        perfil.update(extra)
+        self.escribir(".claude/vigia/perfil.json", perfil)
+
+    def foto(self):
+        """Todo lo que hay en el HOME: archivos con contenido y enlaces con destino."""
+        salida = {}
+        for raiz, carpetas, archivos in os.walk(self.home):
+            for nombre in carpetas + archivos:
+                ruta = Path(raiz) / nombre
+                rel = str(ruta.relative_to(self.home))
+                if rel.startswith(".claude/vigia"):
+                    continue
+                if ruta.is_symlink():
+                    salida[rel] = "->" + os.readlink(ruta)
+                elif ruta.is_file():
+                    salida[rel] = ruta.read_text(encoding="utf-8", errors="replace")
+                else:
+                    salida[rel] = "<carpeta>"
+        return salida
+
+    def actualizar(self, pedido, *extra):
+        salida = io.StringIO()
+        with mock.patch("sys.stdout", salida):
+            rc = actualizar_cli.main([pedido, *extra])
+        return rc, salida.getvalue().strip()
+
+    def dos_copias(self):
+        self.instalar(self.nvm, "0.172.0")
+        self.instalar(self.npm_global, "0.158.0", enlaces_extra=[self.home / ".local/bin" / BIN_FALSO])
+
+    def test_instala_nuevo_y_quita_viejo(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 0, linea)
+        self.assertTrue(linea.startswith("Todo al día ✓"), linea)
+        copias = vigia.copias_npm(PKG_FALSO)
+        self.assertEqual(len(copias), 1)
+        self.assertEqual(copias[0]["version"], "0.180.0")
+        self.assertTrue(actualizar_cli._mismo(copias[0]["prefijo"], str(self.npm_global)))
+        self.assertFalse(os.path.lexists(self.nvm / "lib/node_modules" / PKG_FALSO))
+        self.assertFalse(os.path.lexists(self.nvm / "bin" / BIN_FALSO))
+        self.assertTrue((self.home / ".local/bin" / BIN_FALSO).exists())  # el enlace al oficial sigue andando
+        self.assertNotIn(".vigia-respaldo", json.dumps(self.foto()))  # no queda basura
+        llamadas = [json.loads(l) for l in self.log_npm.read_text().splitlines()]
+        self.assertIn(["install", "-g", "--prefix", str(self.npm_global), f"{PKG_FALSO}@0.180.0"], llamadas)
+
+    def test_nunca_elige_la_copia_de_nvm_si_hay_otra(self):
+        """El caso real de Codex: lo que corre solo no tiene nvm en el PATH."""
+        self.dos_copias()
+        self.perfil_con()
+        self.escribir(".claude/vigia/estado.json", {"base": {f"cli-copias:{PKG_FALSO}": {"prefijo_fondo": str(self.nvm)}}})
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 0, linea)
+        self.assertFalse(os.path.lexists(self.nvm / "lib/node_modules" / PKG_FALSO))
+        self.assertTrue((self.home / ".local/bin" / BIN_FALSO).exists())
+        perfil = json.loads((self.dir_vigia / "perfil.json").read_text())
+        self.assertTrue(actualizar_cli._mismo(perfil["lugar_oficial"][PKG_FALSO], str(self.npm_global)))
+
+    def test_lugar_oficial_sale_de_lo_que_corre_solo_y_se_guarda(self):
+        otra = self.home / ".npm-global"
+        self.instalar(otra, "0.172.0")
+        self.instalar(self.npm_global, "0.158.0", enlaces_extra=[self.home / ".local/bin" / BIN_FALSO])
+        self.perfil_con()
+        self.escribir(".claude/vigia/estado.json", {"base": {f"cli-copias:{PKG_FALSO}": {"prefijo_fondo": str(otra)}}})
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.172.0")
+        self.assertEqual(rc, 0, linea)
+        self.assertIn("lo que corre solo", linea)
+        self.assertFalse(os.path.lexists(self.npm_global / "lib/node_modules" / PKG_FALSO))
+        self.assertFalse(os.path.lexists(self.home / ".local/bin" / BIN_FALSO))  # el enlace a la copia vieja también sale
+        perfil = json.loads((self.dir_vigia / "perfil.json").read_text())
+        self.assertTrue(actualizar_cli._mismo(perfil["lugar_oficial"][PKG_FALSO], str(otra)))
+        self.assertEqual(perfil["clis"]["npm"], [PKG_FALSO])  # el resto del perfil intacto
+
+    def test_npm_falla_a_la_mitad_nada_cambia(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        antes = self.foto()
+        os.environ["FALSO_NPM_FALLA"] = "1"
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertTrue(linea.startswith("Falta:") and linea.endswith("✗"), linea)
+        self.assertIn("no cambió nada", linea)
+        self.assertEqual(self.foto(), antes)
+
+    def test_npm_escribe_a_medias_y_falla_nada_cambia(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        antes = self.foto()
+        os.environ["FALSO_NPM_FALLA"] = "2"
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1, linea)
+        self.assertEqual(self.foto(), antes)
+
+    def test_verificacion_falla_nada_cambia(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        antes = self.foto()
+        os.environ["FALSO_NPM_VERSION_REAL"] = "0.179.9"  # npm «instala» otra versión
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("volví todo atrás", linea)
+        self.assertEqual(self.foto(), antes)
+
+    def test_varias_copias_sin_saber_cual_frena_sin_tocar(self):
+        self.instalar(self.home / ".npm-global", "0.172.0")
+        self.instalar(self.npm_global, "0.158.0")
+        self.perfil_con()
+        antes = self.foto()
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("lo que corre solo", linea)
+        self.assertEqual(self.foto(), antes)
+        self.assertFalse(self.log_npm.exists())
+
+    def test_solo_cli_del_perfil(self):
+        self.dos_copias()
+        self.escribir(".claude/vigia/perfil.json", {"clis": {"npm": ["otro-paquete"]}})
+        antes = self.foto()
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no está en clis.npm", linea)
+        self.assertEqual(self.foto(), antes)
+
+    def test_nunca_toca_otro_programa_con_el_mismo_nombre(self):
+        self.instalar(self.nvm, "0.172.0")
+        ajeno = self.home / ".local/bin" / BIN_FALSO
+        ajeno.parent.mkdir(parents=True, exist_ok=True)
+        ajeno.write_text("#!/bin/sh\necho soy otro\n")
+        ajeno.chmod(0o755)
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.nvm)})
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 0, linea)
+        self.assertEqual(ajeno.read_text(), "#!/bin/sh\necho soy otro\n")
+
+    def test_copia_que_no_es_de_npm_global_frena(self):
+        self.instalar(self.nvm, "0.172.0")
+        repo = Path(self._tmp.name) / "repo de desarrollo"  # un `npm link`
+        (repo / "bin").mkdir(parents=True)
+        (repo / "package.json").write_text(json.dumps({"name": PKG_FALSO, "version": "9.9.9"}))
+        real = repo / "bin/cli.js"
+        real.write_text("#!/bin/sh\n")
+        real.chmod(0o755)
+        (self.home / ".local/bin").mkdir(parents=True, exist_ok=True)
+        (self.home / ".local/bin" / BIN_FALSO).symlink_to(real)
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.nvm)})
+        antes = self.foto()
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no la toco", linea)
+        self.assertEqual(self.foto(), antes)
+        self.assertTrue(real.exists())
+
+    def test_ya_al_dia_no_llama_a_npm(self):
+        self.instalar(self.npm_global, "0.172.0", enlaces_extra=[self.home / ".local/bin" / BIN_FALSO])
+        self.perfil_con()
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.172.0")
+        self.assertEqual(rc, 0, linea)
+        self.assertFalse(self.log_npm.exists())
+        perfil = json.loads((self.dir_vigia / "perfil.json").read_text())
+        self.assertTrue(actualizar_cli._mismo(perfil["lugar_oficial"][PKG_FALSO], str(self.npm_global)))
+
+    def test_sin_copias_instala_en_la_carpeta_global(self):
+        self.perfil_con()
+        os.environ["FALSO_NPM_PREFIJO"] = str(self.npm_global)
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 0, linea)
+        self.assertEqual(vigia.copias_npm(PKG_FALSO)[0]["version"], "0.180.0")
+
+    def test_lugar_anotado_que_no_existe_frena(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.home / "no-existe")})
+        antes = self.foto()
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no es una carpeta que exista", linea)
+        self.assertEqual(self.foto(), antes)
+
+    def test_rollback_no_toca_lo_que_otro_creo_al_mismo_tiempo(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        ajeno = self.npm_global / "bin" / "otro-programa"
+        original = actualizar_cli._instalar
+
+        def instalar_y_otro_escribe(*a):
+            ajeno.write_text("de otro")
+            os.environ["FALSO_NPM_FALLA"] = "2"
+            original(*a)
+
+        with mock.patch.object(actualizar_cli, "_instalar", instalar_y_otro_escribe):
+            rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1, linea)
+        self.assertEqual(ajeno.read_text(), "de otro")
+
+    def test_bloqueo_viejo_de_un_proceso_muerto_se_libera(self):
+        self.instalar(self.npm_global, "0.172.0")
+        self.perfil_con()
+        self.dir_vigia.mkdir(parents=True, exist_ok=True)
+        (self.dir_vigia / ".lock-actualizar-cli").write_text(json.dumps({"pid": 999999999, "desde": 0}))
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.172.0")
+        self.assertEqual(rc, 0, linea)
+
+    def test_bloqueo_vivo_frena(self):
+        self.perfil_con()
+        self.dir_vigia.mkdir(parents=True, exist_ok=True)
+        (self.dir_vigia / ".lock-actualizar-cli").write_text(json.dumps({"pid": os.getpid(), "desde": time.time()}))
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.172.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("otra actualización", linea)
+
+    def test_version_recien_salida_no_se_instala_sola(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        antes = self.foto()
+        with mock.patch.object(actualizar_cli, "dias_publicada", lambda pkg, ver: 1.0):
+            rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+            self.assertEqual(rc, 1)
+            self.assertIn("menos de 3 días", linea)
+            self.assertEqual(self.foto(), antes)
+            self.assertFalse(self.log_npm.exists())
+            rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0", "--sin-espera")  # con el OK de la persona
+        self.assertEqual(rc, 0, linea)
+
+    def test_fecha_de_publicacion_sale_de_npm(self):
+        from datetime import datetime, timedelta, timezone as tz
+        hace5 = (datetime.now(tz.utc) - timedelta(days=5)).isoformat().replace("+00:00", "Z")
+        os.environ["FALSO_NPM_TIEMPOS"] = json.dumps({"0.180.0": hace5, "modified": hace5})
+        self._parche_dias.stop()
+        try:
+            dias = actualizar_cli.dias_publicada(PKG_FALSO, "0.180.0")
+            ninguna = actualizar_cli.dias_publicada(PKG_FALSO, "9.9.9")
+        finally:
+            self._parche_dias.start()
+            os.environ.pop("FALSO_NPM_TIEMPOS", None)
+        self.assertAlmostEqual(dias, 5.0, places=1)
+        self.assertIsNone(ninguna)
+
+    def test_sin_saber_cuando_salio_no_instala(self):
+        self.instalar(self.npm_global, "0.172.0")
+        self.perfil_con()
+        with mock.patch.object(actualizar_cli, "dias_publicada", lambda pkg, ver: None):
+            rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no instalo sin saberlo", linea)
+
+    def test_copia_de_homebrew_no_se_toca(self):
+        self.instalar(self.npm_global, "0.172.0")
+        cellar = Path(self._tmp.name) / "Cellar/cli-falso/0.150.0"
+        self.instalar(cellar / "libexec", "0.150.0")
+        (cellar / "INSTALL_RECEIPT.json").write_text("{}")
+        os.environ["PATH"] = str(cellar / "libexec/bin")
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        antes = self.foto()
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no la toco", linea)
+        self.assertEqual(self.foto(), antes)
+        self.assertTrue((cellar / "libexec/lib/node_modules" / PKG_FALSO / "package.json").exists())
+
+    def test_proyecto_con_node_modules_no_es_instalacion_global(self):
+        self.instalar(self.npm_global, "0.172.0")
+        proyecto = Path(self._tmp.name) / "mi proyecto"
+        carpeta_pkg = proyecto / "node_modules" / PKG_FALSO
+        (carpeta_pkg / "bin").mkdir(parents=True)
+        (carpeta_pkg / "package.json").write_text(json.dumps({"name": PKG_FALSO, "version": "0.1.0", "bin": {BIN_FALSO: "bin/cli.js"}}))
+        real = carpeta_pkg / "bin/cli.js"
+        real.write_text("#!/bin/sh\n")
+        real.chmod(0o755)
+        (proyecto / "node_modules/.bin").mkdir()
+        (proyecto / "node_modules/.bin" / BIN_FALSO).symlink_to(real)
+        os.environ["PATH"] = str(proyecto / "node_modules/.bin")
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no la toco", linea)
+        self.assertTrue(real.exists())
+
+    def test_pedido_mal_armado(self):
+        rc, linea = self.actualizar("@prueba/cli-falso@latest")
+        self.assertEqual(rc, 1)
+        self.assertIn("versión exacta", linea)
+
+
 if __name__ == "__main__":
     unittest.main()

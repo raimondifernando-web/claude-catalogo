@@ -95,7 +95,9 @@ En `estado.json` marcá cada novedad así:
 | `origen-sin-fijar` | No es una versión nueva: la pieza no declara de qué versión salió y no se puede comparar. Buscar su origen y fijarlo como `github:owner/repo//ruta@sha` |
 | Skill instalada con `npx skills` | `npx skills@<versión-auditada> update <skill>`: nunca `@latest` sin auditar |
 | MCP por `npx` | Fijar o subir `@versión` en el archivo de configuración de MCPs. Nunca leer ni mostrar `env` ni `headers` |
-| CLI | `npm i -g <paquete>@<versión>` · `pipx upgrade <x>` · `uv tool upgrade <x>` · `brew upgrade <x>` |
+| CLI de npm (`cli-npm`) | `python3 <carpeta del plugin>/scripts/vigia/actualizar_cli.py <paquete>@<versión>`, **nunca `npm i -g` suelto**: instala en el lugar oficial del programa (anotado en el perfil del vigía), saca las otras copias de ese mismo programa y verifica que quedó una sola, todo en un paso; si algo falla vuelve todo atrás y lo dice en una línea. Una versión con menos de 3 días publicada no se instala sola (por si le robaron la cuenta al autor): se espera, o se agrega `--sin-espera` solo si la persona dijo que sí a ESA versión. Nunca toca copias de Homebrew, de un proyecto o de desarrollo: si las hay, frena y se pregunta. Si responde «todavía no sé cuál usa lo que corre solo», se espera a la próxima corrida automática del vigía |
+| CLI de pipx, uv o brew | `pipx upgrade <x>` · `uv tool upgrade <x>` · `brew upgrade <x>` |
+| CLI duplicado (`cli-duplicado`: el mismo programa en más de una carpeta, red de seguridad para copias que dejó otro) | El comando de la fila «CLI de npm» con la versión más alta de la novedad: deja una sola copia. Si la novedad dice que una copia «no la instaló npm global» (por ejemplo un `npm link` de desarrollo), no se toca: se pregunta. Verificar con `which -a <programa>`: una sola línea |
 
 Después de aplicar, corré el detector a mano (paso 0, sin `--dry-run`) para confirmar que la novedad quedó al día.
 
