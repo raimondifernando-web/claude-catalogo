@@ -45,6 +45,7 @@ import glob
 import itertools
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -128,18 +129,25 @@ def menciona_protegida(texto):
 def ruta_completa(tok, cwd=""):
     """La ruta con ~ / $HOME resueltos y, si es relativa, pegada a la carpeta actual (sin tocar el disco)."""
     t = _sin_comillas(tok)
-    t = re.sub(r"^(?:~|\$\{HOME\}|\$HOME)(?=/|$)", CASA, t)
-    if not t.startswith("/") and cwd:
+    t = re.sub(r"^(?:~|\$\{HOME\}|\$HOME)(?=/|$)", lambda _m: CASA, t)
+    if not _es_absoluta(t) and cwd:
         base = ruta_completa(cwd)
-        if base.startswith("/"):
+        if _es_absoluta(base):
             t = base.rstrip("/") + "/" + t
-    return os.path.normpath(t).replace("\\", "/") if t.startswith("/") else t
+    if not _es_absoluta(t):
+        return t
+    unidad, resto = (t[:2], t[2:]) if re.match(r"^[A-Za-z]:", t) else ("", t)   # Windows: C:/Users/…
+    return unidad + posixpath.normpath(resto)
+
+
+def _es_absoluta(t):
+    return t.startswith("/") or bool(re.match(r"^[A-Za-z]:/", t))
 
 
 def contiene_almacen(tok, cwd=""):
     """¿la carpeta es la personal, una de más arriba, o una de la que cuelga un almacén (~/.config, ~/Library…)?
     Buscar ahí con grep -r o abrir lo que encuentra find entra también en los almacenes."""
-    ruta = ruta_completa(tok, cwd)
+    ruta = re.sub(r"^[A-Za-z]:", "", ruta_completa(tok, cwd))   # en Windows la casa es C:/Users/<persona>
     if ruta in ("/", "/Users", "/home", "/private", "/private/var"):
         return True
     m = re.match(r"^(/Users/[^/]+|/home/[^/]+|/root|/private/var/root)(/.*)?$", ruta)
