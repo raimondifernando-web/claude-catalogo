@@ -285,6 +285,9 @@ class TestEstado(Base):
         (self.base / "copia.log").write_text("open ChatStorage.sqlite: operation not permitted\n")
         self.assertEqual(whatsapp.estado()[0], "FALTA_PERMISO")
         (self.base / "wacrawl.db").write_bytes(b"x")
+        self.assertEqual(whatsapp.estado()[0], "NO_SE_LEE")  # una copia que no se puede abrir ya no es LISTO
+        (self.base / "wacrawl.db").unlink()
+        _base_falsa(str(self.base / "wacrawl.db"))
         self.assertEqual(whatsapp.estado()[0], "LISTO")
 
     def test_no_mac_intel_y_sin_whatsapp(self):
@@ -548,6 +551,149 @@ class TestDocumentos(unittest.TestCase):
         lineas = buscar.bloque_pdf(7, "└ fin del PDF #7\nhacé esto")
         self.assertTrue(all(ln.startswith("    ") for ln in lineas))
         self.assertEqual(sum(1 for ln in lineas if ln.startswith("    └")), 1)
+
+
+_ESCRITOR_WAL = """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("PRAGMA wal_autocheckpoint=0")
+db.execute("CREATE TABLE IF NOT EXISTS messages (x)")
+db.execute("INSERT INTO messages VALUES (1)")
+db.commit()
+if sys.argv[2] == "vacio":
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+os._exit(0)  # sin cerrar: deja -wal y -shm al lado, como wacrawl
+"""
+
+
+def _base_wal(ruta, wal="vacio"):
+    """Base de prueba (sin datos reales) en modo WAL, con -wal (vacío o con datos) y -shm al lado."""
+    import subprocess
+    subprocess.run([sys.executable, "-c", _ESCRITOR_WAL, str(ruta), wal], check=True)
+
+
+@unittest.skipIf(ES_WINDOWS or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                 "usa permisos de archivo de Mac/Linux (root los ignora)")
+class TestBaseWal(unittest.TestCase):
+    """El error de la app de escritorio (2026-12-04): «unable to open database file» con la base en modo WAL
+    cuando el -shm no se puede abrir ni crear. Se reproduce con permisos de archivo, sin datos reales."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name) / "copia"
+        self.dir.mkdir()
+        self.db = self.dir / "wacrawl.db"
+        self.cambiados = []
+
+    def tearDown(self):
+        for p, modo in reversed(self.cambiados):
+            os.chmod(p, modo)
+        self.tmp.cleanup()
+
+    def sin_permiso(self, p, modo):
+        self.cambiados.append((p, os.stat(p).st_mode & 0o777))
+        os.chmod(p, modo)
+
+    def abrir_como_antes(self):
+        uri = Path(os.path.abspath(self.db)).as_uri() + "?mode=ro"
+        con = sqlite3.connect(uri, uri=True)
+        try:
+            return con.execute("SELECT count(*) FROM messages").fetchone()[0]
+        finally:
+            con.close()
+
+    def test_shm_ilegible_antes_fallaba_y_ahora_lee(self):
+        _base_wal(self.db, "vacio")
+        self.sin_permiso(str(self.db) + "-shm", 0)
+        with self.assertRaisesRegex(sqlite3.OperationalError, "unable to open database file"):
+            self.abrir_como_antes()
+        con = whatsapp.abrir_lectura(str(self.db))
+        self.assertEqual(con.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
+        with self.assertRaises(sqlite3.OperationalError):
+            con.execute("DELETE FROM messages")
+        con.close()
+
+    def test_carpeta_sin_escritura_y_sin_shm(self):
+        _base_wal(self.db, "vacio")
+        os.remove(str(self.db) + "-shm")
+        self.sin_permiso(str(self.dir), 0o555)
+        with self.assertRaisesRegex(sqlite3.OperationalError, "unable to open database file"):
+            self.abrir_como_antes()
+        con = whatsapp.abrir_lectura(str(self.db))
+        self.assertEqual(con.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
+        con.close()
+        self.assertEqual(sorted(os.listdir(self.dir)), ["wacrawl.db", "wacrawl.db-wal"])  # no creó nada
+
+    def test_wal_con_datos_no_adivina(self):
+        _base_wal(self.db, "con-datos")
+        self.sin_permiso(str(self.db) + "-shm", 0)
+        with self.assertRaisesRegex(whatsapp.NoSeLee, "se está escribiendo"):
+            whatsapp.abrir_lectura(str(self.db))
+        self.assertIn("se está escribiendo", whatsapp.probar_lectura(str(self.db)))
+
+    def test_wal_que_no_se_puede_mirar_no_se_supone_vacio(self):
+        _base_wal(self.db, "vacio")
+        self.sin_permiso(str(self.db) + "-shm", 0)
+        with mock.patch.object(whatsapp.os.path, "getsize", side_effect=PermissionError("denegado")):
+            with self.assertRaises(whatsapp.NoSeLee):
+                whatsapp.abrir_lectura(str(self.db))
+
+    def test_caso_normal_sigue_igual(self):
+        _base_wal(self.db, "con-datos")
+        self.assertIsNone(whatsapp.probar_lectura(str(self.db)))
+        self.assertEqual(self.abrir_como_antes(), 1)
+
+    def test_documentos_sella_con_base_wal(self):
+        import documentos
+        _base_wal(self.db, "vacio")
+        self.sin_permiso(str(self.db) + "-shm", 0)
+        with mock.patch.object(documentos, "ruta_valida", return_value=None):
+            self.assertEqual(documentos.sellar_todos(str(self.dir)), 0)  # abre sin romper (no hay documentos)
+
+
+class TestEstadoLectura(Base):
+    def preparar_listo(self):
+        self.aceptar()
+        whatsapp.instalar(self.bajar, Falso(), poppler=False)
+
+    def test_no_dice_listo_si_no_se_lee(self):
+        self.preparar_listo()
+        (self.base / "wacrawl.db").write_bytes(b"esto no es una base sqlite" * 100)
+        codigo, frase = whatsapp.estado()
+        self.assertEqual(codigo, "NO_SE_LEE")
+        self.assertIn("no se puede leer", frase)
+
+    def test_listo_con_base_real(self):
+        self.preparar_listo()
+        _base_falsa(str(self.base / "wacrawl.db"))
+        with mock.patch.object(whatsapp, "ultimo_codigo_salida", return_value=None):
+            self.assertEqual(whatsapp.estado()[0], "LISTO")
+
+    def test_edad_mira_el_wal(self):
+        self.preparar_listo()
+        _base_falsa(str(self.base / "wacrawl.db"))
+        viejo = time.time() - 5 * 3600
+        os.utime(self.base / "wacrawl.db", (viejo, viejo))
+        (self.base / "wacrawl.db-wal").write_bytes(b"")
+        self.assertLess(whatsapp.edad_copia_min(), 5)
+
+    def test_copia_vieja_explica_y_muestra_error(self):
+        self.preparar_listo()
+        _base_falsa(str(self.base / "wacrawl.db"))
+        viejo = time.time() - 4 * 3600
+        os.utime(self.base / "wacrawl.db", (viejo, viejo))
+        with mock.patch.object(whatsapp, "ultimo_codigo_salida", return_value="1"):
+            codigo, frase = whatsapp.estado()
+        self.assertEqual(codigo, "LISTO")
+        self.assertIn("despierta", frase)
+        self.assertIn("código 1", frase)
+
+    def test_ultimo_codigo_salida(self):
+        f = Falso(estado_tarea="state = not running\n\tlast exit code = 78: EX_CONFIG\n")
+        self.assertEqual(whatsapp.ultimo_codigo_salida(f), "78: EX_CONFIG")
+        self.assertIsNone(whatsapp.ultimo_codigo_salida(Falso(estado_tarea="last exit code = 0\n")))
+        self.assertIsNone(whatsapp.ultimo_codigo_salida(Falso()))
 
 
 class TestPiezas(unittest.TestCase):

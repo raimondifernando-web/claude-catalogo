@@ -36,6 +36,7 @@ En los ejemplos, `wa` quiere decir `/usr/bin/python3 -I "${CLAUDE_PLUGIN_ROOT}/s
 | `SIN_ACEPTAR` | Paso 1 (primera vez). |
 | `SIN_INSTALAR` | `wa instalar`. Si el sistema frena el comando, decile que se termina solo al abrir la próxima sesión. |
 | `FALTA_PERMISO` o `SIN_COPIA` | Paso 2 (el clic de macOS). |
+| `NO_SE_LEE` | Hay copia pero no se puede abrir: decí la frase tal cual (trae el error) y no busques; si dice que se está escribiendo, probá `wa estado` en un par de minutos. |
 | `APAGADO` | Está apagado a pedido. Solo si la persona dice «prendé WhatsApp»: `wa prender`. |
 | `OTRA_COPIA` | Ya hay otra copia de WhatsApp en esta Mac: no instales nada; decíselo. |
 | `NO_MAC`, `NO_SOPORTADO`, `SIN_WHATSAPP` | Decí la frase tal cual; no hay nada que instalar. |

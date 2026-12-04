@@ -2,13 +2,12 @@
 """Búsqueda de solo lectura en la copia local de WhatsApp (la que deja whatsapp.py). Solo stdlib (Python 3.9+).
 
 Disparador: encadenado — lo llama `whatsapp.py buscar …`, que corre Claude cuando la persona lo pide (skill /metodo:whatsapp).
-Abre la copia con `mode=ro` + `query_only`; tope duro de 200 mensajes; todo nombre y texto sale en una sola línea y
+Abre la copia en solo lectura (`whatsapp.abrir_lectura`: `mode=ro` + `query_only`, también con WAL); tope duro de 200 mensajes; todo nombre y texto sale en una sola línea y
 limpio de caracteres de control; los PDF se leen solo a pedido, dentro de un encierro sin red (documentos.py)."""
 import argparse
 import json
 import datetime
 import os
-import pathlib
 import re
 import sqlite3
 import sys
@@ -59,10 +58,9 @@ def abrir_base():
         sys.exit(1)
 
     try:
-        uri = pathlib.Path(os.path.abspath(ruta_db)).as_uri() + "?mode=ro"
-        db = sqlite3.connect(uri, uri=True)
+        # mode=ro + query_only; si la base está en modo WAL y no se puede abrir su -shm, abrir_lectura explica por qué
+        db = wa.abrir_lectura(ruta_db)
         db.row_factory = sqlite3.Row
-        db.execute("PRAGMA query_only=1")
         return db
     except Exception as e:
         print(f"Error al abrir la copia de WhatsApp: {e}", file=sys.stderr)

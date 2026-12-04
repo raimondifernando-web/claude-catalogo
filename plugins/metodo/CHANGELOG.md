@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.78.5 — 2026-12-04
+**WhatsApp vuelve a leerse en la app de escritorio, y `estado` ya no dice «Lista» si la copia no se puede abrir.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** la búsqueda daba «unable to open database file» cuando la copia de WhatsApp está en modo WAL y el archivo auxiliar `-shm` no se puede abrir ni crear (pasa en el encierro de la app de escritorio). Ahora, si el archivo de cambios pendientes (`-wal`) está vacío —como queda al terminar cada copia—, la base se lee en modo inmutable, igual de solo lectura y con los mismos datos; si tiene cambios a medio escribir, lo dice y pide probar en un par de minutos. Los PDF se sellan con la misma apertura.
+- `wa estado` prueba abrir y leer la copia antes de decir «Lista» (código nuevo `NO_SE_LEE`, con el error tal cual), calcula la antigüedad mirando también el `-wal` (antes podía exagerarla) y, si la copia tiene más de 2 h, explica que solo corre con la Mac despierta y muestra el código de error de la última copia si lo hubo.
+- **Por qué:** abrir «normal» con `query_only` (el parche a mano) falla en los mismos casos en las pruebas; el modo inmutable con el `-wal` vacío es lo que de verdad lee sin escribir nada.
+
 ## 0.78.4 — 2026-12-04
 **El radar dice qué herramienta de Perplexity usar según el tamaño de la pregunta y cuánto cuesta.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `radar.py elegir investigacion_web` (y `radar.py ver`) suma los niveles de Perplexity con su costo: un dato puntual (`perplexity_ask`, ~US$0,001-0,002), resultados crudos (`perplexity_search`), leer hasta 50 páginas públicas (`perplexity_context`, US$0,001 por página), razonar con fuentes y una investigación con fuentes (`perplexity_research`, ~US$0,22, tarda minutos).
