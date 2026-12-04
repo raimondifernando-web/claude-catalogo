@@ -64,6 +64,12 @@ FAMILIAS_FABRICA = [
      "dias_escalar": 2},
     {"id": "ruteo", "nombre": "Uso de modelos (sobredimensionado)", "tipo": "control-ruteo", "dias_escalar": 7,
      "cada_dias": 7, "umbral": 0.15},
+    # Circuito de mejora de las reglas (mejora-reglas.py): mide sin IA y lo arregla la sesión que cuida el ecosistema,
+    # con revisor distinto; su aviso sale aparte, solo donde corresponde (aviso_propio). Sin «procesador»: el texto de
+    # las fichas no sale a otra IA. Quien ya tiene su propia familia «reglas» en familias.json la pisa (misma id).
+    {"id": "reglas", "nombre": "Salud de las reglas (fichas e instrucciones)", "tipo": "comando",
+     "comando": [sys.executable, os.path.join(AQUI, "mejora-reglas.py"), "ciclo", "--json"], "timeout": 60,
+     "dias_escalar": 7, "aviso_propio": True},
 ]
 
 INSTRUCCIONES_IA = """Sos el procesador automático de un vigía. Abajo, entre <datos> y </datos>, hay hallazgos que

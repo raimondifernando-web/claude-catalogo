@@ -74,7 +74,7 @@ def sincronizar(plantilla: Path, ficha: Path) -> str:
     ni, nf = actual.count(INI), actual.count(FIN)
     if ni or nf:
         if ni != 1 or nf != 1 or actual.index(INI) > actual.index(FIN):
-            return "Reglas del método: las marcas de tu ficha están incompletas, no toqué nada. Avisale a Fernando ✗"
+            return "Reglas del método: las marcas de tu ficha están incompletas, no toqué nada. Que la sesión que cuida tu ecosistema las repare (mejora-reglas.py) ✗"
         a, b = actual.index(INI), actual.index(FIN)
         if actual[a:b + 1] == nuevo:
             return ""
@@ -90,7 +90,7 @@ def sincronizar(plantilla: Path, ficha: Path) -> str:
         if completa.is_file():   # un bloque largo copiado a mano antes de la versión corta también se migra
             permitidas |= set(sin_vacias(completa.read_text(encoding="utf-8").splitlines()))
         if fin is None or any(l not in permitidas for l in sin_vacias(actual[a + 1:fin + 1])):
-            return "Reglas del método: tu ficha tiene algo distinto a la plantilla, no toqué nada. Avisale a Fernando ✗"
+            return "Reglas del método: tu ficha tiene algo distinto a la plantilla, no toqué nada. Que la sesión que cuida tu ecosistema lo revise (mejora-reglas.py) ✗"
         respaldo(ficha)
         escribir_atomico(ficha, actual[:a] + nuevo + actual[fin + 1:], eol)
         return "Reglas del método actualizadas a {} ✓".format(numero(nuevo))

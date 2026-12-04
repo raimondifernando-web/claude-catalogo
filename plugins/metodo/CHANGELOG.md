@@ -1,10 +1,18 @@
 # metodo — qué cambia para vos
 
-## 0.77.1 — 2026-12-04
+## 0.78.2 — 2026-12-04
 **Cada programa de npm queda instalado en un solo lugar.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué pasaba:** si un programa de npm (por ejemplo Codex) estaba en dos carpetas, al actualizarlo solo se actualizaba la primera, y lo que corre en segundo plano podía seguir usando la vieja.
 - **Qué cambia:** `/metodo:vigia` actualiza los programas de npm con un paso nuevo que, en el mismo acto, instala la versión nueva en el lugar oficial del programa (el que usa lo que corre solo, anotado en tu perfil del vigía), saca las copias viejas de ese mismo programa y verifica que quedó una sola. Si algo falla en el medio, vuelve todo a como estaba y lo dice en una línea. Nunca toca un archivo de otro programa ni una copia de Homebrew, de un proyecto o de desarrollo. Una versión recién salida (menos de 3 días) no se instala sola: se espera, por si a quien la publica le robaron la cuenta.
 - Además, el vigía avisa si aparece una copia repetida que dejó otro (un instalador, una instalación a mano), con el comando que la arregla.
+
+## 0.78.0 — 2026-12-04
+**Nuevo: tus reglas se revisan solas y las arregla tu sesión del ecosistema.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué hace:** una vez por día, sin IA y sin red, mira tus instrucciones (la ficha global, las fichas de tus carpetas y tus reglas) y anota lo que se fue rompiendo: lo que carga cada sesión creció más de 15 %, una ficha con más de 200 líneas, rutas que ya no existen, párrafos copiados dos veces y cambios tuyos dentro del bloque de reglas que la actualización pisó.
+- **Quién lo arregla:** la sesión que cuida tu ecosistema, con el nombre que le hayas puesto. El programa la propone (por la línea `Función: ecosistema` en su ficha, o porque es la que más habla de agentes y skills) y **la confirmás una sola vez con un sí** cuando Claude te lo pregunta. Desde ahí, al abrir esa sesión ves «Reglas · N para arreglar» y la sesión sigue sola la receta `recetas/mejora-reglas.md`.
+- **Con control:** cada arreglo lleva copia previa y lo confirma otro par de ojos (un ayudante de solo lectura); el programa no deja confirmar a quien arregló y vuelve a medir antes de cerrar. Dos rechazos y queda para trabajarlo con calma.
+- **Lo que viene del paquete no se pierde:** en vez de editarlo (la próxima actualización lo pisaría), tu ajuste va —recién con el sí del revisor— a `~/.claude/rules/metodo-locales.md`, que Claude carga en todas las sesiones y el paquete nunca toca, y queda un aviso para el catálogo. Descartar un falso positivo también pasa por el revisor.
+- El texto de tus fichas no sale de tu computadora ni va a otra IA.
 
 ## 0.77.0 — 2026-11-30
 **Nuevo: `/metodo:whatsapp`, para que Claude lea tu WhatsApp (solo lectura, solo cuando se lo pedís).** En Mac con chip Apple y WhatsApp de escritorio. Decile «¿me contestó Juan?», «resumí los mensajes de hoy» o «qué entró en la última hora».
