@@ -1,5 +1,13 @@
 # metodo — qué cambia para vos
 
+## 0.78.0 — 2026-12-04
+**Nuevo: tus reglas se revisan solas y las arregla tu sesión del ecosistema.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué hace:** una vez por día, sin IA y sin red, mira tus instrucciones (la ficha global, las fichas de tus carpetas y tus reglas) y anota lo que se fue rompiendo: lo que carga cada sesión creció más de 15 %, una ficha con más de 200 líneas, rutas que ya no existen, párrafos copiados dos veces y cambios tuyos dentro del bloque de reglas que la actualización pisó.
+- **Quién lo arregla:** la sesión que cuida tu ecosistema, con el nombre que le hayas puesto. El programa la propone (por la línea `Función: ecosistema` en su ficha, o porque es la que más habla de agentes y skills) y **la confirmás una sola vez con un sí** cuando Claude te lo pregunta. Desde ahí, al abrir esa sesión ves «Reglas · N para arreglar» y la sesión sigue sola la receta `recetas/mejora-reglas.md`.
+- **Con control:** cada arreglo lleva copia previa y lo confirma otro par de ojos (un ayudante de solo lectura); el programa no deja confirmar a quien arregló y vuelve a medir antes de cerrar. Dos rechazos y queda para trabajarlo con calma.
+- **Lo que viene del paquete no se pierde:** en vez de editarlo (la próxima actualización lo pisaría), tu ajuste va —recién con el sí del revisor— a `~/.claude/rules/metodo-locales.md`, que Claude carga en todas las sesiones y el paquete nunca toca, y queda un aviso para el catálogo. Descartar un falso positivo también pasa por el revisor.
+- El texto de tus fichas no sale de tu computadora ni va a otra IA.
+
 ## 0.77.0 — 2026-11-30
 **Nuevo: `/metodo:whatsapp`, para que Claude lea tu WhatsApp (solo lectura, solo cuando se lo pedís).** En Mac con chip Apple y WhatsApp de escritorio. Decile «¿me contestó Juan?», «resumí los mensajes de hoy» o «qué entró en la última hora».
 - **La primera vez** aparece una ventana de macOS que explica qué se instala y que lo que Claude lea (tus mensajes y los de tus contactos) se manda a Anthropic para responderte. Si apretás «Acepto», se instala solo un copiador de WhatsApp verificado (wacrawl 0.4.2, el mismo programa auditado que usa quien te acompaña) que hace una copia de solo lectura cada hora en una carpeta privada, fuera de Time Machine. Si no aceptás, no se instala nada.

@@ -267,6 +267,19 @@ def aviso_circuito():
     return " · ".join([lineas[0].split(" — ")[0]] + para_vos)[:400]
 
 
+def aviso_reglas(cwd):
+    """Circuito de mejora de las reglas (mejora-reglas.py): una línea si hay algo para arreglar, en la sesión que cuida el
+    ecosistema (o en todas mientras no esté confirmada cuál es). Solo lee lo que dejó el ciclo diario: no mide."""
+    import importlib.util
+    ruta = Path(__file__).resolve().parent.parent / "mejora-reglas.py"
+    if not ruta.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("mejora_reglas", str(ruta))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.texto_aviso(Path(cwd or os.getcwd()))
+
+
 def armar_mensaje(estado, ahora, intento, lanzamientos):
     """(visible, contexto) o None si no hay nada que decir."""
     primer_lanzamiento = parsear_fecha(lanzamientos.get("primero"))
@@ -426,6 +439,12 @@ def principal():
             ctx = ("Circuito de los vigías (plugin metodo): " + c + ". Lo atrasado lo procesa solo la pasada diaria; si "
                    "sigue, revisalo con `circuito.py pendientes` (scripts del plugin metodo).")
             mensaje = (mensaje[0] + " · " + c, mensaje[1] + " " + ctx) if mensaje else (c, ctx)
+    except Exception:
+        pass
+    try:
+        r = aviso_reglas(cwd)
+        if r:
+            mensaje = (mensaje[0] + " · " + r[0], mensaje[1] + " " + r[1]) if mensaje else r
     except Exception:
         pass
     try:
