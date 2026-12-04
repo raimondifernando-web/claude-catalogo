@@ -121,6 +121,14 @@ class SinLlaves(Base):
         self.assertEqual(r.returncode, 1)
         self.assertIn("127.0.0.1", r.stdout)
 
+    def test_consola_de_windows_cp1252_no_lo_hace_caer(self):
+        # En Windows la salida es cp1252: sin forzar UTF-8, el «✗» tiraba UnicodeEncodeError y no se veía nada.
+        env = dict(os.environ, SALDOS_IA_PRUEBA_URL="http://ejemplo.com", PYTHONIOENCODING="cp1252")
+        r = subprocess.run([sys.executable, str(PROGRAMA), "estado"], env=env, capture_output=True, timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn(b"UnicodeEncodeError", r.stderr)
+        self.assertIn("127.0.0.1", r.stdout.decode("utf-8"))
+
 
 class ConLlaves(Base):
     def test_perplexity_con_credito_openrouter_con_saldo_y_la_llave_nunca_queda_escrita(self):

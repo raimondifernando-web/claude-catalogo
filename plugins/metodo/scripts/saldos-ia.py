@@ -38,6 +38,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# Windows: la consola usa cp1252 y los ✓/✗ y acentos hacían caer el script; se fuerza UTF-8 en entrada y salida.
+for _flujo in (sys.stdin, sys.stdout, sys.stderr):
+    try:
+        _flujo.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 AQUI = os.path.dirname(os.path.realpath(__file__))
 ESCRITOR = "metodo/saldos-ia"
 
