@@ -1955,7 +1955,11 @@ def prefijo_npm(carpeta_pkg: Path, pkg: str) -> Path | None:
     if node_modules.name != "node_modules":
         return None
     padre = node_modules.parent
-    return padre.parent if padre.name == "lib" else padre
+    if padre.name == "lib":
+        return padre.parent
+    # `<prefijo>/node_modules/<pkg>` sin `lib` es el formato de npm global solo en
+    # Windows; en Mac/Linux eso es un proyecto (node_modules/.bin), no una instalación global.
+    return padre if os.name == "nt" else None
 
 
 def _binarios_del_paquete(pkg: str, carpetas: list) -> list:

@@ -1796,6 +1796,9 @@ if args[:2] == ["prefix", "-g"]:
     sys.exit(0)
 if args[:1] == ["uninstall"]:
     sys.exit(0)
+if args[:1] == ["view"]:
+    print(os.environ.get("FALSO_NPM_TIEMPOS", "{}"))
+    sys.exit(0)
 if args[:2] == ["install", "-g"]:
     prefijo = Path(args[args.index("--prefix") + 1])
     pkg, _, version = args[-1].rpartition("@")
@@ -1851,11 +1854,14 @@ class TestActualizarCli(BaseCopias):
             os.environ.pop(k, None)
         self._parche = mock.patch.object(vigia, "encontrar_ejecutable", lambda nombre, extras=(): str(self.npm) if nombre == "npm" else None)
         self._parche.start()
+        self._parche_dias = mock.patch.object(actualizar_cli, "dias_publicada", lambda pkg, ver: 30.0)
+        self._parche_dias.start()
         self.nvm = self.home / ".nvm/versions/node/v24.14.1"
         self.npm_global = self.home / ".local/share/npm-global"
 
     def tearDown(self):
         self._parche.stop()
+        self._parche_dias.stop()
         for k in ("FALSO_NPM_LOG", "FALSO_NPM_FALLA", "FALSO_NPM_VERSION_REAL", "FALSO_NPM_PREFIJO"):
             os.environ.pop(k, None)
         super().tearDown()
@@ -1882,10 +1888,10 @@ class TestActualizarCli(BaseCopias):
                     salida[rel] = "<carpeta>"
         return salida
 
-    def actualizar(self, pedido):
+    def actualizar(self, pedido, *extra):
         salida = io.StringIO()
         with mock.patch("sys.stdout", salida):
-            rc = actualizar_cli.main([pedido])
+            rc = actualizar_cli.main([pedido, *extra])
         return rc, salida.getvalue().strip()
 
     def dos_copias(self):
@@ -2071,6 +2077,73 @@ class TestActualizarCli(BaseCopias):
         rc, linea = self.actualizar(f"{PKG_FALSO}@0.172.0")
         self.assertEqual(rc, 1)
         self.assertIn("otra actualización", linea)
+
+    def test_version_recien_salida_no_se_instala_sola(self):
+        self.dos_copias()
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        antes = self.foto()
+        with mock.patch.object(actualizar_cli, "dias_publicada", lambda pkg, ver: 1.0):
+            rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+            self.assertEqual(rc, 1)
+            self.assertIn("menos de 3 días", linea)
+            self.assertEqual(self.foto(), antes)
+            self.assertFalse(self.log_npm.exists())
+            rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0", "--sin-espera")  # con el OK de la persona
+        self.assertEqual(rc, 0, linea)
+
+    def test_fecha_de_publicacion_sale_de_npm(self):
+        from datetime import datetime, timedelta, timezone as tz
+        hace5 = (datetime.now(tz.utc) - timedelta(days=5)).isoformat().replace("+00:00", "Z")
+        os.environ["FALSO_NPM_TIEMPOS"] = json.dumps({"0.180.0": hace5, "modified": hace5})
+        self._parche_dias.stop()
+        try:
+            dias = actualizar_cli.dias_publicada(PKG_FALSO, "0.180.0")
+            ninguna = actualizar_cli.dias_publicada(PKG_FALSO, "9.9.9")
+        finally:
+            self._parche_dias.start()
+            os.environ.pop("FALSO_NPM_TIEMPOS", None)
+        self.assertAlmostEqual(dias, 5.0, places=1)
+        self.assertIsNone(ninguna)
+
+    def test_sin_saber_cuando_salio_no_instala(self):
+        self.instalar(self.npm_global, "0.172.0")
+        self.perfil_con()
+        with mock.patch.object(actualizar_cli, "dias_publicada", lambda pkg, ver: None):
+            rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no instalo sin saberlo", linea)
+
+    def test_copia_de_homebrew_no_se_toca(self):
+        self.instalar(self.npm_global, "0.172.0")
+        cellar = Path(self._tmp.name) / "Cellar/cli-falso/0.150.0"
+        self.instalar(cellar / "libexec", "0.150.0")
+        (cellar / "INSTALL_RECEIPT.json").write_text("{}")
+        os.environ["PATH"] = str(cellar / "libexec/bin")
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        antes = self.foto()
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no la toco", linea)
+        self.assertEqual(self.foto(), antes)
+        self.assertTrue((cellar / "libexec/lib/node_modules" / PKG_FALSO / "package.json").exists())
+
+    def test_proyecto_con_node_modules_no_es_instalacion_global(self):
+        self.instalar(self.npm_global, "0.172.0")
+        proyecto = Path(self._tmp.name) / "mi proyecto"
+        carpeta_pkg = proyecto / "node_modules" / PKG_FALSO
+        (carpeta_pkg / "bin").mkdir(parents=True)
+        (carpeta_pkg / "package.json").write_text(json.dumps({"name": PKG_FALSO, "version": "0.1.0", "bin": {BIN_FALSO: "bin/cli.js"}}))
+        real = carpeta_pkg / "bin/cli.js"
+        real.write_text("#!/bin/sh\n")
+        real.chmod(0o755)
+        (proyecto / "node_modules/.bin").mkdir()
+        (proyecto / "node_modules/.bin" / BIN_FALSO).symlink_to(real)
+        os.environ["PATH"] = str(proyecto / "node_modules/.bin")
+        self.perfil_con(lugar_oficial={PKG_FALSO: str(self.npm_global)})
+        rc, linea = self.actualizar(f"{PKG_FALSO}@0.180.0")
+        self.assertEqual(rc, 1)
+        self.assertIn("no la toco", linea)
+        self.assertTrue(real.exists())
 
     def test_pedido_mal_armado(self):
         rc, linea = self.actualizar("@prueba/cli-falso@latest")

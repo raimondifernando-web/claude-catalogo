@@ -224,9 +224,9 @@ class Transaccion:
             except OSError:
                 nuevos = set()
             for nombre in nuevos:
-                if nombre.startswith(".vigia-respaldo-") or not es_nuestro(nombre):
-                    continue
                 try:
+                    if nombre.startswith(".vigia-respaldo-") or not es_nuestro(nombre):
+                        continue
                     self._sacar(carpeta / nombre)
                 except OSError as e:
                     problemas.append(f"{carpeta / nombre}: {e}")
@@ -267,6 +267,50 @@ class Transaccion:
         for carpeta in self.respaldos:
             shutil.rmtree(carpeta, ignore_errors=True)
         self.respaldos = []
+
+
+def es_instalacion_global_de_npm(copia: dict, binarios: list) -> bool:
+    """Solo se toca una copia que instaló npm global: su paquete está en el formato de npm
+    (`<prefijo>/lib/node_modules/<pkg>`, o `<prefijo>/node_modules/<pkg>` en Windows), el
+    lanzador de npm está en su lugar (`<prefijo>/bin/<x>`, o `<prefijo>/<x>.cmd`) y lleva
+    a ese paquete, y ningún otro gestor la instaló (Homebrew deja `INSTALL_RECEIPT.json`)."""
+    if not copia.get("prefijo"):
+        return False
+    pref = Path(copia["prefijo"])
+    for carpeta in [pref] + list(pref.parents)[:4]:
+        if vigia._es_archivo(carpeta / "INSTALL_RECEIPT.json"):
+            return False
+    lugares = [pref / "bin"] + ([pref] if os.name == "nt" else [])
+    for lugar in lugares:
+        for b in binarios:
+            for nombre in vigia._nombres_ejecutable(b):
+                destino = vigia._paquete_npm_de(lugar / nombre, copia["_pkg"])
+                if destino is not None and _mismo(str(destino), copia["paquete"]):
+                    return True
+    return False
+
+
+def dias_publicada(pkg: str, version: str) -> float | None:
+    """Días desde que la versión salió en npm. None = no se pudo saber. Se le pregunta a
+    npm (`npm view <pkg> time --json`): el documento completo del registro de un paquete
+    con miles de versiones pesa más de 20 MB y el vigía no baja tanto."""
+    from datetime import datetime, timezone
+
+    npm = _npm_de(None)
+    if not npm:
+        return None
+    try:
+        # Desde la carpeta personal: el `.npmrc` de un proyecto podría apuntar a otro registro.
+        r = subprocess.run(
+            [npm, "view", pkg, "time", "--json"], capture_output=True, text=True, timeout=120, cwd=str(Path.home())
+        )
+        tiempos = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    fecha = vigia.parsear_fecha(tiempos.get(version)) if isinstance(tiempos, dict) else None
+    if fecha is None:
+        return None
+    return (datetime.now(timezone.utc) - fecha).total_seconds() / 86400
 
 
 def _entradas_de(copia: dict, binarios: list) -> list:
@@ -351,7 +395,10 @@ def which_a(binarios: list) -> list:
     return salida
 
 
-def actualizar(pkg: str, version: str, ruta_perfil: Path, ruta_estado: Path) -> str:
+DIAS_MINIMOS = 3
+
+
+def actualizar(pkg: str, version: str, ruta_perfil: Path, ruta_estado: Path, sin_espera: bool = False) -> str:
     perfil, _ = vigia.cargar_perfil(ruta_perfil, False)
     if pkg not in perfil["clis"]["npm"]:
         raise Frena(f"Falta: {pkg} no está en clis.npm del perfil del vigía; solo se tocan los CLIs del perfil ✗")
@@ -360,20 +407,32 @@ def actualizar(pkg: str, version: str, ruta_perfil: Path, ruta_estado: Path) -> 
     copias = vigia.copias_npm(pkg, carpetas)
     for c in copias:
         c["_pkg"] = pkg
-    sueltas = [c for c in copias if not c["prefijo"]]
+    binarios = vigia._binarios_del_paquete(pkg, carpetas)
+    sueltas = [c for c in copias if not es_instalacion_global_de_npm(c, binarios)]
     if sueltas:
         raise Frena(
-            f"Falta: hay una copia de {pkg} que no instaló npm global ({vigia._corta_home(sueltas[0]['ruta'])}); "
-            "no la toco: revisala a mano ✗"
+            f"Falta: hay una copia de {pkg} que no instaló npm global ({vigia._corta_home(sueltas[0]['ruta'])}, "
+            "por ejemplo de Homebrew, de un proyecto o de desarrollo); no la toco: revisala a mano ✗"
         )
     oficial, origen = elegir_lugar_oficial(pkg, perfil, estado, copias)
-    binarios = vigia._binarios_del_paquete(pkg, carpetas)
     otras = [c for c in copias if not _mismo(c["prefijo"], oficial)]
     actual = next((c for c in copias if _mismo(c["prefijo"], oficial)), None)
 
     if actual and actual["version"] == version and not otras:
         guardar_lugar_oficial(ruta_perfil, pkg, oficial)
         return f"Todo al día ✓ {pkg} {version}, una sola copia en {vigia._corta_home(oficial)}"
+
+    # Una versión recién publicada no se instala sola: si le robaron la cuenta al autor,
+    # el código malo corre en la máquina. Con el OK de una persona, `--sin-espera`.
+    if not (actual and actual["version"] == version) and not sin_espera:
+        dias = dias_publicada(pkg, version)
+        if dias is None:
+            raise Frena(f"Falta: no pude ver en npm cuándo salió {pkg}@{version}; no instalo sin saberlo ✗")
+        if dias < DIAS_MINIMOS:
+            raise Frena(
+                f"Falta: {pkg}@{version} salió hace menos de {DIAS_MINIMOS} días; se instala sola después, "
+                "o antes con el OK de la persona (--sin-espera) ✗"
+            )
 
     tx = Transaccion()
     carpeta_oficial = Path(actual["paquete"]) if actual else None
@@ -384,12 +443,18 @@ def actualizar(pkg: str, version: str, ruta_perfil: Path, ruta_estado: Path) -> 
         tx.respaldar_archivo(raiz_mod / ".package-lock.json", Path(oficial) / "x")
         base_pkg = pkg.split("/")[-1]
         nombres_bin = {n.lower() for b in binarios for n in vigia._nombres_ejecutable(b)}
-        es_del_paquete = lambda n, base=base_pkg, scope=pkg.split("/")[0]: (  # noqa: E731
-            n == base or n.startswith(f".{base}-") or ("/" in pkg and n == scope)
-        )
+        es_del_paquete = lambda n, base=base_pkg: n == base or n.startswith(f".{base}-")  # noqa: E731
         tx.vigilar((raiz_mod / pkg).parent, es_del_paquete)
         if "/" in pkg:
-            tx.vigilar(raiz_mod, es_del_paquete)
+            # La carpeta `@scope` nueva sale solo si quedó vacía (otra instalación podría usarla).
+            scope = pkg.split("/")[0]
+            def scope_vacio(n, sc=scope, r=raiz_mod):
+                if n != sc or not (r / sc).is_dir() or os.path.islink(r / sc):
+                    return False
+                with os.scandir(r / sc) as it:
+                    return not any(it)
+
+            tx.vigilar(raiz_mod, scope_vacio)
         for carpeta_bin in ([Path(oficial) / "bin"] + ([Path(oficial)] if os.name == "nt" else [])):
             # Ejecutable nuevo de este programa: por nombre, o porque lleva a su paquete
             # (los que solo trae la versión nueva no tienen nombre conocido de antes).
@@ -462,10 +527,22 @@ def _tomar_bloqueo(ruta: Path) -> bool:
             edad = time.time() - float(datos.get("desde") or 0)
             if _proceso_vivo(int(datos.get("pid") or 0)) and edad < MINUTOS_VENCE_BLOQUEO * 60:
                 return False
+            vencido = ruta.with_name(f"{ruta.name}.vencido-{uuid.uuid4().hex[:8]}")
             try:
-                os.unlink(ruta)
+                os.rename(ruta, vencido)  # solo uno de dos procesos gana este renombre
             except OSError:
                 return False
+            if _leer_json(vencido) != datos:
+                # Entre leerlo y apartarlo, otro proceso puso un bloqueo nuevo: se devuelve.
+                try:
+                    os.rename(vencido, ruta)
+                except OSError:
+                    pass
+                return False
+            try:
+                os.unlink(vencido)
+            except OSError:
+                pass
             continue
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"pid": os.getpid(), "desde": time.time()}, f)
@@ -477,6 +554,10 @@ def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(prog="actualizar_cli", description="Instala o actualiza un CLI de npm dejando una sola copia.")
     ap.add_argument("pedido", help="<paquete>@<versión exacta>, por ejemplo @openai/codex@0.172.0")
     ap.add_argument("--perfil", default=None, help="perfil.json del vigía (default: el de siempre)")
+    ap.add_argument(
+        "--sin-espera", action="store_true", dest="sin_espera",
+        help=f"instala aunque la versión tenga menos de {DIAS_MINIMOS} días publicada; solo con el OK de la persona",
+    )
     args = ap.parse_args(argv)
     m = PATRON_PEDIDO.match(args.pedido.strip())
     if not m:
@@ -489,7 +570,7 @@ def main(argv: list | None = None) -> int:
         print("Falta: ya hay otra actualización de CLI en marcha; probá en unos minutos ✗")
         return 1
     try:
-        print(actualizar(m.group("pkg"), m.group("ver"), ruta_perfil, ruta_estado))
+        print(actualizar(m.group("pkg"), m.group("ver"), ruta_perfil, ruta_estado, args.sin_espera))
         return 0
     except Frena as e:
         print(str(e))

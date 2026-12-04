@@ -3,7 +3,7 @@
 ## 0.77.1 — 2026-12-04
 **Cada programa de npm queda instalado en un solo lugar.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué pasaba:** si un programa de npm (por ejemplo Codex) estaba en dos carpetas, al actualizarlo solo se actualizaba la primera, y lo que corre en segundo plano podía seguir usando la vieja.
-- **Qué cambia:** `/metodo:vigia` actualiza los programas de npm con un paso nuevo que, en el mismo acto, instala la versión nueva en el lugar oficial del programa (el que usa lo que corre solo, anotado en tu perfil del vigía), saca las copias viejas de ese mismo programa y verifica que quedó una sola. Si algo falla en el medio, vuelve todo a como estaba y lo dice en una línea. Nunca toca un archivo de otro programa ni una copia de desarrollo.
+- **Qué cambia:** `/metodo:vigia` actualiza los programas de npm con un paso nuevo que, en el mismo acto, instala la versión nueva en el lugar oficial del programa (el que usa lo que corre solo, anotado en tu perfil del vigía), saca las copias viejas de ese mismo programa y verifica que quedó una sola. Si algo falla en el medio, vuelve todo a como estaba y lo dice en una línea. Nunca toca un archivo de otro programa ni una copia de Homebrew, de un proyecto o de desarrollo. Una versión recién salida (menos de 3 días) no se instala sola: se espera, por si a quien la publica le robaron la cuenta.
 - Además, el vigía avisa si aparece una copia repetida que dejó otro (un instalador, una instalación a mano), con el comando que la arregla.
 
 ## 0.77.0 — 2026-11-30
