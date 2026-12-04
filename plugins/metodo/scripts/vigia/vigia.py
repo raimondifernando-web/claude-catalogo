@@ -298,6 +298,7 @@ def registrar_novedad(
     enlace: str,
     confianza: str,
     desde: str,
+    largo: int = 400,
 ) -> bool:
     """Crea la novedad si el id todavía no existe. Nunca pisa un estado ya decidido."""
     id_ = limpiar_texto(id_)[:200]
@@ -307,7 +308,7 @@ def registrar_novedad(
         "estado": "nueva",
         "desde": desde,
         "tipo": tipo,
-        "detalle": limpiar_texto(detalle)[:400],
+        "detalle": limpiar_texto(detalle)[:largo],
         "enlace": enlace_valido(enlace),
         "confianza": confianza,
     }
@@ -730,6 +731,7 @@ def perfil_vacio() -> dict:
         "catalogo_compartido": None,
         "descubrimiento_mensual": False,
         "usar_gh": True,
+        "lugar_oficial": {},
     }
 
 
@@ -803,6 +805,14 @@ def cargar_perfil(ruta: Path, explicita: bool) -> tuple:
     cat = crudo.get("catalogo_compartido")
     if isinstance(cat, str) and cat:
         perfil["catalogo_compartido"] = Path(cat).expanduser()
+
+    oficiales = crudo.get("lugar_oficial")
+    if isinstance(oficiales, dict):
+        for pkg, lugar in oficiales.items():
+            if isinstance(pkg, str) and nombre_npm_valido(pkg) and isinstance(lugar, str) and os.path.isabs(os.path.expanduser(lugar)):
+                perfil["lugar_oficial"][pkg] = os.path.expanduser(lugar)
+            else:
+                avisos.append("perfil: entrada de lugar_oficial no válida, se ignora")
 
     perfil["descubrimiento_mensual"] = crudo.get("descubrimiento_mensual") is True
     # `usar_gh: false` = no usar la sesión de gh aunque exista (va la API pública, sin cuenta).
@@ -1840,6 +1850,272 @@ def fuente_clis(perfil, red, base, novedades, nuevas_ids, degradado, ahora) -> N
             degradado.append(f"CLIs brew: {truncar(str(e))}")
 
 
+# --------------------------------------------------------------------------- #
+# Fuente 5b — el mismo CLI de npm instalado en más de un lugar (red de seguridad)
+# --------------------------------------------------------------------------- #
+# Pasó con Codex: una copia en nvm (actualizada) y otra en ~/.local/share/npm-global
+# (vieja); los procesos de fondo, sin nvm en el PATH, seguían usando la vieja.
+# El arreglo de fondo es `actualizar_cli.py`: instala en UN lugar oficial y saca las
+# otras copias en el mismo acto. Esto queda como red de seguridad, para copias que
+# dejó otro (a mano, un instalador). Busca TODAS las copias sin ejecutar ninguna: la
+# versión sale del package.json del paquete.
+# Solo npm a propósito: las fórmulas de brew conviven por diseño con copias que trae
+# otra app (Docker.app) o un gestor de versiones (nvm trae su propio node), y esas
+# copias no las actualiza ni el vigía ni brew.
+
+
+def _nombres_ejecutable(nombre: str) -> list:
+    if os.name != "nt":
+        return [nombre]
+    exts = [e.lower() for e in (os.environ.get("PATHEXT") or ".EXE;.CMD;.BAT").split(";") if e]
+    return [nombre] + [nombre + e for e in exts] + [nombre + ".ps1"]
+
+
+def _es_archivo(ruta) -> bool:
+    """`os.path.isfile` nunca lanza: una carpeta sin permiso se saltea, no corta todo."""
+    try:
+        return os.path.isfile(ruta)
+    except (OSError, ValueError):
+        return False
+
+
+def carpetas_de_binarios() -> list:
+    """Carpetas donde puede haber una copia: el PATH y las habituales, sin repetir."""
+    home = Path.home()
+    carpetas = [p for p in (os.environ.get("PATH") or "").split(os.pathsep) if p]
+    carpetas += [
+        str(home / ".local/bin"),
+        str(home / ".local/share/npm-global/bin"),
+        str(home / ".npm-global/bin"),
+    ]
+    carpetas += sorted(glob.glob(str(home / ".nvm/versions/node") + "/*/bin"))
+    carpetas += ["/opt/homebrew/bin", "/usr/local/bin"]
+    if os.name == "nt" and os.environ.get("APPDATA"):
+        carpetas.append(str(Path(os.environ["APPDATA"]) / "npm"))
+    vistas: set = set()
+    salida = []
+    for c in carpetas:
+        try:
+            clave = os.path.normcase(os.path.abspath(os.path.expanduser(c)))
+            if clave in vistas or not os.path.isdir(clave):
+                continue
+        except (OSError, ValueError):
+            continue
+        vistas.add(clave)
+        salida.append(clave)
+    return salida
+
+
+def _nombre_de_paquete(carpeta: Path) -> str | None:
+    meta = carpeta / "package.json"
+    if not _es_archivo(meta):
+        return None
+    try:
+        nombre = (_leer_json(meta) or {}).get("name")
+    except Exception:  # noqa: BLE001
+        return None
+    return nombre if isinstance(nombre, str) else None
+
+
+def _paquete_npm_de(ejecutable: Path, pkg: str) -> Path | None:
+    """Carpeta del paquete `pkg` al que pertenece este ejecutable, o None si es otro
+    programa con el mismo nombre. Mac/Linux: el ejecutable es un enlace al paquete.
+    Windows: npm deja `<prefijo>/<bin>.cmd` suelto y el paquete en
+    `<prefijo>/node_modules/<pkg>`; también se aceptan envoltorios en `<prefijo>/bin`."""
+    try:
+        real = Path(os.path.realpath(ejecutable))
+    except (OSError, ValueError):
+        return None
+    for carpeta in list(real.parents)[:8]:
+        if _nombre_de_paquete(carpeta) == pkg:
+            return carpeta
+    if os.path.islink(ejecutable):
+        return None  # enlace a otra cosa: no es de este paquete
+    # Un archivo suelto (no enlace) solo cuenta si es el envoltorio que deja npm: su
+    # texto nombra `node_modules/<pkg>/`. Un script propio con el mismo nombre, no.
+    try:
+        with open(ejecutable, "rb") as f:
+            texto = f.read(65536).decode("utf-8", errors="replace").replace("\\", "/")
+    except OSError:
+        return None
+    if f"node_modules/{pkg}/" not in texto:
+        return None
+    carpeta_bin = Path(ejecutable).parent
+    for candidata in (carpeta_bin / "node_modules" / pkg, carpeta_bin.parent / "lib/node_modules" / pkg):
+        if _nombre_de_paquete(candidata) == pkg:
+            return candidata
+    return None
+
+
+def prefijo_npm(carpeta_pkg: Path, pkg: str) -> Path | None:
+    """<prefijo>/lib/node_modules/<pkg> (Mac/Linux) o <prefijo>/node_modules/<pkg> (Windows)."""
+    node_modules = carpeta_pkg
+    for _ in range(len(pkg.split("/"))):
+        node_modules = node_modules.parent
+    if node_modules.name != "node_modules":
+        return None
+    padre = node_modules.parent
+    if padre.name == "lib":
+        return padre.parent
+    # `<prefijo>/node_modules/<pkg>` sin `lib` es el formato de npm global solo en
+    # Windows; en Mac/Linux eso es un proyecto (node_modules/.bin), no una instalación global.
+    return padre if os.name == "nt" else None
+
+
+def _binarios_del_paquete(pkg: str, carpetas: list) -> list:
+    """Nombres de los ejecutables que declara el paquete (campo `bin`), mirando
+    cualquier copia instalada; si no se encuentra, el último tramo del nombre."""
+    home = Path.home()
+    raices = []
+    for c in carpetas:
+        raices += [Path(c).parent / "lib/node_modules", Path(c) / "node_modules"]
+    raices += [Path(p) for p in glob.glob(str(home / ".nvm/versions/node") + "/*/lib/node_modules")]
+    for raiz in raices:
+        meta = raiz / pkg / "package.json"
+        if not _es_archivo(meta):
+            continue
+        try:
+            bin_ = (_leer_json(meta) or {}).get("bin")
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(bin_, dict):
+            nombres = [k for k in bin_ if isinstance(k, str) and re.match(r"^[A-Za-z0-9._-]{1,80}$", k)]
+        elif isinstance(bin_, str):
+            nombres = [pkg.split("/")[-1]]
+        else:
+            nombres = []
+        if nombres:
+            return nombres
+    return [pkg.split("/")[-1]]
+
+
+def copias_npm(pkg: str, carpetas: list | None = None) -> list:
+    """Cada copia distinta del CLI: [{ruta, version, prefijo, paquete, entradas}].
+    Dos enlaces que llevan al mismo paquete cuentan como UNA copia; `entradas` son
+    todos los ejecutables que llevan a ella. Nunca ejecuta nada."""
+    carpetas = carpetas if carpetas is not None else carpetas_de_binarios()
+    copias: dict = {}
+    for binario in _binarios_del_paquete(pkg, carpetas):
+        for carpeta in carpetas:
+            for nombre in _nombres_ejecutable(binario):
+                ruta = Path(carpeta) / nombre
+                try:
+                    if not (_es_archivo(ruta) and os.access(ruta, os.X_OK)):
+                        continue
+                except (OSError, ValueError):
+                    continue
+                carpeta_pkg = _paquete_npm_de(ruta, pkg)
+                if carpeta_pkg is None:
+                    continue  # mismo nombre, otro programa
+                clave = os.path.normcase(str(carpeta_pkg))
+                if clave in copias:
+                    copias[clave]["entradas"].append(str(ruta))
+                    continue
+                version = None
+                try:
+                    v = (_leer_json(carpeta_pkg / "package.json") or {}).get("version")
+                    version = v if isinstance(v, str) and version_valida(v) else None
+                except Exception:  # noqa: BLE001
+                    pass
+                pref = prefijo_npm(carpeta_pkg, pkg)
+                copias[clave] = {
+                    "ruta": str(ruta),
+                    "version": version,
+                    "prefijo": str(pref) if pref else "",
+                    "paquete": str(carpeta_pkg),
+                    "entradas": [str(ruta)],
+                }
+    return list(copias.values())
+
+
+def _clave_semver(v: str | None) -> tuple:
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", v or "")
+    return tuple(int(x) for x in m.groups()) if m else (-1, -1, -1)
+
+
+def _corta_home(ruta: str) -> str:
+    """`~/…` si la ruta cae dentro del HOME (también vía enlaces, p. ej. /var → /private/var)."""
+    for home in (str(Path.home()), os.path.realpath(str(Path.home()))):
+        if ruta.startswith(home + os.sep):
+            return "~" + ruta[len(home):]
+    return ruta
+
+
+def prefijo_de_fondo(pkg: str, copias: list) -> str | None:
+    """Carpeta de la copia que encuentra ESTE proceso con su PATH. Se anota solo en las
+    corridas automáticas (hook o tarea diaria): ese es el PATH de lo que corre solo."""
+    for binario in _binarios_del_paquete(pkg, carpetas_de_binarios()):
+        encontrado = shutil.which(binario)
+        if not encontrado:
+            continue
+        carpeta_pkg = _paquete_npm_de(Path(encontrado), pkg)
+        if carpeta_pkg is None:
+            continue
+        clave = os.path.normcase(str(carpeta_pkg))
+        for c in copias:
+            if os.path.normcase(c["paquete"]) == clave and c["prefijo"]:
+                return c["prefijo"]
+    return None
+
+
+def fuente_cli_duplicados(perfil, base, novedades, nuevas_ids, degradado, ahora, de_fondo: bool = False) -> tuple:
+    """Devuelve (CLIs con copias en versiones distintas, CLIs con más de una copia).
+    Las dos situaciones dejan novedad: con la misma versión hoy, la próxima
+    actualización ya las separa."""
+    duplicados = 0
+    desparejos = 0
+    carpetas = carpetas_de_binarios()
+    for pkg in perfil["clis"]["npm"]:
+        try:
+            copias = copias_npm(pkg, carpetas)
+        except Exception as e:  # noqa: BLE001
+            degradado.append(f"copias de {pkg}: {truncar(str(e))}")
+            continue
+        clave = f"cli-copias:{pkg}"
+        anterior = base.get(clave) or {}
+        registro = {
+            "copias": [{"ruta": _corta_home(c["ruta"]), "version": c["version"]} for c in copias],
+            "fecha": ahora,
+        }
+        fondo = prefijo_de_fondo(pkg, copias) if de_fondo else None
+        if fondo or anterior.get("prefijo_fondo"):
+            registro["prefijo_fondo"] = fondo or anterior.get("prefijo_fondo")
+        base[clave] = registro
+        if len(copias) < 2:
+            continue
+        duplicados += 1
+        versiones = [c["version"] for c in copias if c["version"]]
+        destino = max(versiones, key=_clave_semver) if versiones else None
+        distintas = len(set(versiones)) > 1 or len(versiones) < len(copias)
+        desparejos += int(distintas)
+        lista = "; ".join(
+            f"{_corta_home(c['prefijo'] or c['ruta'])} ({c['version'] or 'versión desconocida'})" for c in copias
+        )
+        sueltas = [c for c in copias if not c["prefijo"]]
+        if sueltas:
+            arreglo = (
+                "Hay copias que no instaló npm global (" + ", ".join(_corta_home(c["ruta"]) for c in sueltas)
+                + "): no se tocan solas; revisar a mano."
+            )
+        elif destino:
+            arreglo = (
+                f"Para dejar una sola, en el lugar oficial: actualizar_cli.py {pkg}@{destino} "
+                "(instala ahí y saca las otras en el mismo paso)."
+            )
+        else:
+            arreglo = "No se pudo leer la versión: revisar a mano."
+        estado_txt = "con versiones distintas" if distintas else "en la misma versión"
+        firma = hash_corto("|".join(sorted(f"{os.path.normcase(c['paquete'])}={c['version']}" for c in copias)))
+        registrar_novedad(
+            novedades, nuevas_ids, f"cli-duplicado:{pkg}@{firma}",
+            tipo="cli-duplicado",
+            detalle=f"{pkg}: {len(copias)} copias {estado_txt}: {lista}. {arreglo}",
+            enlace=f"https://www.npmjs.com/package/{pkg}",
+            confianza=perfil["confianza_cli"].get(pkg, "otro"), desde=ahora, largo=900,
+        )
+    return desparejos, duplicados
+
+
 def fuente_instalador_agy(red, base, novedades, nuevas_ids, degradado, ahora) -> None:
     if encontrar_ejecutable("agy", rutas_extra("agy")) is None:
         return
@@ -2458,8 +2734,13 @@ def _correr(args, rutas: Rutas, log: Log) -> int:
     )
     mcps = correr_fuente("MCPs", fuente_mcps, rutas, red, base, novedades, nuevas_ids, degradado, ahora)
     fijadas, sin_fijar = mcps if mcps else ([], [])
+    clis_desparejos, clis_varias_copias = 0, 0
     if not args.sin_clis:
         correr_fuente("CLIs", fuente_clis, perfil, red, base, novedades, nuevas_ids, degradado, ahora)
+        clis_desparejos, clis_varias_copias = correr_fuente(
+            "CLIs repetidos", fuente_cli_duplicados, perfil, base, novedades, nuevas_ids, degradado, ahora,
+            bool(args.si_toca),
+        ) or (0, 0)
         correr_fuente(
             "instalador de Antigravity", fuente_instalador_agy, red, base, novedades, nuevas_ids, degradado, ahora
         )
@@ -2500,6 +2781,8 @@ def _correr(args, rutas: Rutas, log: Log) -> int:
         ),
         "mcp_fijadas": len(fijadas),
         "mcp_sin_fijar": len(sin_fijar),
+        "clis_duplicados_desparejos": clis_desparejos,
+        "clis_con_varias_copias": clis_varias_copias,
         "informativos_oficiales": len(informativos),
         "catalogo_compartido": conteos_cc,
     }
