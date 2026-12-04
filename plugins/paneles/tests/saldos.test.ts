@@ -153,3 +153,9 @@ test('cupo de otras IA: vencido marca «viejo»; porcentaje imposible o archivo 
   expect(r[0]!.viejo).toBe(true)
   expect(calcularOtras(['{roto', undefined], AHORA)).toEqual([])
 })
+
+test('los textos del archivo no traen caracteres de control', () => {
+  const t = JSON.stringify({ proveedores: { perplexity: { ...vigente, estado: 'ok', sonda_edad_s: 0, detalle: 'gasto\u0007\u001b[31m rojo' } } })
+  const px = calcularSaldos(t, S).find(f => f.nombre === 'Perplexity')!
+  expect(px.detalles).toEqual(['gasto [31m rojo'])
+})

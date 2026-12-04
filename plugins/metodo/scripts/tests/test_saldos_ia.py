@@ -185,6 +185,30 @@ class ConLlaves(Base):
         self.assertEqual(self.m.anotar_saldo("perplexity", "abc"), 1)
 
 
+class Revision(Base):
+    def test_si_perplexity_acepta_el_pedido_vacio_se_suspende_y_no_se_repite(self):
+        os.environ["SALDOS_IA_CLAVE_PERPLEXITY"] = LLAVE_PX
+        self.srv.respuestas["/v1/responses"] = (200, "{}", {})
+        self.assertEqual(self.m.leer()["perplexity"]["estado"], "sin dato")
+        self.m.leer()
+        self.assertEqual(len([p for p in self.srv.pedidos if p[1] == "/v1/responses"]), 1, "suspendida: no se vuelve a pedir")
+        self.assertEqual(self.m.main(["reactivar", "perplexity"]), 0)
+        self.m.leer()
+        self.assertEqual(len([p for p in self.srv.pedidos if p[1] == "/v1/responses"]), 2)
+
+    def test_cerebro_home_relativo_no_escribe_en_la_carpeta_del_proyecto(self):
+        os.environ["CEREBRO_HOME"] = "relativa"
+        self.assertEqual(self.m.cerebro(), self.casa / ".cerebro")
+
+    def test_el_candado_ajeno_no_se_borra(self):
+        self.cerebro.mkdir()
+        (self.cerebro / "saldos-ia.candado").write_text("otro.123")
+        self.m.soltar_candado(self.m.MARCA_CANDADO)
+        self.assertTrue((self.cerebro / "saldos-ia.candado").exists())
+        self.m.soltar_candado("otro.123")
+        self.assertFalse((self.cerebro / "saldos-ia.candado").exists())
+
+
 class ClaudeApi(Base):
     def test_gastado_hoy_y_en_el_mes_y_estimado_del_credito_anotado(self):
         base = self.config / "metodo"

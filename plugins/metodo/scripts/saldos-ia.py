@@ -3,7 +3,7 @@
 """saldos-ia.py — saldo y estado de las IA de pago por uso de CADA persona, con su edad, para el panel «Uso y actividad»
 (plugin paneles) y el radar (radar.py lee <CEREBRO_HOME o ~/.cerebro>/saldos-ia.json).
 
-Uso: saldos-ia.py leer | auto | estado [--json] | saldo perplexity <US$> [--fecha AAAA-MM-DD]
+Uso: saldos-ia.py leer | auto | estado [--json] | saldo perplexity <US$> [--fecha AAAA-MM-DD] | reactivar perplexity
   leer   → consulta lo que se puede consultar GRATIS con las llaves que la persona ya cargó y deja saldos-ia.json:
            · Perplexity (llave del plugin perplexity: llavero, servicio local.perplexity, cuenta api): pedido inválido a
              propósito, sin costo (Perplexity revisa el crédito antes que el formato). Estado ok/agotado; el monto no lo da
@@ -72,7 +72,8 @@ RE_CLAVES = re.compile(r"(?:AIza[0-9A-Za-z_\-]{20,}|sk-or-[0-9A-Za-z_\-]{10,}|pp
 def cerebro():
     """La misma carpeta que lee radar.py: CEREBRO_HOME o ~/.cerebro."""
     c = os.environ.get("CEREBRO_HOME", "").strip()
-    return Path(c) if c else Path.home() / ".cerebro"
+    # Solo una ruta absoluta (igual que el panel): una relativa escribiría dentro de la carpeta del proyecto.
+    return Path(c) if c and os.path.isabs(c) else Path.home() / ".cerebro"
 
 
 def config_claude():
@@ -137,8 +138,8 @@ def guardar(p, d):
     """Atómico y nacido en 0600; la carpeta, en 0700 si la crea."""
     p = Path(p)
     asegurar_carpeta(p.parent)
-    tmp = p.with_name(".%s.%d.tmp" % (p.name, os.getpid()))
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp = p.with_name(".%s.%d.%s.tmp" % (p.name, os.getpid(), os.urandom(6).hex()))
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(json.dumps(d, indent=1, ensure_ascii=False))
         f.flush()
@@ -341,7 +342,9 @@ def sonda_perplexity(ahora):
     if codigo in (401, 403):
         return {**base, "resultado": "sin dato", "motivo": "Perplexity rechazó la llave (HTTP %d)" % codigo}
     if codigo == 200:
-        return {**base, "resultado": "ok", "motivo": "aceptó el pedido de prueba (revisar: no debería)"}
+        # Si Perplexity aceptara (y cobrara) el pedido vacío, repetirlo cada 30 min sería gasto: se suspende la consulta.
+        return {**base, "resultado": "sin dato", "suspender": True,
+                "motivo": "Perplexity aceptó el pedido de prueba: la consulta queda suspendida (reactivar: saldos-ia.py reactivar perplexity)"}
     return {**base, "resultado": "sin dato", "motivo": "respuesta inesperada de Perplexity (HTTP %s)" % codigo}
 
 
@@ -528,7 +531,13 @@ def leer(ahora=None):
     else:
         est.pop("openrouter", None)        # sin llave: nada guardado que pueda parecer actual
     p = est.get("perplexity") or {}
-    sp = sonda_perplexity(ahora)
+    if p.get("suspendida"):
+        sp = {"epoch": int(ahora), "http": None, "resultado": "sin dato",
+              "motivo": "consulta suspendida porque Perplexity aceptó el pedido de prueba (reactivar: saldos-ia.py reactivar perplexity)"}
+    else:
+        sp = sonda_perplexity(ahora)
+        if sp is not None and sp.pop("suspender", False):
+            p["suspendida"] = True
     if sp is not None:
         p["sonda"] = sp
         est["perplexity"] = p
@@ -627,6 +636,21 @@ def _toca_leer(ahora):
     return not (isinstance(gen, (int, float)) and 0 <= ahora - gen < CADA_S)
 
 
+MARCA_CANDADO = "%d.%s" % (os.getpid(), os.urandom(6).hex())
+
+
+def soltar_candado(marca):
+    """Borra el candado solo si es el propio (otro proceso pudo tomarlo después de que este venciera)."""
+    c = candado_ruta()
+    try:
+        with open(c, encoding="utf-8") as f:
+            if f.read(64).strip() != marca:
+                return
+        c.unlink()
+    except OSError:
+        pass
+
+
 def _tomar_candado(ahora):
     c = candado_ruta()
     try:
@@ -636,8 +660,9 @@ def _tomar_candado(ahora):
         pass
     try:
         asegurar_carpeta(c.parent)
-        fd = os.open(str(c), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        os.close(fd)
+        fd = os.open(str(c), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(MARCA_CANDADO)
         return True
     except OSError:
         return False
@@ -654,12 +679,9 @@ def auto():
     else:
         kw["start_new_session"] = True
     try:
-        subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "leer", "--silencioso", "--soltar-candado"], **kw)
+        subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "leer", "--silencioso", "--soltar-candado", MARCA_CANDADO], **kw)
     except OSError:
-        try:
-            candado_ruta().unlink()
-        except OSError:
-            pass
+        soltar_candado(MARCA_CANDADO)
     return 0
 
 
@@ -675,16 +697,23 @@ def main(a):
             prov = leer()
         finally:
             if "--soltar-candado" in a:
-                try:
-                    candado_ruta().unlink()
-                except OSError:
-                    pass
+                i = a.index("--soltar-candado")
+                if i + 1 < len(a):
+                    soltar_candado(a[i + 1])
         if "--silencioso" not in a:
             print(linea(prov))
         return 0
     if cmd == "estado":
         prov = resumir()
         print(json.dumps(prov, ensure_ascii=False) if "--json" in a else linea(prov))
+        return 0
+    if cmd == "reactivar" and a[1:2] == ["perplexity"]:
+        est = leer_json(estado_ruta())
+        if isinstance(est.get("perplexity"), dict):
+            est["perplexity"].pop("suspendida", None)
+            est["escritor"] = ESCRITOR
+            guardar(estado_ruta(), est)
+        print("Consulta de Perplexity reactivada ✓")
         return 0
     if cmd == "saldo" and len(a) > 2:
         f = a[a.index("--fecha") + 1] if "--fecha" in a and a.index("--fecha") + 1 < len(a) else None

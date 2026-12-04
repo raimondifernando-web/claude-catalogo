@@ -260,7 +260,8 @@ function edadTexto(segundos: number): string {
 }
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
-const recorte = (v: unknown, n = 140): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '')
+const recorte = (v: unknown, n = 140): string =>
+  typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : ''
 
 // Pura (se prueba por el panel). `ahora` en segundos. Reglas: «agotado» en rojo sin monto positivo al lado; siempre la edad
 // del dato; pasado valido_hasta_epoch → «sin dato» gris; sin base de comparación no hay barra. Un proveedor que falta o
