@@ -425,8 +425,10 @@ class NoSeLee(Exception):
 def _wal_vacio(ruta_db):
     try:
         return os.path.getsize(ruta_db + "-wal") == 0
-    except OSError:
+    except FileNotFoundError:
         return True  # no hay -wal: todo está en la base
+    except OSError:
+        return False  # no se puede mirar: no se supone vacío (podría tener cambios pendientes)
 
 
 def abrir_lectura(ruta_db, conectar=None):
@@ -440,7 +442,9 @@ def abrir_lectura(ruta_db, conectar=None):
     2) Si falla y el `-wal` está vacío (wacrawl lo vacía al terminar cada copia), todo está en la base:
        `mode=ro&immutable=1` la lee sin tocar `-wal` ni `-shm` y sin candados, con los mismos datos.
     3) Si el `-wal` tiene datos, hay una copia escribiéndose: leer solo la base daría datos a medias, así que se
-       dice tal cual y no se adivina."""
+       dice tal cual y no se adivina.
+    Límite: si una copia arranca mientras se lee en modo inmutable, la lectura puede salir incompleta o dar
+    «malformed»; nunca escribe, y se vuelve a mirar el -wal después de abrir."""
     conectar = conectar or sqlite3.connect
     uri = pathlib.Path(os.path.abspath(ruta_db)).as_uri()
     try:
@@ -456,13 +460,19 @@ def abrir_lectura(ruta_db, conectar=None):
         primero = e
     if not _wal_vacio(ruta_db):
         raise NoSeLee("la copia se está escribiendo ahora (%s): probá de nuevo en un par de minutos" % primero)
+    con = None
     try:
         con = conectar(uri + "?mode=ro&immutable=1", uri=True)
         con.execute("PRAGMA query_only=1")
         con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
-        return con
     except sqlite3.Error as e:
+        if con is not None:
+            con.close()
         raise NoSeLee("%s (y en modo inmutable: %s)" % (primero, e))
+    if not _wal_vacio(ruta_db):  # empezó una copia entre que se miró el -wal y se abrió: no mezclar
+        con.close()
+        raise NoSeLee("la copia se está escribiendo ahora (%s): probá de nuevo en un par de minutos" % primero)
+    return con
 
 
 def probar_lectura(ruta_db):
@@ -574,8 +584,13 @@ def estado():
 def edad_copia_min():
     """Minutos desde la última escritura de la copia. En modo WAL lo nuevo cae primero en el `-wal` y la base
     cambia de fecha recién cuando se vuelca: se mira la más nueva de las dos (antes solo la base: exageraba)."""
-    fechas = [os.path.getmtime(p) for p in (db(), db() + "-wal") if os.path.exists(p)]
-    return int((time.time() - max(fechas)) // 60)
+    fechas = []
+    for p in (db(), db() + "-wal"):
+        try:
+            fechas.append(os.path.getmtime(p))
+        except OSError:
+            pass
+    return int((time.time() - max(fechas)) // 60) if fechas else 0
 
 
 def ultimo_codigo_salida(correr_fn=None):

@@ -632,6 +632,13 @@ class TestBaseWal(unittest.TestCase):
             whatsapp.abrir_lectura(str(self.db))
         self.assertIn("se está escribiendo", whatsapp.probar_lectura(str(self.db)))
 
+    def test_wal_que_no_se_puede_mirar_no_se_supone_vacio(self):
+        _base_wal(self.db, "vacio")
+        self.sin_permiso(str(self.db) + "-shm", 0)
+        with mock.patch.object(whatsapp.os.path, "getsize", side_effect=PermissionError("denegado")):
+            with self.assertRaises(whatsapp.NoSeLee):
+                whatsapp.abrir_lectura(str(self.db))
+
     def test_caso_normal_sigue_igual(self):
         _base_wal(self.db, "con-datos")
         self.assertIsNone(whatsapp.probar_lectura(str(self.db)))
