@@ -10,6 +10,8 @@
     "@openai/codex": "oficial",
     "markitdown": "oficial"
   },
+  "_lugar_oficial": "Lo completa solo actualizar_cli.py: la carpeta donde vive cada CLI de npm (la que usa lo que corre solo). No hace falta escribirlo a mano.",
+  "lugar_oficial": {},
   "_marketplaces_locales": "Modo autor: si mantenés un catálogo, poné {\"nombre-del-marketplace\": \"~/ruta/al/clon/.claude-plugin/marketplace.json\"} y el vigía revisa TODOS sus plugins fijados, no solo los instalados.",
   "marketplaces_locales": {},
   "_marketplaces_excluidas": "Marketplaces cuyos commits nuevos no te interesa ver (por ejemplo, el que mantenés vos).",
