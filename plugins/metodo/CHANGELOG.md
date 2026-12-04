@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.78.3 — 2026-12-04
+**El freno de claves cuida también tus llaves personales, aunque el comando las nombre de forma indirecta.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** las carpetas y archivos donde viven tus llaves y accesos (llaves SSH en `~/.ssh`, credenciales de la nube en `~/.aws`, `~/.kube` y `~/.config/gcloud`, el acceso a GitHub en `~/.config/gh`, la configuración de Claude en `~/.claude.json`, el llavero de la Mac) ahora se frenan también cuando el comando las guarda en una variable, las copia o empaqueta, las nombra escondidas en base64, busca adentro con `grep -r` o `find`, o se para dentro de la carpeta. Un `grep -r` sobre toda tu carpeta personal también se frena.
+- **Por qué:** la regla de permisos que protege esos archivos solo alcanza a los comandos que Claude Code puede analizar; ahora el freno los cuida por su cuenta.
+- Lo de siempre sigue andando: `gh`, `git`, `ssh`, mirar si un archivo existe (`ls`, `test -f`) y leer los archivos de tu proyecto.
 ## 0.78.2 — 2026-12-04
 **Cada programa de npm queda instalado en un solo lugar.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué pasaba:** si un programa de npm (por ejemplo Codex) estaba en dos carpetas, al actualizarlo solo se actualizaba la primera, y lo que corre en segundo plano podía seguir usando la vieja.
