@@ -1,10 +1,17 @@
 # metodo — qué cambia para vos
 
-## 0.77.1 — 2026-12-04
+## 0.78.1 — 2026-12-04
 **El freno de claves cuida también tus llaves personales, aunque el comando las nombre de forma indirecta.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** las carpetas y archivos donde viven tus llaves y accesos (llaves SSH en `~/.ssh`, credenciales de la nube en `~/.aws`, `~/.kube` y `~/.config/gcloud`, el acceso a GitHub en `~/.config/gh`, la configuración de Claude en `~/.claude.json`, el llavero de la Mac) ahora se frenan también cuando el comando las guarda en una variable, las copia o empaqueta, las nombra escondidas en base64, busca adentro con `grep -r` o `find`, o se para dentro de la carpeta. Un `grep -r` sobre toda tu carpeta personal también se frena.
 - **Por qué:** la regla de permisos que protege esos archivos solo alcanza a los comandos que Claude Code puede analizar; ahora el freno los cuida por su cuenta.
 - Lo de siempre sigue andando: `gh`, `git`, `ssh`, mirar si un archivo existe (`ls`, `test -f`) y leer los archivos de tu proyecto.
+## 0.78.0 — 2026-12-04
+**Nuevo: tus reglas se revisan solas y las arregla tu sesión del ecosistema.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué hace:** una vez por día, sin IA y sin red, mira tus instrucciones (la ficha global, las fichas de tus carpetas y tus reglas) y anota lo que se fue rompiendo: lo que carga cada sesión creció más de 15 %, una ficha con más de 200 líneas, rutas que ya no existen, párrafos copiados dos veces y cambios tuyos dentro del bloque de reglas que la actualización pisó.
+- **Quién lo arregla:** la sesión que cuida tu ecosistema, con el nombre que le hayas puesto. El programa la propone (por la línea `Función: ecosistema` en su ficha, o porque es la que más habla de agentes y skills) y **la confirmás una sola vez con un sí** cuando Claude te lo pregunta. Desde ahí, al abrir esa sesión ves «Reglas · N para arreglar» y la sesión sigue sola la receta `recetas/mejora-reglas.md`.
+- **Con control:** cada arreglo lleva copia previa y lo confirma otro par de ojos (un ayudante de solo lectura); el programa no deja confirmar a quien arregló y vuelve a medir antes de cerrar. Dos rechazos y queda para trabajarlo con calma.
+- **Lo que viene del paquete no se pierde:** en vez de editarlo (la próxima actualización lo pisaría), tu ajuste va —recién con el sí del revisor— a `~/.claude/rules/metodo-locales.md`, que Claude carga en todas las sesiones y el paquete nunca toca, y queda un aviso para el catálogo. Descartar un falso positivo también pasa por el revisor.
+- El texto de tus fichas no sale de tu computadora ni va a otra IA.
 
 ## 0.77.0 — 2026-11-30
 **Nuevo: `/metodo:whatsapp`, para que Claude lea tu WhatsApp (solo lectura, solo cuando se lo pedís).** En Mac con chip Apple y WhatsApp de escritorio. Decile «¿me contestó Juan?», «resumí los mensajes de hoy» o «qué entró en la última hora».
