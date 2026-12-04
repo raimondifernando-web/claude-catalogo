@@ -2,7 +2,7 @@
 # Arranca el servidor MCP oficial de Perplexity leyendo la clave del llavero de macOS (nunca de un archivo ni del chat).
 # Disparador: automático — lo lanza Claude Code al abrir cada sesión (servidor «perplexity» del plugin, .mcp.json).
 # Prueba de disparo: `claude mcp list` → plugin:perplexity:perplexity ✔ Connected (con clave); sin clave dice «falta la clave».
-# Versión fijada (Mand. XVI del catálogo) en runtime/package.json + package-lock.json: el servidor 1.3.0 y sus 129 paquetes,
+# Versión fijada (Mand. XVI del catálogo) en runtime/package.json + package-lock.json: el servidor 1.5.0 y sus 129 paquetes,
 # cada uno con su huella (integrity). Para subirla: auditar la nueva y regenerar el lock. Sin «latest», sin rangos.
 SEC=/usr/bin/security                                     # solo las pruebas lo cambian (PERPLEXITY_PRUEBA=1)
 SERV="local.perplexity"
@@ -43,4 +43,20 @@ if ! listo; then
 fi
 export PERPLEXITY_API_KEY="$KEY"
 unset KEY
+# Contador de gasto (0.2.0): un intermediario local (solo 127.0.0.1) reenvía todo a Perplexity y anota cuánto costó cada
+# llamada (scripts/perplexity-gasto-proxy.py). Si no arranca, el servidor anda igual, directo, sin anotar.
+# Con el python3 de Apple sin las herramientas de línea de comandos no se intenta: abriría una ventana de instalación.
+PY="$(command -v python3 2>/dev/null)"
+if [ "$PY" = "/usr/bin/python3" ] && ! /usr/bin/xcode-select -p >/dev/null 2>&1; then PY=""; fi
+if [ -n "$PY" ] && [ -z "${PERPLEXITY_BASE_URL:-}" ] && [ -f "$RAIZ/scripts/perplexity-gasto-proxy.py" ]; then
+  SALIDA="$(mktemp -t perplexity-contador 2>/dev/null)"
+  if [ -n "$SALIDA" ]; then
+    # Vigila este mismo proceso ($$): tras el exec, $$ es el servidor; cuando el servidor termina, el contador también.
+    "$PY" -I "$RAIZ/scripts/perplexity-gasto-proxy.py" --pid $$ >"$SALIDA" 2>/dev/null &
+    PUERTO=""; i=0
+    while [ $i -lt 15 ] && [ -z "$PUERTO" ]; do PUERTO="$(sed -n 's/^PUERTO \([0-9][0-9]*\)$/\1/p' "$SALIDA" 2>/dev/null)"; [ -z "$PUERTO" ] && sleep 0.2; i=$((i+1)); done
+    rm -f "$SALIDA"
+    [ -n "$PUERTO" ] && export PERPLEXITY_BASE_URL="http://127.0.0.1:$PUERTO"
+  fi
+fi
 exec node "$DIR/node_modules/@perplexity-ai/mcp-server/dist/index.js"
