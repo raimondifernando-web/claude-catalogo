@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { ActModelo, ActNodo, ActSesion, ActSinUso, Tarea, Categoria, Cambio, Cambios, Fila, Gasto, Limite, Medida, Modelo, Proxima } from '../types'
+import type { ActModelo, ActNodo, ActSesion, ActSinUso, Tarea, Categoria, Cambio, Cambios, Fila, Gasto, Limite, Medida, Modelo, OtraIA, Proxima, SaldoFila } from '../types'
 
 // Plugin «paneles»: tres paneles a la derecha, «Uso», «Tareas y pendientes» (uno solo) y «Actividad». Un plugin tiene un solo
 // módulo de hooks y no admite dos hooks del mismo evento sin filtro, y `$` no cruza archivos:
@@ -20,6 +20,8 @@ const medida = atom({ plugin: 'paneles', key: 'medida' } as const, null)
 const categorias = atom({ plugin: 'paneles', key: 'categorias' } as const, [])
 const GASTO_INICIAL: Gasto = { actual: 'conversación', costoPrevio: 0, porOrigen: {} }
 const gasto = atom({ plugin: 'paneles', key: 'gasto' } as const, GASTO_INICIAL)
+const otras = atom({ plugin: 'paneles', key: 'otras' } as const, [])
+const saldos = atom({ plugin: 'paneles', key: 'saldos' } as const, [])
 
 // Grises del sistema de Apple: se leen en modo claro y oscuro.
 const GRIS = '#8E8E93'
@@ -99,11 +101,11 @@ function svg(cuerpo: string, alto = ALTO): string {
 }
 
 // Línea de progreso en grises: pista clara y tramo gris redondeado.
-function lineaGris(pct: number): string {
+function lineaGris(pct: number, color = GRIS): string {
   const lleno = (Math.max(0, Math.min(100, pct)) / 100) * ANCHO
   return svg(
     `<rect width="${ANCHO}" height="${ALTO}" rx="${ALTO / 2}" fill="${PISTA}"/>` +
-      (lleno > 0 ? `<rect width="${Math.max(lleno, ALTO).toFixed(1)}" height="${ALTO}" rx="${ALTO / 2}" fill="${GRIS}"/>` : ''),
+      (lleno > 0 ? `<rect width="${Math.max(lleno, ALTO).toFixed(1)}" height="${ALTO}" rx="${ALTO / 2}" fill="${color}"/>` : ''),
   )
 }
 
@@ -184,6 +186,188 @@ function ranking(g: Gasto): { origen: string; pct: number }[] {
     .slice(0, 4)
 }
 
+// ---------- Otras IA y saldos de pago por uso (los escribe metodo/scripts/saldos-ia.py; el panel solo lee) ----------
+// Carpeta: la misma que lee radar.py, CEREBRO_HOME (si es absoluta) o <inicio>/.cerebro. El panel nunca toca llaves ni llavero.
+// Codex vale 24 h, Gemini 30 min (los mismos vencimientos que el radar: EDAD_MAX_CUPO).
+const FUENTES = [
+  { nombre: 'Codex', archivo: 'cupo-codex.json', vence: 24 * 3600 * 1000 },
+  { nombre: 'Gemini', archivo: 'cupo-agy.json', vence: 30 * 60 * 1000 },
+]
+
+function pctValido(x: unknown): number | undefined {
+  return typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 100 ? x : undefined
+}
+
+function msDe(x: unknown): number | undefined {
+  return typeof x === 'number' && Number.isFinite(x) ? x * 1000 : undefined
+}
+
+function horaCorta(ms: number): string {
+  const local = new Date(ms - ART_MS)
+  return `${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`
+}
+
+// Pura (se prueba por el panel). Un archivo que falta o está roto no se muestra.
+export function calcularOtras(textos: (string | undefined)[], ahora: number): OtraIA[] {
+  const res: OtraIA[] = []
+  FUENTES.forEach((f, i) => {
+    const texto = textos[i]
+    if (texto === undefined) return
+    try {
+      const d = JSON.parse(texto) as Record<string, unknown>
+      if (!d || typeof d !== 'object') return
+      const medido = msDe(d.ts) ?? 0
+      const ventanas: OtraIA['ventanas'] = []
+      const general = pctValido(d.pct)
+      if (general !== undefined) ventanas.push({ etiqueta: f.nombre, pct: general, renueva: msDe(d.resets_at) })
+      for (const [clave, etiqueta] of [
+        ['five_hour', '5 horas'],
+        ['seven_day', 'semana'],
+      ] as const) {
+        const v = d[clave] as Record<string, unknown> | undefined
+        const p = pctValido(v?.pct)
+        if (p !== undefined) ventanas.push({ etiqueta: `${f.nombre} · ${etiqueta}`, pct: p, renueva: msDe(v?.resets_at) })
+      }
+      const edad = ahora - medido
+      if (ventanas.length > 0) res.push({ nombre: f.nombre, ventanas, medido, viejo: !(edad >= 0 && edad <= f.vence) })
+    } catch {
+      // roto: esa IA no aparece
+    }
+  })
+  return res
+}
+
+const SALDOS_AMBAR = '#f2a33c'
+const SALDOS_ROJO = '#ec5646'
+const SALDOS_PROVEEDORES = [
+  ['gemini', 'Gemini API'],
+  ['openrouter', 'OpenRouter'],
+  ['perplexity', 'Perplexity'],
+  ['claude', 'Claude API'],
+] as const
+
+const usdAR = (v: number) => {
+  const r = Math.round(Math.abs(v) * 100) / 100
+  return `${v < 0 && r > 0 ? '-' : ''}US$${r.toFixed(2).replace('.', ',')}`
+}
+
+function edadTexto(segundos: number): string {
+  const s = Number.isFinite(segundos) ? Math.min(Math.max(0, segundos), 1e9) : 0
+  if (s < 90) return 'hace instantes'
+  if (s < 90 * 60) return `hace ${Math.round(s / 60)} min`
+  if (s < 48 * 3600) return `hace ${Math.round(s / 3600)} h`
+  return `hace ${Math.round(s / 86400)} d`
+}
+
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const recorte = (v: unknown, n = 140): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '')
+
+// Pura (se prueba por el panel). `ahora` en segundos. Reglas: «agotado» en rojo sin monto positivo al lado; siempre la edad
+// del dato; pasado valido_hasta_epoch → «sin dato» gris; sin base de comparación no hay barra. Un proveedor que falta o
+// está roto → «sin dato» (nunca un error). Texto ilegible o sin «proveedores» → sin filas.
+export function calcularSaldos(texto: string, ahora: number): SaldoFila[] {
+  let ps: Record<string, unknown>
+  try {
+    const d = JSON.parse(texto) as { proveedores?: unknown } | null
+    if (!d || typeof d.proveedores !== 'object' || d.proveedores === null) return []
+    ps = d.proveedores as Record<string, unknown>
+  } catch {
+    return []
+  }
+  return SALDOS_PROVEEDORES.map(([clave, nombre]): SaldoFila => {
+    const p = ps[clave]
+    if (typeof p !== 'object' || p === null) return { nombre, tono: 'gris', texto: 'sin dato' }
+    const o = p as Record<string, unknown>
+    const calc = num(o.calculado_epoch) ?? 0
+    const vence = num(o.valido_hasta_epoch)
+    if (vence === undefined || calc <= 0 || ahora > vence) {
+      return { nombre, tono: 'gris', texto: `sin dato${calc > 0 ? ` (último dato ${edadTexto(ahora - calc)})` : ''}` }
+    }
+    const atraso = ahora - calc
+    const sonda = (num(o.sonda_edad_s) ?? 0) + atraso
+    const extra = recorte(o.detalle) ? [recorte(o.detalle)] : []
+    if (clave === 'claude') {
+      // No existe saldo por API: solo lo gastado (de la cuenta con llave de administración, o el de esta computadora).
+      const rotulo = recorte(o.local_rotulo, 60) || 'solo lo gastado por scripts de esta Mac'
+      const lh = num(o.local_hoy_usd)
+      const lm = num(o.local_mes_usd)
+      const local = lh !== undefined && lm !== undefined ? `hoy ${usdAR(lh)} · mes ${usdAR(lm)} (${rotulo})` : ''
+      const gh = num(o.gasto_hoy_usd)
+      const gm = num(o.gasto_mes_usd)
+      if (o.cuenta === true && gh !== undefined && gm !== undefined) {
+        return { nombre, tono: 'gris', texto: `hoy ${usdAR(gh)} · mes ${usdAR(gm)} (cuenta) · ${edadTexto(sonda)}`, detalles: local ? [local] : [] }
+      }
+      // Estimado: un crédito anotado menos lo gastado desde entonces (nunca en vivo).
+      const est = num(o.saldo_estimado_usd)
+      const base = num(o.base_usd)
+      const anot = num(o.anotado_epoch)
+      if (est !== undefined && base !== undefined && base > 0 && anot !== undefined) {
+        const pct = Math.max(0, Math.min(100, (est / base) * 100))
+        const tono = pct < 10 ? 'rojo' : pct < 25 ? 'amarillo' : 'gris'
+        const fuente = recorte(o.base_fuente) || 'en la consola menos lo gastado por scripts de esta Mac desde entonces'
+        return {
+          nombre, tono, texto: `~${usdAR(est)} (estimado) · anotado ${edadTexto(ahora - anot)}`, pct,
+          detalles: [`anotado ${usdAR(base)}: ${fuente}`, ...(local ? [local] : [])],
+        }
+      }
+      if (local && o.local_rotulo !== undefined) return { nombre, tono: 'gris', texto: local }
+      const motivo = o.estado === 'sin llave' ? 'sin llave Admin' : recorte(o.motivo, 80) || 'sin dato de la cuenta'
+      return { nombre, tono: 'gris', texto: motivo, detalles: local ? [local] : [] }
+    }
+    const baseUsd = num(o.base_usd)
+    const baseTxt = baseUsd !== undefined && baseUsd > 0 ? `de ${usdAR(baseUsd)} ${recorte(o.base_fuente, 60) || 'cargados'}` : ''
+    if (o.estado === 'agotado') {
+      const ult = num(o.saldo_ultimo)
+      return { nombre, tono: 'rojo', texto: `agotado${ult !== undefined && ult < 0 ? ` · ${usdAR(ult)}` : ''} · ${edadTexto(sonda)}`, agotado: true, detalles: extra }
+    }
+    if (o.estado === 'ok') {
+      const tono = o.color === 'rojo' || o.color === 'amarillo' || o.color === 'verde' || o.color === 'gris' ? o.color : 'verde'
+      const saldo = num(o.saldo)
+      if (saldo === undefined) return { nombre, tono, texto: `ok · ${edadTexto(sonda)}`, detalles: extra }
+      const edadSaldo = (num(o.saldo_edad_s) ?? num(o.sonda_edad_s) ?? 0) + atraso
+      const pct = baseUsd !== undefined && baseUsd > 0 ? Math.max(0, Math.min(100, (saldo / baseUsd) * 100)) : undefined
+      return {
+        nombre, tono: saldo < 0 ? 'rojo' : tono, texto: `${usdAR(saldo)} · ${edadTexto(edadSaldo)}`, pct,
+        detalles: [...(pct !== undefined && baseTxt ? [`queda ${Math.round(pct)} % ${baseTxt}`] : []), ...extra],
+      }
+    }
+    return { nombre, tono: 'gris', texto: 'sin dato' }
+  })
+}
+
+function colorSaldo(t: SaldoFila['tono']): string | undefined {
+  return t === 'rojo' ? SALDOS_ROJO : t === 'amarillo' ? SALDOS_AMBAR : undefined
+}
+
+function barraSaldo(f: SaldoFila): string | undefined {
+  if (f.agotado) return svg(`<rect width="${ANCHO}" height="${ALTO}" rx="${ALTO / 2}" fill="rgba(236,86,70,0.30)"/>`)
+  if (f.pct !== undefined) return lineaGris(f.pct, colorSaldo(f.tono) ?? GRIS)
+  return undefined
+}
+
+async function carpetaRadar($: EngineInterface): Promise<string | undefined> {
+  const propia = await $.env.get('CEREBRO_HOME').catch(() => undefined)
+  if (propia && (propia.startsWith('/') || /^[A-Za-z]:[\\/]/.test(propia))) return propia.replace(/[\\/]+$/, '')
+  const casa = (await $.env.get('HOME').catch(() => undefined)) || (await $.env.get('USERPROFILE').catch(() => undefined))
+  return casa ? `${casa.replace(/[\\/]+$/, '')}/.cerebro` : undefined
+}
+
+// Se relee al abrir y después de cada turno (son tres archivos chicos). Nunca tumba el panel.
+async function refrescarOtras($: EngineInterface): Promise<void> {
+  try {
+    const dir = await carpetaRadar($)
+    if (!dir) return
+    const ahora = await $.clock.now()
+    const leer = (n: string) => $.fs.read(`${dir}/${n}`).then(t => (t.length > 262144 ? undefined : t), () => undefined)
+    const textos = await Promise.all(FUENTES.map(f => leer(f.archivo)))
+    await update($, otras, () => calcularOtras(textos, ahora))
+    const t = await leer('saldos-ia.json')
+    await update($, saldos, () => (t === undefined ? [] : calcularSaldos(t, ahora / 1000)))
+  } catch {
+    // sin datos: no se muestran esas secciones
+  }
+}
+
 // Un panel que se abre «solo» (sin que la persona lo pida) no se dibuja por debajo de 144 columnas, ni si todavía no hay
 // ventana (sesiones que abre /cerrar). Un open que responde al mensaje de la persona se dibuja con cualquier ancho, pero
 // solo cuenta como «pedido» si se hace DENTRO del hook de prompt.submit, esperado (await) antes de devolver. Por eso el
@@ -212,6 +396,7 @@ const usoSessionStart: H = async ($, e, next) => {
   } catch {
     // se mide con el primer turno
   }
+  await refrescarOtras($)
   return ran
 }
 
@@ -260,6 +445,7 @@ const usoSessionMeasure: H = async ($, e, next) => {
   } catch {
     // Sin desglose se dibuja la línea simple.
   }
+  await refrescarOtras($)
   return next(e)
 }
 
@@ -285,6 +471,8 @@ const registrarUso: Register = on => {
     const m = await read($, medida)
     const cats = (await read($, categorias)) ?? []
     const g = (await read($, gasto)) ?? GASTO_INICIAL
+    const ias = (await read($, otras)) ?? []
+    const sd = (await read($, saldos)) ?? []
     const ahora = await $.clock.now()
     const top = ranking(g)
     const actividad = (await actDibujar($, e)) as never
@@ -332,6 +520,50 @@ const registrarUso: Register = on => {
             </Box>
           ))}
 
+          {ias.length > 0 ? <Svg source={SEPARACION} alt="" /> : null}
+          {ias.flatMap(ia =>
+            ia.ventanas.map(v => (
+              <Box key={v.etiqueta} flexDirection="column">
+                <Box flexDirection="row" justifyContent="space-between">
+                  <Text bold>{v.etiqueta}</Text>
+                  <Text dimColor>{v.pct} %</Text>
+                </Box>
+                <Svg source={lineaGris(v.pct)} alt={`${v.etiqueta} ${v.pct} %`} />
+                {v.renueva || ia.viejo ? (
+                  <Text dimColor>
+                    {v.renueva ? `Se renueva ${horaRenovacion(new Date(v.renueva).toISOString(), ahora)}` : ''}
+                    {ia.viejo ? `${v.renueva ? ' · ' : ''}dato de las ${horaCorta(ia.medido)}` : ''}
+                  </Text>
+                ) : null}
+              </Box>
+            )),
+          )}
+
+          {sd.length > 0 ? <Svg source={SEPARACION} alt="" /> : null}
+          {sd.length > 0 ? (
+            <Box flexDirection="column">
+              <Text bold>Saldos de pago por uso</Text>
+              {sd.map(f => {
+                const b = barraSaldo(f)
+                const c = colorSaldo(f.tono)
+                return (
+                  <Box key={f.nombre} flexDirection="column">
+                    <Box flexDirection="row" justifyContent="space-between">
+                      <Text bold>{f.nombre}</Text>
+                      {c ? <Text color={c}>{f.texto}</Text> : <Text dimColor>{f.texto}</Text>}
+                    </Box>
+                    {b ? <Svg source={b} alt={`${f.nombre}: ${f.texto}`} /> : null}
+                    {(f.detalles ?? []).map(d => (
+                      <Text key={d} dimColor>
+                        {d}
+                      </Text>
+                    ))}
+                  </Box>
+                )
+              })}
+            </Box>
+          ) : null}
+
           {top.length > 0 ? <Svg source={SEPARACION} alt="" /> : null}
           {top.length > 0 ? (
             <Box flexDirection="column">
@@ -373,6 +605,19 @@ const registrarUso: Register = on => {
             <Text dimColor>{barra(l.percentUsed)}</Text>
             {l.resetsAt ? <Text dimColor>Se renueva {horaRenovacion(l.resetsAt, ahora)}</Text> : null}
           </Box>
+        ))}
+        {ias.flatMap(ia =>
+          ia.ventanas.map(v => (
+            <Text key={v.etiqueta} dimColor>
+              {v.etiqueta} {v.pct} %{ia.viejo ? ` (dato de las ${horaCorta(ia.medido)})` : ''}
+            </Text>
+          )),
+        )}
+        {sd.map(f => (
+          <Text key={f.nombre} dimColor>
+            {f.nombre}: {f.texto}
+            {(f.detalles ?? []).map(d => ` · ${d}`).join('')}
+          </Text>
         ))}
         {top.map(r => (
           <Text key={r.origen} dimColor>

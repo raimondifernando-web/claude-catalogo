@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.79.0 — 2026-12-04
+**Los saldos de tus IA de pago por uso se actualizan solos, con tus llaves y sin gastar.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `scripts/saldos-ia.py` deja `saldos-ia.json` (en `CEREBRO_HOME` o `~/.cerebro`, donde ya lo buscaba el radar) al abrir la sesión y al terminar cada turno, como mucho cada 30 min, en segundo plano y sin imprimir nada. Usa solo consultas sin costo: Perplexity (con la llave del plugin perplexity: dice si queda crédito; el monto se anota a mano con `saldos-ia.py saldo perplexity <US$>`), OpenRouter (solo si cargaste una llave de gestión en el llavero, servicio `metodo-openrouter`, cuenta `gestion`) y, de la API de Claude, lo gastado por `claude-api` en esta computadora hoy y en el mes más un estimado de lo que queda del crédito que anotaste en sus límites. El cupo de Codex se lee de sus propios registros, sin red. Lo que no tiene llave queda «sin dato», sin error. Gemini API no tiene consulta gratis del saldo: queda «sin dato».
+- **Cuidados:** las llaves salen del llavero a la memoria y solo viajan al servidor oficial (nunca a un archivo, al chat ni a un argumento de comando); no sigue redirecciones; si otro programa de tu computadora ya escribe esos archivos, no los pisa. Pruebas: `scripts/tests/test_saldos_ia.py` (servidor falso, sin llaves reales).
+- **Por qué:** el panel «Uso y actividad» (plugin paneles 0.6.0) y el radar mostraban los saldos solo donde había un programa propio que los escribiera.
+
 ## 0.78.5 — 2026-12-04
 **WhatsApp vuelve a leerse en la app de escritorio, y `estado` ya no dice «Lista» si la copia no se puede abrir.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** la búsqueda daba «unable to open database file» cuando la copia de WhatsApp está en modo WAL y el archivo auxiliar `-shm` no se puede abrir ni crear (pasa en el encierro de la app de escritorio). Ahora, si el archivo de cambios pendientes (`-wal`) está vacío —como queda al terminar cada copia—, la base se lee en modo inmutable, igual de solo lectura y con los mismos datos; si tiene cambios a medio escribir, lo dice y pide probar en un par de minutos. Los PDF se sellan con la misma apertura.
