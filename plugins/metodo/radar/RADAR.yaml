@@ -1,6 +1,6 @@
 # RADAR.yaml — qué IA usar para cada cosa, con plan A, B y C. Lo lee `scripts/radar.py`.
 # Lo mantiene un PR automático (.github/workflows/radar.yml) que una persona aprueba; el RADAR.md se genera con `radar.py md`.
-actualizado: 2026-12-03
+actualizado: 2026-12-05
 nota: "Datos iniciales de docs/specs/INVESTIGACION-radar-de-modelos.md. Lo marcado verificado: false es «a verificar»: abrí la fuente antes de usar una cifra textual. Orden A/B/C revisado a mano el 2026-10-29 contra Arena, Artificial Analysis y otras fuentes independientes; cada plan trae su evidencia."
 vigentes:
   actualizado: 2026-12-03
@@ -1832,8 +1832,8 @@ fuentes_auto:
       proveedor: Claude Code
       titulo: "Claude Code — memory (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/memory.md"
-      hash: 3bfe3a341b9e23f7
-      cambio: 2026-12-03
+      hash: 7234355006526d1c
+      cambio: 2026-12-05
     claude_code_settings:
       proveedor: Claude Code
       titulo: "Claude Code — settings (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
@@ -1844,20 +1844,20 @@ fuentes_auto:
       proveedor: Claude Code
       titulo: "Claude Code — skills (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/skills.md"
-      hash: ee5c36c85624781b
-      cambio: 2026-12-03
+      hash: 0ea311d9ea1769e4
+      cambio: 2026-12-05
     claude_code_sub_agents:
       proveedor: Claude Code
       titulo: "Claude Code — sub-agents (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/sub-agents.md"
-      hash: 378794c209adf6d7
-      cambio: 2026-12-03
+      hash: 95bd95d6eda5f741
+      cambio: 2026-12-05
     claude_code_mcp:
       proveedor: Claude Code
       titulo: "Claude Code — mcp (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/mcp.md"
-      hash: 54d635ce9b11713d
-      cambio: 2026-12-03
+      hash: 95c3aee08a55c23c
+      cambio: 2026-12-05
     claude_code_plugins_reference:
       proveedor: Claude Code
       titulo: "Claude Code — plugins-reference (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
@@ -2286,8 +2286,8 @@ fuentes_auto:
       rutinas:
         titulo: Rutinas
         url: "https://code.claude.com/docs/en/routines.md"
-        hash: b85e87ba987e4dff
-        cambio: 2026-12-03
+        hash: cb3d58f6c6f2c2a2
+        cambio: 2026-12-05
       worktrees:
         titulo: Worktrees
         url: "https://code.claude.com/docs/en/worktrees.md"
@@ -2296,18 +2296,18 @@ fuentes_auto:
       subagentes:
         titulo: Subagentes
         url: "https://code.claude.com/docs/en/sub-agents.md"
-        hash: 378794c209adf6d7
-        cambio: 2026-12-03
+        hash: 95bd95d6eda5f741
+        cambio: 2026-12-05
       hooks:
         titulo: Hooks
         url: "https://code.claude.com/docs/en/hooks-guide.md"
-        hash: 37a484dd79ebb498
-        cambio: 2026-12-03
+        hash: d8d623f1efc9bcd6
+        cambio: 2026-12-05
       skills:
         titulo: Skills
         url: "https://code.claude.com/docs/en/skills.md"
-        hash: ee5c36c85624781b
-        cambio: 2026-12-03
+        hash: 0ea311d9ea1769e4
+        cambio: 2026-12-05
       plugins:
         titulo: Plugins
         url: "https://code.claude.com/docs/en/plugins/overview.md"
@@ -2341,8 +2341,8 @@ fuentes_auto:
       modelo_effort:
         titulo: "Configuración de modelo y effort"
         url: "https://code.claude.com/docs/en/model-config.md"
-        hash: 7e227c38b68cdc1e
-        cambio: 2026-12-03
+        hash: 84cd59eaf5a04d1f
+        cambio: 2026-12-05
     changelogs:
       claude_code:
         proveedor: Anthropic
