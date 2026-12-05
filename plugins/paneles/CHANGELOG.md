@@ -1,5 +1,11 @@
 # paneles
 
+## 0.6.0 — 2026-12-04
+**«Uso y actividad» muestra los saldos de tus IA de pago por uso y el cupo de Codex.** Se aplica solo con la actualización; no hay nada que correr.
+- **Saldos de pago por uso:** Gemini API, OpenRouter, Perplexity y Claude API, cada una con su monto y la edad del dato; la agotada en rojo; lo vencido o sin llave, «sin dato» en gris (nunca un número viejo como actual). De la API de Claude, lo gastado hoy y en el mes y un estimado de lo que queda del crédito anotado.
+- **Otras IA:** el cupo de Codex (5 horas y semana) y el de Gemini, si hay datos, con cuándo se renueva.
+- Los datos los deja `metodo` (`scripts/saldos-ia.py`, 0.79.0) en la misma carpeta que lee el radar; el panel solo lee, nunca toca llaves. Sin esos archivos, las secciones no aparecen.
+
 ## 0.5.6 — 2026-11-27
 **«Actividad» ahora muestra bien a los subagentes.** Se aplica solo con la actualización; no hay nada que correr.
 - **El Bicho encabeza cada conversación** y todo lo que ella lanza (y lo que lanzan sus subagentes) se dibuja como luciérnaga. Antes, lo que lanzaba la conversación salía como otro Bicho y parecía que no había subagentes.

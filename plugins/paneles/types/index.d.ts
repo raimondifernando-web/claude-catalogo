@@ -114,6 +114,29 @@ export type ActModelo = {
   error?: string
 }
 
+// Cupo de otra IA (Codex, Gemini) leído de <carpeta del radar>/cupo-*.json.
+export type OtraIA = {
+  nombre: string
+  ventanas: { etiqueta: string; pct: number; renueva?: number }[]
+  // Cuándo se midió (ms) y si ya está vieja para el radar.
+  medido: number
+  viejo: boolean
+}
+
+// Una fila de saldo de pago por uso, ya calculada desde <carpeta del radar>/saldos-ia.json (Gemini API, OpenRouter,
+// Perplexity, Claude API). La escribe `metodo/scripts/saldos-ia.py`; el panel solo lee.
+export type SaldoFila = {
+  nombre: string
+  tono: 'verde' | 'amarillo' | 'rojo' | 'gris'
+  texto: string
+  /** Lo que queda sobre lo cargado (0-100). Sin base de comparación, o con el dato vencido, no hay barra. */
+  pct?: number
+  /** «agotado»: barra vacía en rojo. */
+  agotado?: boolean
+  /** Líneas chicas debajo (base de la barra, gasto de 30 días, etc.). */
+  detalles?: string[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
     paneles: {
@@ -126,6 +149,8 @@ declare module 'claude-code' {
       lista: Tarea[]
       actividadDatos: ActModelo | null
       leyendaAbierta: boolean
+      otras: OtraIA[]
+      saldos: SaldoFila[]
     }
   }
 }
