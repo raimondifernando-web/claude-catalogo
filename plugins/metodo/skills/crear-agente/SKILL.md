@@ -11,8 +11,10 @@ especialistas. Los **especialistas** (`cotizador`, `redactor-propuestas`, `inves
 una disciplina y sirven para cualquier empresa.
 
 ## Antes de crear: 4 preguntas (en este orden)
-1. **¿Ya existe?** `ls ~/.claude/agents/ .claude/agents/ 2>/dev/null` y los agentes que traen los plugins
-   instalados (`/agents`). Si existe uno parecido, se ajusta ese; no se duplica.
+1. **¿Ya existe?** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/raices_agentes.py" --nombres --con-paquetes` (tus carpetas de
+   agentes más los paquetes instalados como `<paquete>:<nombre>`; uno puntual: `--buscar <nombre> --con-paquetes`) y `/agents`.
+   Los agentes de paquetes instalados cuentan; un archivado puede estar activo dentro de un paquete. Si existe uno parecido,
+   se ajusta ese; no se duplica.
 2. **¿Hace falta un agente, o alcanza con una skill?** Si es un procedimiento ("cómo cotizar"), es una
    **skill** (`skill-creator`). Si es un **rol** que necesita contexto propio, criterio y delegar, es un agente.
 3. **¿Es PM o especialista?** Si el nombre empieza con `pm-`, conoce UNA empresa/proyecto y coordina. Si no,

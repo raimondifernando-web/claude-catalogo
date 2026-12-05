@@ -7,6 +7,10 @@ Disparador: encadenado — lo importan los programas que inventarían o controla
   el plugin `metodo` (mapa_lector.py, disparadores.py, skill-en-agente.py) lleva su propia copia con el mismo formato para que
   funcione en la máquina del cliente. Prueba de disparo: scripts/tests/test_raices_agentes.py.
   A mano: `python3 raices_agentes.py` (raíces y cuántos agentes hay en cada una) · `--archivos` · `--nombres` · `--buscar <nombre>` · `--raices`.
+  Con paquetes: `--nombres --con-paquetes` suma los agentes de los paquetes instalados como `<paquete>:<nombre>`;
+  `--buscar <nombre> --con-paquetes` busca también ahí (nombre suelto o `<paquete>:<nombre>`); `--paquetes` lista solo esos;
+  `--incluir-desactivados` muestra también los de paquetes apagados en settings, marcados «(desactivado)».
+  Sin `--con-paquetes` la salida es la de siempre (la leen disparadores.py, herramientas-para.py y mapa_lector.py).
 
 Por qué (decisión de Fer, 2026-11-10): los PM y especialistas de un proyecto viven en `<proyecto>/.claude/agents/` y el kit de pyme en
 una sola copia enlazada a las carpetas que lo usan; `~/.claude/agents/` queda para los especialistas generales. Cada programa que
@@ -184,10 +188,142 @@ def raiz_de(ruta_agente, claude_dir=None):
     return "proyecto:" + "/".join(partes)
 
 
+# --- Agentes de paquetes instalados ---------------------------------------------------------------------------
+# Por qué: «una pieza por función» archiva la copia local cuando un paquete trae la misma; sin esto, quien busca ve
+# solo la archivada y concluye «no existe». Fuente: <config>/plugins/installed_plugins.json (solo la versión instalada:
+# su installPath) + el campo `agents` del plugin.json, o <installPath>/agents/*.md si no lo declara.
+# Lectura segura: los archivos de un paquete se leen capados y solo si su ruta real queda dentro del paquete.
+
+def _leer_json(ruta):
+    import json
+    texto = leer_capado(ruta, tope=4 * MAX_BYTES)
+    if texto is None:
+        return None
+    try:
+        return json.loads(texto)
+    except ValueError:
+        return None
+
+
+def _frontmatter_name(ruta):
+    texto = leer_capado(ruta)
+    if not texto or not texto.startswith("---"):
+        return None
+    for l in texto.split("\n")[1:80]:
+        if l.strip() == "---":
+            return None
+        if l.startswith("name:"):
+            return l.split(":", 1)[1].strip().strip("'\"") or None
+    return None
+
+
+def _activados(claude_dir=None):
+    """enabledPlugins de settings.json + settings.local.json (el local manda). {clave@mercado: bool}."""
+    cd = _cd(claude_dir)
+    out = {}
+    for nombre in ("settings.json", "settings.local.json"):
+        d = _leer_json(os.path.join(cd, nombre)) or {}
+        ep = d.get("enabledPlugins") if isinstance(d, dict) else None
+        if isinstance(ep, dict):
+            out.update({k: bool(v) for k, v in ep.items()})
+    return out
+
+
+def _archivos_de_paquete(ruta_paquete):
+    base = os.path.realpath(ruta_paquete)
+    meta = _leer_json(os.path.join(ruta_paquete, ".claude-plugin", "plugin.json"))
+    meta = meta if isinstance(meta, dict) else {}
+    declarados = meta.get("agents")
+    if isinstance(declarados, str):
+        declarados = [declarados]
+    rutas = declarados if isinstance(declarados, list) and declarados else ["./agents"]
+    out = []
+    for r in rutas:
+        if not isinstance(r, str):
+            continue
+        p = os.path.realpath(os.path.join(ruta_paquete, r))
+        if not _dentro(p, base):          # «../» o enlace que sale del paquete: no se lee
+            continue
+        cands = sorted(glob.glob(os.path.join(glob.escape(p), "*.md"))) if os.path.isdir(p) else [p] if p.endswith(".md") else []
+        for f in cands:
+            real = os.path.realpath(f)
+            if _dentro(real, base) and os.path.isfile(real):
+                out.append(f)
+    nombre = meta.get("name") if isinstance(meta.get("name"), str) else None
+    return nombre, out
+
+
+def agentes_de_paquetes(claude_dir=None, incluir_desactivados=False):
+    """Agentes de los paquetes instalados: [{nombre: '<paquete>:<agente>', paquete, agente, archivo, activo, origen: 'paquete'}].
+    Un paquete con `false` en enabledPlugins es desactivado (se excluye salvo incluir_desactivados); sin ajuste = activo."""
+    cd = _cd(claude_dir)
+    datos = _leer_json(os.path.join(cd, "plugins", "installed_plugins.json"))
+    plugins = datos.get("plugins") if isinstance(datos, dict) else None
+    if not isinstance(plugins, dict):
+        return []
+    estado = _activados(claude_dir)
+    out, vistos = [], set()
+    for clave, instalaciones in sorted(plugins.items()):
+        if isinstance(instalaciones, dict):
+            instalaciones = [instalaciones]
+        if not isinstance(instalaciones, list):
+            continue
+        activo = estado.get(clave, True)
+        if not activo and not incluir_desactivados:
+            continue
+        for inst in instalaciones:
+            ruta = inst.get("installPath") if isinstance(inst, dict) else None
+            pp = inst.get("projectPath") if isinstance(inst, dict) else None
+            if isinstance(pp, str) and pp and (inst.get("scope") or "user") != "user":
+                aqui = os.path.realpath(os.getcwd())
+                base_pp = os.path.realpath(pp)
+                if aqui != base_pp and not aqui.startswith(base_pp.rstrip(os.sep) + os.sep):
+                    continue   # paquete de otro proyecto: Claude Code no lo carga acá
+            if not isinstance(ruta, str) or not os.path.isdir(ruta):
+                continue
+            nombre_meta, archivos_p = _archivos_de_paquete(ruta)
+            paquete = nombre_meta or clave.split("@", 1)[0]
+            for f in archivos_p:
+                agente = _frontmatter_name(f) or os.path.basename(f)[:-3]
+                n = f"{paquete}:{agente}"
+                if n in vistos:
+                    continue
+                vistos.add(n)
+                out.append({"nombre": n, "paquete": paquete, "agente": agente, "archivo": f,
+                            "activo": activo, "origen": "paquete"})
+    return out
+
+
+def buscar_con_paquetes(nombre, claude_dir=None, incluir_desactivados=False):
+    """Todas las coincidencias: [(etiqueta, ruta)]. Raíces propias primero; después paquetes (nombre suelto o paquete:nombre)."""
+    out = []
+    propio = None if ":" in nombre else buscar(nombre, claude_dir)
+    if propio:
+        out.append((nombre, propio))
+    for a in agentes_de_paquetes(claude_dir, incluir_desactivados):
+        if nombre in (a["nombre"], a["agente"]):
+            out.append((a["nombre"] + ("" if a["activo"] else " (desactivado)"), a["archivo"]))
+    return out
+
+
 if __name__ == "__main__":
     import sys
     a = sys.argv[1:]
-    if "--archivos" in a:
+    con_paq = "--con-paquetes" in a
+    desact = "--incluir-desactivados" in a
+
+    def _etq(x):
+        return x["nombre"] + ("" if x["activo"] else " (desactivado)")
+
+    if "--paquetes" in a:
+        print("\n".join(_etq(x) for x in agentes_de_paquetes(incluir_desactivados=desact)))
+    elif con_paq and "--nombres" in a:
+        print("\n".join(nombres() + [_etq(x) for x in agentes_de_paquetes(incluir_desactivados=desact)]))
+    elif con_paq and "--buscar" in a:
+        r = buscar_con_paquetes(a[a.index("--buscar") + 1], incluir_desactivados=desact)
+        print("\n".join(f"{e}\t{f}" for e, f in r))
+        sys.exit(0 if r else 1)
+    elif "--archivos" in a:
         print("\n".join(archivos()))
     elif "--nombres" in a:
         print("\n".join(nombres()))

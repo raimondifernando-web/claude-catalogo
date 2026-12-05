@@ -73,5 +73,96 @@ class Raices(unittest.TestCase):
         self.assertEqual([self.n(x) for x in ra.raices(claude_dir=self.cd)], ["~/Proyectos/Dos/.claude/agents"])
 
 
+class Paquetes(unittest.TestCase):
+    """Agentes de paquetes instalados: caso real scrum-master en la raíz del paquete (campo `agents` del plugin.json)."""
+
+    def setUp(self):
+        import json
+        self.t = tempfile.TemporaryDirectory()
+        self.cd = os.path.join(os.path.realpath(self.t.name), ".claude")
+        os.makedirs(os.path.join(self.cd, "agents"))
+        os.makedirs(os.path.join(self.cd, "_archivo", "agents"))
+        open(os.path.join(self.cd, "_archivo", "agents", "scrum-master.md"), "w").write(AG)   # la copia local archivada
+        cache = os.path.join(self.cd, "plugins", "cache", "cat")
+        # 1) voltagent-biz: agentes en la RAÍZ, declarados en plugin.json; una versión vieja que no debe aparecer
+        biz = os.path.join(cache, "voltagent-biz", "1.0.4")
+        vieja = os.path.join(cache, "voltagent-biz", "1.0.3")
+        for d in (biz, vieja):
+            os.makedirs(os.path.join(d, ".claude-plugin"))
+        json.dump({"name": "voltagent-biz", "agents": ["./scrum-master.md"]}, open(os.path.join(biz, ".claude-plugin", "plugin.json"), "w"))
+        open(os.path.join(biz, "scrum-master.md"), "w").write("---\nname: scrum-master\ndescription: x\n---\n")
+        json.dump({"name": "voltagent-biz", "agents": ["./viejo.md"]}, open(os.path.join(vieja, ".claude-plugin", "plugin.json"), "w"))
+        open(os.path.join(vieja, "viejo.md"), "w").write(AG)
+        # 2) paquete sin `agents` declarado: se leen agents/*.md; nombre del plugin.json distinto de la clave
+        omc = os.path.join(cache, "omc-fixed", "4.0")
+        os.makedirs(os.path.join(omc, ".claude-plugin"))
+        os.makedirs(os.path.join(omc, "agents"))
+        json.dump({"name": "oh-my-claudecode"}, open(os.path.join(omc, ".claude-plugin", "plugin.json"), "w"))
+        open(os.path.join(omc, "agents", "architect.md"), "w").write("---\nname: architect\n---\n")
+        # 3) paquete desactivado en settings
+        rub = os.path.join(cache, "rubro-x", "1.0")
+        os.makedirs(os.path.join(rub, "agents"))
+        open(os.path.join(rub, "agents", "contador.md"), "w").write(AG.replace("name: x", "name: contador"))
+        os.makedirs(os.path.join(self.cd, "plugins"), exist_ok=True)
+        json.dump({"version": 2, "plugins": {
+            "voltagent-biz@cat": [{"scope": "user", "installPath": biz, "version": "1.0.4"}],
+            "omc-fixed@cat": [{"scope": "user", "installPath": omc, "version": "4.0"}],
+            "rubro-x@cat": [{"scope": "user", "installPath": rub, "version": "1.0"}],
+            "borrado@cat": [{"scope": "user", "installPath": os.path.join(cache, "no-existe"), "version": "1"}],
+        }}, open(os.path.join(self.cd, "plugins", "installed_plugins.json"), "w"))
+        json.dump({"enabledPlugins": {"voltagent-biz@cat": True, "rubro-x@cat": False}}, open(os.path.join(self.cd, "settings.json"), "w"))
+        os.environ.pop("RAICES_AGENTES", None)
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def test_scrum_master_aparece_y_version_vieja_no(self):
+        n = [a["nombre"] for a in ra.agentes_de_paquetes(claude_dir=self.cd)]
+        self.assertIn("voltagent-biz:scrum-master", n)
+        self.assertNotIn("voltagent-biz:x", n)          # viejo.md (versión 1.0.3) no está instalado
+        self.assertIn("oh-my-claudecode:architect", n)   # nombre del plugin.json, carpeta agents/ por defecto
+        self.assertTrue(all(a["origen"] == "paquete" for a in ra.agentes_de_paquetes(claude_dir=self.cd)))
+
+    def test_desactivado_se_excluye_o_se_marca(self):
+        self.assertNotIn("rubro-x:contador", [a["nombre"] for a in ra.agentes_de_paquetes(claude_dir=self.cd)])
+        todos = {a["nombre"]: a["activo"] for a in ra.agentes_de_paquetes(claude_dir=self.cd, incluir_desactivados=True)}
+        self.assertIs(todos.get("rubro-x:contador"), False)
+
+    def test_buscar_con_paquetes_y_salida_vieja_intacta(self):
+        self.assertIsNone(ra.buscar("scrum-master", claude_dir=self.cd))      # la salida de siempre no cambia
+        self.assertEqual(ra.nombres(claude_dir=self.cd), [])
+        r = ra.buscar_con_paquetes("scrum-master", claude_dir=self.cd)
+        self.assertEqual([e for e, _ in r], ["voltagent-biz:scrum-master"])
+        self.assertEqual(ra.buscar_con_paquetes("voltagent-biz:scrum-master", claude_dir=self.cd)[0][0], "voltagent-biz:scrum-master")
+        self.assertEqual(ra.buscar_con_paquetes("nadie", claude_dir=self.cd), [])
+
+    def test_instalacion_sin_agentes_propios(self):
+        """Como en la máquina de un cliente: no existe <config>/agents; el buscador igual lista los de paquetes."""
+        os.rmdir(os.path.join(self.cd, "agents"))
+        self.assertEqual(ra.nombres(claude_dir=self.cd), [])
+        self.assertIn("voltagent-biz:scrum-master", [a["nombre"] for a in ra.agentes_de_paquetes(claude_dir=self.cd)])
+
+    def test_agente_fuera_del_paquete_no_se_lee(self):
+        import json
+        biz = os.path.join(self.cd, "plugins", "cache", "cat", "voltagent-biz", "1.0.4")
+        json.dump({"name": "voltagent-biz", "agents": ["./scrum-master.md", "../1.0.3/viejo.md"]},
+                  open(os.path.join(biz, ".claude-plugin", "plugin.json"), "w"))
+        n = [a["nombre"] for a in ra.agentes_de_paquetes(claude_dir=self.cd)]
+        self.assertIn("voltagent-biz:scrum-master", n)
+        self.assertNotIn("voltagent-biz:x", n)
+
+    def test_paquete_de_otro_proyecto_no_cuenta(self):
+        import json
+        ruta = os.path.join(self.cd, "plugins", "installed_plugins.json")
+        d = json.load(open(ruta))
+        d["plugins"]["voltagent-biz@cat"][0].update({"scope": "project", "projectPath": os.path.join(self.cd, "otro-proyecto")})
+        json.dump(d, open(ruta, "w"))
+        self.assertNotIn("voltagent-biz:scrum-master", [a["nombre"] for a in ra.agentes_de_paquetes(claude_dir=self.cd)])
+
+    def test_sin_installed_plugins_no_falla(self):
+        os.remove(os.path.join(self.cd, "plugins", "installed_plugins.json"))
+        self.assertEqual(ra.agentes_de_paquetes(claude_dir=self.cd), [])
+
+
 if __name__ == "__main__":
     unittest.main()

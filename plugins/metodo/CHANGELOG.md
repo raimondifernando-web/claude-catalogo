@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.79.1 — 2026-12-05
+**Buscar un agente ahora también encuentra los que vienen dentro de los paquetes instalados.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `scripts/raices_agentes.py --nombres --con-paquetes` suma los agentes de los paquetes instalados como `<paquete>:<nombre>` (lee `plugins/installed_plugins.json`, solo la versión instalada, y el campo `agents` de cada `plugin.json` o su carpeta `agents/`). `--buscar <nombre> --con-paquetes` busca también ahí; los paquetes apagados en los ajustes se excluyen (o se marcan con `--incluir-desactivados`). Sin el flag nuevo la salida es la de siempre. `/metodo:crear-agente` lo usa en el paso «¿Ya existe?».
+- **Cuidados:** los archivos de un paquete se leen con tope de tamaño y solo si su ruta real queda dentro del paquete. Pruebas: `scripts/tests/test_raices_agentes.py` (incluye una instalación sin agentes propios).
+- **Por qué:** una búsqueda solo miraba las carpetas propias y concluía «no existe» con el agente activo dentro de un paquete.
+
 ## 0.79.0 — 2026-12-04
 **Los saldos de tus IA de pago por uso se actualizan solos, con tus llaves y sin gastar.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `scripts/saldos-ia.py` deja `saldos-ia.json` (en `CEREBRO_HOME` o `~/.cerebro`, donde ya lo buscaba el radar) al abrir la sesión y al terminar cada turno, como mucho cada 30 min, en segundo plano y sin imprimir nada. Usa solo consultas sin costo: Perplexity (con la llave del plugin perplexity: dice si queda crédito; el monto se anota a mano con `saldos-ia.py saldo perplexity <US$>`), OpenRouter (solo si cargaste una llave de gestión en el llavero, servicio `metodo-openrouter`, cuenta `gestion`) y, de la API de Claude, lo gastado por `claude-api` en esta computadora hoy y en el mes más un estimado de lo que queda del crédito que anotaste en sus límites. El cupo de Codex se lee de sus propios registros, sin red. Lo que no tiene llave queda «sin dato», sin error. Gemini API no tiene consulta gratis del saldo: queda «sin dato».
