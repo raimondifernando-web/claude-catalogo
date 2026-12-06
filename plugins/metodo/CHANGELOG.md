@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.79.3 — 2026-12-06
+**La barra de Perplexity en «Uso y actividad» ya no marca 100 % siempre.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** la barra compara el saldo contra lo que cargaste (la última recarga), no contra el propio saldo. `saldos-ia.py saldo perplexity <US$>` guarda lo cargado: con `--cargado <US$>` si lo sabés, y si no, una lectura más alta que lo cargado cuenta como recarga (la primera vez, el mayor entre la lectura y el saldo anterior).
+- **Por qué:** comparar el saldo contra sí mismo daba 100 % aunque ya hubieras gastado, y la barra se leía como «vacía». Prueba: `test_barra_compara_contra_lo_cargado`.
+
 ## 0.79.2 — 2026-12-05
 **El buscador de agentes de paquetes no se cae con un paquete mal armado.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `raices_agentes.py --con-paquetes` saltea el paquete cuyo `plugin.json` está anidado sin fin o trae una ruta con un carácter nulo (antes el listado se cortaba); los nombres de agente o de paquete con tabuladores o códigos de terminal no salen tal cual (se usa el nombre del archivo); si la lista de paquetes instalados supera 256 KB lo avisa en vez de dar una lista vacía en silencio; abre la ruta real ya controlada. Sin el flag la salida es la de siempre.

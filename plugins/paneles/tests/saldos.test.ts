@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { calcularOtras, calcularSaldos } from '../hooks/register'
+import { calcularOtras, calcularSaldos, colorSaldo } from '../hooks/register'
 
 // Saldos de pago por uso y cupo de otras IA en el panel «Uso y actividad». Los archivos los escribe
 // metodo/scripts/saldos-ia.py en <CEREBRO_HOME o ~/.cerebro>; el panel solo los lee.
@@ -158,4 +158,11 @@ test('los textos del archivo no traen caracteres de control', () => {
   const t = JSON.stringify({ proveedores: { perplexity: { ...vigente, estado: 'ok', sonda_edad_s: 0, detalle: 'gasto\u0007\u001b[31m rojo' } } })
   const px = calcularSaldos(t, S).find(f => f.nombre === 'Perplexity')!
   expect(px.detalles).toEqual(['gasto [31m rojo'])
+})
+
+test('el saldo con plata (tono verde) se pinta verde y no gris; la barra de lo gastado sigue gris', () => {
+  expect(colorSaldo('verde')).toBe('#30D158')
+  expect(colorSaldo('rojo')).toBe('#ec5646')
+  expect(colorSaldo('amarillo')).toBe('#f2a33c')
+  expect(colorSaldo('gris')).toBeUndefined()
 })

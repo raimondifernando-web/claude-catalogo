@@ -177,6 +177,20 @@ class ConLlaves(Base):
         self.assertEqual(prov["perplexity"]["estado"], "sin dato")
         self.srv = Servidor()   # tearDown cierra uno vivo
 
+    def test_barra_compara_contra_lo_cargado(self):
+        # Antes la base era el saldo mismo: la barra daba siempre 100 %.
+        est = lambda: json.loads(self.m.estado_ruta().read_text() if hasattr(self.m.estado_ruta(), "read_text") else open(self.m.estado_ruta()).read())["perplexity"]
+        self.assertEqual(self.m.anotar_saldo("perplexity", "20", "2026-11-01"), 0)
+        self.assertEqual(self.m.anotar_saldo("perplexity", "19,49"), 0)
+        self.assertEqual(est()["cargado_usd"], 20.0)
+        self.assertEqual(self.m.main(["saldo", "perplexity", "10", "--cargado", "25"]), 0)
+        self.assertEqual(est()["cargado_usd"], 25.0)
+        self.m.anotar_saldo("perplexity", "40")   # lectura más alta = recarga
+        self.assertEqual(est()["cargado_usd"], 40.0)
+        self.m.anotar_saldo("perplexity", "10", None, "50")
+        prov = self.m.resumir()
+        self.assertEqual(prov["perplexity"]["base_usd"], 50.0)
+
     def test_saldo_de_perplexity_anotado_a_mano_y_gasto_de_30_dias(self):
         os.environ["SALDOS_IA_CLAVE_PERPLEXITY"] = LLAVE_PX
         self.srv.respuestas["/v1/responses"] = (400, "{}", {})
@@ -188,6 +202,7 @@ class ConLlaves(Base):
         prov = self.m.leer()
         self.assertEqual(prov["perplexity"]["saldo"], 17.5)
         self.assertEqual(prov["perplexity"]["base_usd"], 17.5)
+        self.assertEqual(prov["perplexity"]["base_fuente"], "cargados")
         self.assertIn("gastó ~US$1.00 en 30 días · 4 consultas", prov["perplexity"]["detalle"])
         self.assertEqual(self.m.anotar_saldo("openrouter", "3"), 1)
         self.assertEqual(self.m.anotar_saldo("perplexity", "abc"), 1)

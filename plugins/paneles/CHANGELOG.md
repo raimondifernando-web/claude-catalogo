@@ -1,5 +1,10 @@
 # paneles
 
+## 0.6.1 — 2026-12-06
+**La barra de saldo con plata ahora se ve verde.** Se aplica solo con la actualización; no hay nada que correr.
+- **Qué cambia:** el saldo de pago por uso con plata se pinta verde (como el rojo y el ámbar que ya existían). Antes salía gris, igual que las barras de lo gastado, y una barra gris llena se leía como «gasté todo».
+- **Va junto con `metodo` 0.79.3,** que hace que la barra compare contra lo cargado y no contra el propio saldo.
+
 ## 0.6.0 — 2026-12-04
 **«Uso y actividad» muestra los saldos de tus IA de pago por uso y el cupo de Codex.** Se aplica solo con la actualización; no hay nada que correr.
 - **Saldos de pago por uso:** Gemini API, OpenRouter, Perplexity y Claude API, cada una con su monto y la edad del dato; la agotada en rojo; lo vencido o sin llave, «sin dato» en gris (nunca un número viejo como actual). De la API de Claude, lo gastado hoy y en el mes y un estimado de lo que queda del crédito anotado.
