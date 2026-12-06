@@ -160,9 +160,9 @@ test('los textos del archivo no traen caracteres de control', () => {
   expect(px.detalles).toEqual(['gasto [31m rojo'])
 })
 
-test('el saldo con plata (tono verde) se pinta verde y no gris; la barra de lo gastado sigue gris', () => {
-  expect(colorSaldo('verde')).toBe('#30D158')
-  expect(colorSaldo('rojo')).toBe('#ec5646')
-  expect(colorSaldo('amarillo')).toBe('#f2a33c')
+test('colores del saldo: con plata en gris; agotándose o agotado en un rojo opaco y suave', () => {
+  expect(colorSaldo('verde')).toBeUndefined()
   expect(colorSaldo('gris')).toBeUndefined()
+  expect(colorSaldo('amarillo')).toBe('#B9776F')
+  expect(colorSaldo('rojo')).toBe('#B9776F')
 })

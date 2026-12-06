@@ -1,8 +1,8 @@
 # paneles
 
 ## 0.6.1 — 2026-12-06
-**La barra de saldo con plata ahora se ve verde.** Se aplica solo con la actualización; no hay nada que correr.
-- **Qué cambia:** el saldo de pago por uso con plata se pinta verde (como el rojo y el ámbar que ya existían). Antes salía gris, igual que las barras de lo gastado, y una barra gris llena se leía como «gasté todo».
+**Los saldos que se acaban se ven en un rojo suave.** Se aplica solo con la actualización; no hay nada que correr.
+- **Qué cambia:** el saldo con plata sigue en gris; el que se está agotando o está agotado va en un rojo opaco y suave (antes, un rojo y un ámbar fuertes).
 - **Va junto con `metodo` 0.79.3,** que hace que la barra compare contra lo cargado y no contra el propio saldo.
 
 ## 0.6.0 — 2026-12-04

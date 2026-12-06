@@ -237,9 +237,9 @@ export function calcularOtras(textos: (string | undefined)[], ahora: number): Ot
   return res
 }
 
-const SALDOS_AMBAR = '#f2a33c'
-const SALDOS_ROJO = '#ec5646'
-const SALDOS_VERDE = '#30D158'   // saldo con plata: verde, para no confundirlo con las barras grises de lo gastado
+// Saldo con plata en gris; agotándose o agotado, un rojo opaco y suave (nada chillón).
+const SALDOS_AMBAR = '#B9776F'
+const SALDOS_ROJO = '#B9776F'
 const SALDOS_PROVEEDORES = [
   ['gemini', 'Gemini API'],
   ['openrouter', 'OpenRouter'],
@@ -338,11 +338,11 @@ export function calcularSaldos(texto: string, ahora: number): SaldoFila[] {
 }
 
 export function colorSaldo(t: SaldoFila['tono']): string | undefined {
-  return t === 'rojo' ? SALDOS_ROJO : t === 'amarillo' ? SALDOS_AMBAR : t === 'verde' ? SALDOS_VERDE : undefined
+  return t === 'rojo' ? SALDOS_ROJO : t === 'amarillo' ? SALDOS_AMBAR : undefined
 }
 
 function barraSaldo(f: SaldoFila): string | undefined {
-  if (f.agotado) return svg(`<rect width="${ANCHO}" height="${ALTO}" rx="${ALTO / 2}" fill="rgba(236,86,70,0.30)"/>`)
+  if (f.agotado) return svg(`<rect width="${ANCHO}" height="${ALTO}" rx="${ALTO / 2}" fill="rgba(185,119,111,0.35)"/>`)
   if (f.pct !== undefined) return lineaGris(f.pct, colorSaldo(f.tono) ?? GRIS)
   return undefined
 }
