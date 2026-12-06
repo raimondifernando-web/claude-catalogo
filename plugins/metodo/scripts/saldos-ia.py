@@ -3,7 +3,7 @@
 """saldos-ia.py — saldo y estado de las IA de pago por uso de CADA persona, con su edad, para el panel «Uso y actividad»
 (plugin paneles) y el radar (radar.py lee <CEREBRO_HOME o ~/.cerebro>/saldos-ia.json).
 
-Uso: saldos-ia.py leer | auto | estado [--json] | saldo perplexity <US$> [--fecha AAAA-MM-DD] | reactivar perplexity
+Uso: saldos-ia.py leer | auto | estado [--json] | saldo perplexity <US$> [--fecha AAAA-MM-DD] [--cargado <US$>] | reactivar perplexity
   leer   → consulta lo que se puede consultar GRATIS con las llaves que la persona ya cargó y deja saldos-ia.json:
            · Perplexity (llave del plugin perplexity: llavero, servicio local.perplexity, cuenta api): pedido inválido a
              propósito, sin costo (Perplexity revisa el crédito antes que el formato). Estado ok/agotado; el monto no lo da
@@ -28,6 +28,7 @@ Prueba: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_sa
 """
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -576,8 +577,10 @@ def resumir(ahora=None, est=None):
     p = est.get("perplexity")
     if isinstance(p, dict) and (p.get("sonda") or p.get("saldo_usd")):
         prov["perplexity"] = panel(p.get("sonda"), p.get("saldo_usd"), p.get("leido_ts"), ahora)
-        if isinstance(p.get("saldo_usd"), (int, float)) and p["saldo_usd"] > 0:
-            prov["perplexity"].update(base_usd=float(p["saldo_usd"]), base_fuente="último saldo leído a mano")
+        # Base = lo cargado (última recarga), nunca el saldo mismo: comparar el saldo contra sí mismo daba siempre 100 %.
+        base = p.get("cargado_usd") if isinstance(p.get("cargado_usd"), (int, float)) else p.get("saldo_usd")
+        if isinstance(base, (int, float)) and base > 0:
+            prov["perplexity"].update(base_usd=float(base), base_fuente="cargados" if "cargado_usd" in p else "último saldo leído a mano")
         gp = gasto_perplexity(ahora)
         if gp:
             prov["perplexity"]["detalle"] = gp
@@ -601,7 +604,7 @@ def linea(prov):
     return "Saldos IA: " + " · ".join(partes)
 
 
-def anotar_saldo(prov, v, fecha=None):
+def anotar_saldo(prov, v, fecha=None, cargado=None):
     if prov != "perplexity":
         print("Falta: «saldo» solo es para perplexity (OpenRouter se lee solo) ✗")
         return 1
@@ -626,6 +629,21 @@ def anotar_saldo(prov, v, fecha=None):
         ep = time.time()
     est = leer_json(estado_ruta())
     p = est.get("perplexity") or {}
+    # Lo cargado: explícito con --cargado; si no, una lectura más alta que lo cargado es una recarga.
+    if cargado is not None:
+        try:
+            c = float(str(cargado).replace(",", "."))
+        except ValueError:
+            c = float("nan")
+        if not (math.isfinite(c) and 0 < c < 1e6):
+            print("Falta: --cargado tiene que ser un número entre 0 y 1.000.000 ✗")
+            return 1
+        p["cargado_usd"] = c
+    elif not isinstance(p.get("cargado_usd"), (int, float)):
+        previo = p.get("saldo_usd") if isinstance(p.get("saldo_usd"), (int, float)) else 0
+        p["cargado_usd"] = max(monto, previo)
+    elif monto > p["cargado_usd"]:
+        p["cargado_usd"] = monto
     p.update(saldo_usd=monto, leido_ts=int(ep), nota="leído en console.perplexity.ai (Billing)")
     est["perplexity"] = p
     est["escritor"] = ESCRITOR
@@ -724,7 +742,8 @@ def main(a):
         return 0
     if cmd == "saldo" and len(a) > 2:
         f = a[a.index("--fecha") + 1] if "--fecha" in a and a.index("--fecha") + 1 < len(a) else None
-        return anotar_saldo(a[1], a[2], f)
+        c = a[a.index("--cargado") + 1] if "--cargado" in a and a.index("--cargado") + 1 < len(a) else None
+        return anotar_saldo(a[1], a[2], f, c)
     print(__doc__)
     return 0
 

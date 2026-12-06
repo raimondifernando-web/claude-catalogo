@@ -37,7 +37,7 @@
       "name": "metodo",
       "source": "./plugins/metodo",
       "description": "Método de trabajo (L3): /metodo:arrancar, planear, criticar, cerrar (handoff + prompt de reanudación), crear-agente, otra-sesion, darwin-skill, vigia (avisa si hay versiones nuevas), cowork, buzon, pendientes (la lista de cada carpeta) y radar (qué IA conviene para cada tarea y qué modelo, esfuerzo y cupo hay hoy). 25 reglas del método, mapa de código a pedido, chequeo de seguridad mensual y un freno que impide mostrar claves en pantalla. /cerrar deja REANUDAR.md y /arrancar lo levanta solo.",
-      "version": "0.79.2",
+      "version": "0.79.3",
       "category": "productivity",
       "tags": [
         "l3",
@@ -360,7 +360,7 @@
       "name": "paneles",
       "source": "./plugins/paneles",
       "description": "Tres paneles a la derecha de la app que se abren solos: «Uso» (contexto, cupo del plan y saldos de tus IA de pago por uso), «Tareas y pendientes» (arriba las tareas de esta sesión, abajo la lista de .claude/PENDIENTES.md que arrastramos; se abre también con /tareas) y «Actividad» (qué agente, subagente o skill se activó, quién lo lanzó y si está trabajando ahora). Actividad guarda en tu Mac solo nombre y hora, nunca contenido; nada sale de tu máquina. Sin dependencias.",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "category": "productivity",
       "tags": [
         "l3",
