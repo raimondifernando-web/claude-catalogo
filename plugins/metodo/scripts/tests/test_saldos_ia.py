@@ -187,6 +187,9 @@ class ConLlaves(Base):
         self.assertEqual(est()["cargado_usd"], 25.0)
         self.m.anotar_saldo("perplexity", "40")   # lectura más alta = recarga
         self.assertEqual(est()["cargado_usd"], 40.0)
+        for malo in ("inf", "nan", "-5", "0", "9999999", "abc"):
+            self.assertEqual(self.m.anotar_saldo("perplexity", "10", None, malo), 1, malo)
+        self.assertEqual(est()["cargado_usd"], 40.0)   # lo malo no pisó lo guardado
         self.m.anotar_saldo("perplexity", "10", None, "50")
         prov = self.m.resumir()
         self.assertEqual(prov["perplexity"]["base_usd"], 50.0)

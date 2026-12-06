@@ -28,6 +28,7 @@ Prueba: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_sa
 """
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -631,10 +632,13 @@ def anotar_saldo(prov, v, fecha=None, cargado=None):
     # Lo cargado: explícito con --cargado; si no, una lectura más alta que lo cargado es una recarga.
     if cargado is not None:
         try:
-            p["cargado_usd"] = float(str(cargado).replace(",", "."))
+            c = float(str(cargado).replace(",", "."))
         except ValueError:
-            print("Falta: --cargado no es un número ✗")
+            c = float("nan")
+        if not (math.isfinite(c) and 0 < c < 1e6):
+            print("Falta: --cargado tiene que ser un número entre 0 y 1.000.000 ✗")
             return 1
+        p["cargado_usd"] = c
     elif not isinstance(p.get("cargado_usd"), (int, float)):
         previo = p.get("saldo_usd") if isinstance(p.get("saldo_usd"), (int, float)) else 0
         p["cargado_usd"] = max(monto, previo)
