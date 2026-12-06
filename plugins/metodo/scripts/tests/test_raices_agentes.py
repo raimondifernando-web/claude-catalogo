@@ -159,6 +159,34 @@ class Paquetes(unittest.TestCase):
         json.dump(d, open(ruta, "w"))
         self.assertNotIn("voltagent-biz:scrum-master", [a["nombre"] for a in ra.agentes_de_paquetes(claude_dir=self.cd)])
 
+    def test_paquete_hostil_no_tira_el_listado(self):
+        import json, io, contextlib
+        cache = os.path.join(self.cd, "plugins", "cache", "cat")
+        malo = os.path.join(cache, "malo", "1.0")
+        os.makedirs(os.path.join(malo, ".claude-plugin"))
+        open(os.path.join(malo, ".claude-plugin", "plugin.json"), "w").write("[" * 100000)   # anidado sin fin
+        nulo = os.path.join(cache, "nulo", "1.0")
+        os.makedirs(os.path.join(nulo, ".claude-plugin"))
+        json.dump({"name": "nulo", "agents": ["./a\u0000b.md"]}, open(os.path.join(nulo, ".claude-plugin", "plugin.json"), "w"))
+        raro = os.path.join(cache, "raro", "1.0")
+        os.makedirs(os.path.join(raro, "agents"))
+        open(os.path.join(raro, "agents", "ok.md"), "w").write("---\nname: \"mal\tnombre\x1b[31m\"\n---\n")
+        ruta = os.path.join(self.cd, "plugins", "installed_plugins.json")
+        d = json.load(open(ruta))
+        for k, r in (("malo@cat", malo), ("nulo@cat", nulo), ("raro@cat", raro)):
+            d["plugins"][k] = [{"scope": "user", "installPath": r}]
+        json.dump(d, open(ruta, "w"))
+        n = [a["nombre"] for a in ra.agentes_de_paquetes(claude_dir=self.cd)]
+        self.assertIn("voltagent-biz:scrum-master", n)
+        self.assertIn("raro:ok", n)                       # nombre con tabulador y escape: se usa el del archivo
+        self.assertTrue(all("\t" not in x and "\x1b" not in x for x in n))
+        # archivo de paquetes enorme: lista vacía, pero con aviso
+        open(ruta, "w").write(" " * (4 * ra.MAX_BYTES + 10))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(ra.agentes_de_paquetes(claude_dir=self.cd), [])
+        self.assertIn("supera", err.getvalue())
+
     def test_sin_installed_plugins_no_falla(self):
         os.remove(os.path.join(self.cd, "plugins", "installed_plugins.json"))
         self.assertEqual(ra.agentes_de_paquetes(claude_dir=self.cd), [])

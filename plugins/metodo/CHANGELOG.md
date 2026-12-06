@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.79.2 — 2026-12-05
+**El buscador de agentes de paquetes no se cae con un paquete mal armado.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `raices_agentes.py --con-paquetes` saltea el paquete cuyo `plugin.json` está anidado sin fin o trae una ruta con un carácter nulo (antes el listado se cortaba); los nombres de agente o de paquete con tabuladores o códigos de terminal no salen tal cual (se usa el nombre del archivo); si la lista de paquetes instalados supera 256 KB lo avisa en vez de dar una lista vacía en silencio; abre la ruta real ya controlada. Sin el flag la salida es la de siempre.
+- **Por qué:** la revisión de seguridad de 0.79.1 (PASS con condiciones) lo pidió. Pruebas: `test_paquete_hostil_no_tira_el_listado`.
+
 ## 0.79.1 — 2026-12-05
 **Buscar un agente ahora también encuentra los que vienen dentro de los paquetes instalados.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `scripts/raices_agentes.py --nombres --con-paquetes` suma los agentes de los paquetes instalados como `<paquete>:<nombre>` (lee `plugins/installed_plugins.json`, solo la versión instalada, y el campo `agents` de cada `plugin.json` o su carpeta `agents/`). `--buscar <nombre> --con-paquetes` busca también ahí; los paquetes apagados en los ajustes se excluyen (o se marcan con `--incluir-desactivados`). Sin el flag nuevo la salida es la de siempre. `/metodo:crear-agente` lo usa en el paso «¿Ya existe?».
