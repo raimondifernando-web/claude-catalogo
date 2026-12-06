@@ -26,7 +26,9 @@ Todas las funciones aceptan `claude_dir` (por defecto ~/.claude): así las prueb
 import functools
 import glob
 import os
+import re
 import stat
+import sys
 
 POR_DEFECTO = ["~/.claude/agents"]
 MAX_BYTES = 65536
@@ -194,14 +196,25 @@ def raiz_de(ruta_agente, claude_dir=None):
 # su installPath) + el campo `agents` del plugin.json, o <installPath>/agents/*.md si no lo declara.
 # Lectura segura: los archivos de un paquete se leen capados y solo si su ruta real queda dentro del paquete.
 
-def _leer_json(ruta):
+_NOMBRE_SEGURO = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def _seguro(nombre):
+    """El nombre tal cual solo si son letras, números, «.», «_» o «-»; si no, None (tabuladores o códigos de terminal no salen)."""
+    return nombre if isinstance(nombre, str) and _NOMBRE_SEGURO.match(nombre) else None
+
+
+def _leer_json(ruta, avisar=False):
     import json
     texto = leer_capado(ruta, tope=4 * MAX_BYTES)
     if texto is None:
         return None
+    if avisar and len(texto.encode("utf-8", "replace")) >= 4 * MAX_BYTES:
+        sys.stderr.write("raices_agentes: %s supera %d KB; no se leen los paquetes\n" % (os.path.basename(ruta), 4 * MAX_BYTES // 1024))
+        return None
     try:
         return json.loads(texto)
-    except ValueError:
+    except (ValueError, RecursionError):   # JSON roto o anidado sin fin: se ignora, no cae
         return None
 
 
@@ -213,7 +226,7 @@ def _frontmatter_name(ruta):
         if l.strip() == "---":
             return None
         if l.startswith("name:"):
-            return l.split(":", 1)[1].strip().strip("'\"") or None
+            return _seguro(l.split(":", 1)[1].strip().strip("'\""))
     return None
 
 
@@ -248,16 +261,15 @@ def _archivos_de_paquete(ruta_paquete):
         for f in cands:
             real = os.path.realpath(f)
             if _dentro(real, base) and os.path.isfile(real):
-                out.append(f)
-    nombre = meta.get("name") if isinstance(meta.get("name"), str) else None
-    return nombre, out
+                out.append(real)   # la ruta real ya controlada: se abre esa, no la que podría cambiar
+    return _seguro(meta.get("name")), out
 
 
 def agentes_de_paquetes(claude_dir=None, incluir_desactivados=False):
     """Agentes de los paquetes instalados: [{nombre: '<paquete>:<agente>', paquete, agente, archivo, activo, origen: 'paquete'}].
     Un paquete con `false` en enabledPlugins es desactivado (se excluye salvo incluir_desactivados); sin ajuste = activo."""
     cd = _cd(claude_dir)
-    datos = _leer_json(os.path.join(cd, "plugins", "installed_plugins.json"))
+    datos = _leer_json(os.path.join(cd, "plugins", "installed_plugins.json"), avisar=True)
     plugins = datos.get("plugins") if isinstance(datos, dict) else None
     if not isinstance(plugins, dict):
         return []
@@ -275,16 +287,24 @@ def agentes_de_paquetes(claude_dir=None, incluir_desactivados=False):
             ruta = inst.get("installPath") if isinstance(inst, dict) else None
             pp = inst.get("projectPath") if isinstance(inst, dict) else None
             if isinstance(pp, str) and pp and (inst.get("scope") or "user") != "user":
-                aqui = os.path.realpath(os.getcwd())
-                base_pp = os.path.realpath(pp)
+                try:
+                    aqui = os.path.realpath(os.getcwd())
+                    base_pp = os.path.realpath(pp)
+                except (OSError, ValueError):
+                    continue
                 if aqui != base_pp and not aqui.startswith(base_pp.rstrip(os.sep) + os.sep):
                     continue   # paquete de otro proyecto: Claude Code no lo carga acá
             if not isinstance(ruta, str) or not os.path.isdir(ruta):
                 continue
-            nombre_meta, archivos_p = _archivos_de_paquete(ruta)
-            paquete = nombre_meta or clave.split("@", 1)[0]
+            try:
+                nombre_meta, archivos_p = _archivos_de_paquete(ruta)
+            except (OSError, ValueError, RecursionError):   # un paquete raro no tira abajo el listado: se saltea
+                continue
+            paquete = nombre_meta or _seguro(clave.split("@", 1)[0]) or "paquete"
             for f in archivos_p:
-                agente = _frontmatter_name(f) or os.path.basename(f)[:-3]
+                agente = _frontmatter_name(f) or _seguro(os.path.basename(f)[:-3])
+                if not agente:
+                    continue
                 n = f"{paquete}:{agente}"
                 if n in vistos:
                     continue
