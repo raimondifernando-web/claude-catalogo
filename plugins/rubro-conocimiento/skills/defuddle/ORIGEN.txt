@@ -1,0 +1,2 @@
+origen: github:obsidianmd/obsidian-skills//plugins/obsidian/skills/defuddle@9c9560a
+traída: 2026-12-07 por cuarentena-skills (auditor PASS, puro texto, leída por Tech); OK de Fer en el chat de Tech («si, y probemoslas»). Sin cambios propios.

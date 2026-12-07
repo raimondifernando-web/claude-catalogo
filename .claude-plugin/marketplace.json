@@ -323,8 +323,8 @@
     {
       "name": "rubro-conocimiento",
       "source": "./plugins/rubro-conocimiento",
-      "description": "Pack de rubro (L2): gestión del conocimiento — capturar y organizar notas, reuniones e investigaciones en Notion y en Obsidian (bases, CLI y markdown) (6 skills). Requiere base-segura.",
-      "version": "0.1.2",
+      "description": "Pack de rubro (L2): gestión del conocimiento — capturar y organizar notas, reuniones e investigaciones en Notion y en Obsidian (bases, CLI, markdown, lienzos, sincronización y fichas desde una web) (10 skills). Requiere base-segura.",
+      "version": "0.2.0",
       "category": "productivity",
       "tags": [
         "l2",
