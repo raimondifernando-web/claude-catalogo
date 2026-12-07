@@ -1,5 +1,8 @@
 # rubro-conocimiento
 
+## 0.2.0 — 2026-12-07
+- Nuevas skills oficiales de Obsidian (obsidianmd/obsidian-skills@9c9560a, sin cambios): `defuddle` (pasa una web a markdown limpio), `knap` (arma notas desde plantillas y datos), `json-canvas` (lienzos `.canvas`) y `obsidian-headless` (Sync y Publish desde la terminal, sin la app).
+
 ## 0.1.2 — 2026-11-27
 - Sincronizadas skills desde ~/.claude/skills.
 
