@@ -6,6 +6,9 @@ Disparador: encadenado — lo corre unir-a-main después de unir (limpia las cop
     copias-de-trabajo nueva <tema> [--rama area/tema]     crea <carpeta>/.worktrees/<tema> desde origin/main
     copias-de-trabajo listar [--md]                       todas las copias del repo con su estado (solo lee)
     copias-de-trabajo limpiar [--aplicar]                 saca las de `.worktrees/` unidas y limpias (sin --aplicar: muestra)
+    copias-de-trabajo barrer [--aplicar] [--raiz D]       lo mismo en TODOS los repos propios (~/Proyectos y la carpeta
+                                                          de Claude) y lista las copias que quedan con trabajo (a mano;
+                                                          el paquete no lo deja programado)
 
 Convención: las copias de un proyecto viven DENTRO de la carpeta del proyecto, en `<proyecto>/.worktrees/<tema>`
 (ignorada por git), nunca sueltas en ~/Proyectos. Nunca se borra una copia con cambios sin guardar o con commits que
@@ -21,8 +24,15 @@ from pathlib import Path
 DIR = ".worktrees"
 
 
+# git sin ejecutar nada propio del repo (fsmonitor, hooks): barrer revisa repos que pudieron llegar de afuera
+GIT = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+
+
 def git(cwd, *args, ok=(0,)):
-    r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, errors="replace")
+    try:
+        r = subprocess.run([*GIT, "-C", str(cwd), *args], capture_output=True, text=True, errors="replace", timeout=120)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"Falta: git {' '.join(args)} no respondió en 2 minutos ✗")
     if r.returncode not in ok:
         raise SystemExit(f"Falta: git {' '.join(args)} falló: {(r.stderr or r.stdout).strip()[:300]} ✗")
     return r
@@ -33,6 +43,9 @@ def raiz(repo):
 
 
 CACHES = ("__pycache__/", ".pytest_cache/", ".DS_Store", ".mypy_cache/", ".ruff_cache/")
+# Dentro de .omc/ (estado de OMC) solo esto se regenera; plans/, research/, notepad.md son trabajo y frenan
+OMC_REGENERABLE_DIRS = ("state/", "logs/", "sessions/")
+OMC_REGENERABLE_ARCH = ("project-memory.json", ".project-memory.json.tmp")
 
 
 def tuvo_trabajo(ruta, rama):
@@ -49,7 +62,16 @@ def archivos_ignorados(ruta):
     """Archivos que git ignora y no son cachés conocidas (.env, bases locales, salidas): sacar la copia los perdería."""
     out = git(ruta, "status", "--ignored", "--porcelain", "-z").stdout.split("\0")
     ign = [l[3:] for l in out if l.startswith("!! ")]
-    return [p for p in ign if not any(p.endswith(c) or f"/{c}" in f"/{p}" for c in CACHES)]
+    resto = []
+    for p in ign:
+        if p.rstrip("/").split("/")[-1] == ".omc" and Path(ruta, p).is_dir():   # de .omc/ se mira adentro: planes y notas son trabajo
+            for f in Path(ruta, p).rglob("*"):
+                rel = f.relative_to(Path(ruta, p)).as_posix()
+                if f.is_file() and not (rel.startswith(OMC_REGENERABLE_DIRS) or rel in OMC_REGENERABLE_ARCH):
+                    resto.append(f"{p}{rel}")
+        elif not any(p.endswith(c) or f"/{c}" in f"/{p}" for c in CACHES):
+            resto.append(p)
+    return resto
 
 
 def en_uso(ruta):
@@ -58,7 +80,7 @@ def en_uso(ruta):
         r = subprocess.run(["lsof", "-t", "+D", str(ruta)], capture_output=True, text=True, timeout=10)
         return bool(r.stdout.strip())
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        return True   # sin poder mirar, se supone que hay alguien: nunca se saca a ciegas
 
 
 def copias(repo):
@@ -89,7 +111,8 @@ def copias(repo):
             edad = (time.time() - int(f)) / 86400 if f.isdigit() else None
             ignorados = archivos_ignorados(ruta)
         out.append({"ruta": ruta, "rama": rama, "existe": existe, "sucias": sucias, "sin_unir": sin_unir,
-                    "unida": unida, "edad": edad, "ignorados": ignorados, "dentro": f"/{DIR}/" in ruta + "/"})
+                    "unida": unida, "edad": edad, "ignorados": ignorados, "dentro": f"/{DIR}/" in ruta + "/",
+                    "candado": campos.get("locked")})
     return out
 
 
@@ -139,8 +162,14 @@ def limpiar(a):
         if not a.aplicar:
             print(f"  · se sacaría {c['ruta']} (rama {c['rama']}, {estado(c)})")
             continue
-        r = subprocess.run(["git", "-C", str(repo), "worktree", "remove", c["ruta"]], capture_output=True, text=True)
+        if c.get("candado") is not None and not c["candado"].startswith("copias-de-trabajo:"):
+            print(f"  · {c['ruta']}: tiene un candado puesto a mano; no se toca")
+            continue
+        subprocess.run([*GIT, "-C", str(repo), "worktree", "unlock", c["ruta"]], capture_output=True, text=True, timeout=120)  # ya validada como unida y limpia
+        r = subprocess.run([*GIT, "-C", str(repo), "worktree", "remove", c["ruta"]], capture_output=True, text=True, timeout=120)
         if r.returncode:
+            subprocess.run([*GIT, "-C", str(repo), "worktree", "lock", "--reason", "copias-de-trabajo: remove falló",
+                            c["ruta"]], capture_output=True, text=True, timeout=120)   # vuelve a quedar con candado
             print(f"  · no se pudo sacar {c['ruta']}: {r.stderr.strip()[:200]}")
         else:
             hechas += 1
@@ -169,7 +198,71 @@ def nueva(a):
         with open(excl, "a") as f:
             f.write(f"\n{DIR}/\n")
     git(repo, "worktree", "add", "-q", "-b", rama, str(destino), "origin/main")
+    # bloqueada: git se niega a sacarla (ni con --force) hasta que `limpiar` la desbloquee (C250, 2026-11-09)
+    git(repo, "worktree", "lock", "--reason", f"copias-de-trabajo: en uso desde {time.strftime('%F %T')}", str(destino), ok=(0, 1, 128))
     print(f"Todo al día ✓ copia nueva en {destino} (rama {rama}, desde origin/main)")
+    return 0
+
+
+def repos_propios(raices):
+    """Repos git (carpeta principal, no copias) bajo las raíces dadas, hasta 4 niveles, sin entrar a `.worktrees/`."""
+    vistos = []
+    for r in raices:
+        base = Path(r).expanduser()
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, _ in os.walk(base):
+            prof = len(Path(dirpath).relative_to(base).parts)
+            if (Path(dirpath) / ".git").is_dir():
+                vistos.append(Path(dirpath))   # se sigue bajando: Tech tiene repos propios adentro (catálogo, Bicho)
+            dirnames[:] = [d for d in dirnames if prof < 4 and d not in (".git", DIR, "node_modules", ".venv", "_archivo",
+                           "cache", "worktrees", "plugins", "mods") and not d.startswith(".")]
+    return sorted(set(vistos))
+
+
+def barrer(a):
+    """Barrido de todos los repos propios: saca las copias unidas y limpias, avisa de las que tienen trabajo."""
+    raices = a.raiz or [str(Path.home() / "Proyectos"),
+                        os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")]
+    sacadas, pendientes, errores = 0, [], []
+    for repo in repos_propios(raices):
+        try:
+            r = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--repo", str(repo), "limpiar"]
+                               + (["--aplicar"] if a.aplicar else []), capture_output=True, text=True, timeout=300,
+                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        except (subprocess.TimeoutExpired, OSError) as e:
+            errores.append(f"{repo}: {type(e).__name__}")
+            continue
+        sacadas += sum(1 for l in r.stdout.splitlines() if l.strip().startswith(("· sacada", "· se sacaría")))
+        if r.returncode:
+            errores.append(f"{repo}: {(r.stdout + r.stderr).strip()[-200:]}")
+            continue
+        try:
+            resto = [c for c in copias(repo) if c["existe"] or not c["unida"]]   # todo lo que sigue en disco
+        except SystemExit as e:
+            errores.append(f"{repo}: {e}")
+            continue
+        if resto:
+            tipos = {}
+            for c in resto:
+                t = estado(c).split(" (")[0].split(":")[0].lower()
+                t = "unida y limpia, se saca después (en uso o de menos de 6 h)" if t == "unida a main" else t
+                tipos[t] = tipos.get(t, 0) + 1
+            pendientes.append((repo, len(resto), ", ".join(f"{n} {t}" for t, n in sorted(tipos.items()))))
+            if a.detalle:
+                pendientes.extend((None, 0, f"{estado(c)} · {c['rama']} · {c['ruta']}") for c in resto)
+    verbo = "sacadas" if a.aplicar else "se podrían sacar"
+    print(f"{sacadas} copias {verbo} (la rama queda siempre).")
+    for repo, n, texto in pendientes:
+        print(f"  · {repo}: quedan {n} ({texto})" if repo else f"      {texto}")
+    pendientes = [p for p in pendientes if p[0]]
+    for e in errores:
+        print(f"  · no se pudo revisar {e}")
+    if pendientes or errores:
+        print(f"Falta: {sum(n for _, n, _ in pendientes)} copia(s) en {len(pendientes)} repo(s) para revisar (detalle: --detalle)"
+              + (f", {len(errores)} repo(s) con error" if errores else "") + " ✗")
+        return 1 if errores else 0   # lo que queda es informe, no falla; solo un repo que no se pudo leer es error
+    print("Todo al día ✓")
     return 0
 
 
@@ -180,6 +273,10 @@ def main():
     p = sub.add_parser("listar"); p.add_argument("--md", action="store_true"); p.set_defaults(f=listar)
     p = sub.add_parser("limpiar"); p.add_argument("--aplicar", action="store_true"); p.set_defaults(f=limpiar)
     # limpiar saca SOLO copias de .worktrees/ unidas, con historia propia, sin cambios ni archivos ignorados, de más de 6 h y sin nadie adentro
+    p = sub.add_parser("barrer"); p.add_argument("--aplicar", action="store_true")
+    p.add_argument("--detalle", action="store_true", help="una línea por copia que queda")
+    p.add_argument("--raiz", action="append", help="carpeta donde buscar repos (default ~/Proyectos y la carpeta de Claude)")
+    p.set_defaults(f=barrer)
     p = sub.add_parser("nueva"); p.add_argument("tema"); p.add_argument("--rama"); p.set_defaults(f=nueva)
     a = ap.parse_args()
     return a.f(a)

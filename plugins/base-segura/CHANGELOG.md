@@ -1,5 +1,10 @@
 # base-segura
 
+## 0.14.8 — 2026-12-07
+**Los agentes `critic` y `planner` al día con su autor.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `critic` da su veredicto en tres palabras claras (REJECT, ITERATE o APPROVE, en vez de cuatro). Los dos agentes ya no pueden abrir el navegador de la app, publicar páginas ni lanzar sesiones nuevas: se quedan en leer, revisar y planificar. `planner`, cuando arma un plan por consenso, lo guarda con su propio nombre (`.omc/plans/ralplan-<tema>.md`) para no pisar otros planes.
+- **Por qué:** es la versión nueva del autor original (oh-my-claudecode), revisada antes de pasarla.
+
 ## 0.14.7 — 2026-11-16
 - Sincronizadas skills desde ~/.claude/skills.
 

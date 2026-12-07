@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.80.0 — 2026-12-07
+**Limpieza de copias de trabajo en todos tus proyectos de una vez.** Llega solo con el paquete; no hay nada que hacer, y nada corre solo.
+- **Qué cambia:** `copias-de-trabajo barrer` revisa todos tus repos (en `~/Proyectos` y la carpeta de Claude), muestra qué copias ya unidas se pueden sacar y, con `--aplicar`, las saca; las que tienen trabajo sin unir, cambios sin guardar o planes en `.omc/plans/` no se tocan nunca, y la rama siempre queda. Las copias nuevas quedan con candado para que nada las saque mientras se usan. Al unir a `main`, `unir-a-main` ahora te dice qué copias sacó, y si estás parado en una copia, que se saca sola más tarde.
+- **Por qué:** las copias de trabajo ya unidas se iban juntando en el disco. El barrido es a mano: el paquete no lo deja programado. Pruebas: `test_copias_barrer.py`.
+- **Receta `arneses`:** la regla A6 (lo que entra con `@archivo`) fue releída contra la página oficial el 2026-12-04: sigue igual.
+
 ## 0.79.3 — 2026-12-06
 **La barra de Perplexity en «Uso y actividad» ya no marca 100 % siempre.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** la barra compara el saldo contra lo que cargaste (la última recarga), no contra el propio saldo. `saldos-ia.py saldo perplexity <US$>` guarda lo cargado: con `--cargado <US$>` si lo sabés, y si no, una lectura más alta que lo cargado cuenta como recarga (la primera vez, el mayor entre la lectura y el saldo anterior).

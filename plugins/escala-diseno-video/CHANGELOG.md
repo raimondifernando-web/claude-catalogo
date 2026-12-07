@@ -1,5 +1,10 @@
 # escala-diseno-video
 
+## 0.1.13 — 2026-12-07
+**`ui-ux-pro-max` al día con su autor.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** mejores datos de movimiento (animaciones) y, si un color de marca viene mal escrito, la skill lo avisa y sigue en vez de cortarse. Trae sus pruebas nuevas.
+- **Por qué:** versión nueva del autor original, revisada antes de pasarla (solo datos y manejo de errores, sin conexiones nuevas).
+
 ## 0.1.12 — 2026-11-27
 - Sincronizadas skills desde ~/.claude/skills.
 
