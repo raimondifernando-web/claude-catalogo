@@ -24,6 +24,8 @@ UV=$(command -v uv) || { echo "Falta: uv (de Astral) para instalar SkillSpector 
 GIT=$(command -v git) || { echo "Falta: git ✗"; exit 1; }
 mkdir -p "$BASE" || { echo "Falta: no pude crear $BASE ✗"; exit 1; }
 CANDADO="$BASE/cuarentena-skillspector.instalando"
+# Un candado de más de 30 minutos es de una instalación que murió a mitad (apagado, kill -9): se libera.
+[ -n "$(find "$CANDADO" -maxdepth 0 -mmin +30 2>/dev/null)" ] && rm -rf "$CANDADO"
 mkdir "$CANDADO" 2>/dev/null || { echo "Falta: otra instalación de SkillSpector está en curso ✗ (si quedó colgada, borrá $CANDADO)"; exit 1; }
 trap 'rm -rf "$CANDADO"' EXIT
 # Lo que haya en $D sin ORIGEN.txt o con otra versión es una instalación a medias o vieja: es regenerable, se rehace.
@@ -34,7 +36,7 @@ LIMPIO=(env -i PATH="$(dirname "$UV"):$(dirname "$GIT"):/usr/bin:/bin" HOME="$D/
         GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_LFS_SKIP_SMUDGE=1)
 PERMITIR_FILE=never; [ -n "${SKILLSPECTOR_REPO_PRUEBA:-}" ] && PERMITIR_FILE=always
 echo "Instalando SkillSpector $VERSION (NVIDIA, Apache-2.0) para la cuarentena de skills: una sola vez, ~1 minuto…"
-"${LIMPIO[@]}" "$GIT" -c protocol.file.allow=$PERMITIR_FILE -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$VERSION" "$REPO" "$D/src" 2> "$D/tmp/clone.err" \
+"${LIMPIO[@]}" "$GIT" -c protocol.file.allow=$PERMITIR_FILE -c advice.detachedHead=false clone --quiet --depth 1 --branch "v$VERSION" -- "$REPO" "$D/src" 2> "$D/tmp/clone.err" \
   || falla "no pude bajar SkillSpector v$VERSION ($(tail -1 "$D/tmp/clone.err"))"
 head_ok "$D/src" || falla "el tag v$VERSION no apunta al commit verificado ${COMMIT:0:7} (alguien lo movió): no se instala"
 lock_ok "$D/src" || falla "el uv.lock de SkillSpector no coincide con el verificado: no se instala"

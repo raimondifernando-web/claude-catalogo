@@ -79,13 +79,36 @@ def skillspector():
     if not ((SS_DIR / "ORIGEN.txt").is_file() and exe.is_file()):
         return None, "no instalado"
     try:
-        head = (src / ".git/HEAD").read_text(encoding="utf-8").strip()
         lock = hashlib.sha256((src / "uv.lock").read_bytes()).hexdigest()
     except OSError:
         return None, "instalación incompleta (borrá la carpeta y se reinstala sola)"
+    head, limpio = _estado_src(src)
     if head != SS_COMMIT or lock != SS_LOCK_SHA256:
         return None, f"la instalación no coincide con la versión fijada {SS_VERSION} ({SS_COMMIT[:7]}): NO se usó"
+    if not limpio:
+        return None, "el código de SkillSpector instalado cambió desde que se instaló (git status no está limpio): NO se usó"
+    # Límite conocido: el entorno .venv (dependencias) no se vuelve a verificar en cada corrida; se verificó al instalar con uv.lock.
+    # Quien puede escribir en la carpeta de configuración de Claude ya puede cambiar mucho más que esto.
     return exe, None
+
+
+def _estado_src(src):
+    """(commit del código instalado, True si no tiene cambios). Con git si está; sin git, solo se lee .git/HEAD (sin chequeo de cambios)."""
+    git = shutil.which("git", path="/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin")
+    env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "HOME": str(src)}
+    if git:
+        try:
+            h = subprocess.run([git, "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True, env=env, timeout=30)
+            st = subprocess.run([git, "-C", str(src), "status", "--porcelain"], capture_output=True, text=True, env=env, timeout=60)
+            if h.returncode == 0 and st.returncode == 0:
+                return h.stdout.strip(), st.stdout.strip() == ""
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        return None, False
+    try:
+        return (src / ".git/HEAD").read_text(encoding="utf-8").strip(), True
+    except OSError:
+        return None, False
 
 
 def correr_skillspector(exe, skill_dir, salida):
@@ -113,7 +136,9 @@ def resumen_skillspector(d):
     leer, info = [], []
     if not isinstance(d, dict):
         return "SkillSpector: informe ilegible", ["el informe de SkillSpector no se pudo leer"], []
-    meta, ra, comp = d.get("metadata") or {}, d.get("risk_assessment") or {}, d.get("analysis_completeness") or {}
+    meta, ra, comp = (d.get(k) if isinstance(d.get(k), dict) else {} for k in ("metadata", "risk_assessment", "analysis_completeness"))
+    if not isinstance(d.get("issues") or [], list):
+        leer.append("SkillSpector trajo la lista de hallazgos con forma inesperada"); d = dict(d, issues=[])
     if meta.get("llm_requested") or meta.get("inference_usage"):
         leer.append("SkillSpector dice que usó un modelo de IA: no debería (se corre con --no-llm); revisar")
     if meta.get("skillspector_version") not in (None, SS_VERSION):
@@ -125,17 +150,20 @@ def resumen_skillspector(d):
     if parciales:
         info.append(f"cobertura parcial de la parte estática ({len(parciales)} aviso(s), p. ej. {parciales[0].get('reason_code', '?')}): "
                     "esos archivos los cubre solo el auditor y la lectura")
-    resto = {}
+    resto, n_ver = {}, 0
     for i in d.get("issues") or []:
-        loc = i.get("location") or {}
+        if not isinstance(i, dict):
+            leer.append("SkillSpector trajo un hallazgo con forma inesperada"); continue
+        loc = i.get("location") if isinstance(i.get("location"), dict) else {}
         sev = str(i.get("severity", "?")).upper()
         donde = f"{loc.get('file', '?')}:{loc.get('start_line', '?')}"
         if SS_SEV.get(sev, 4) >= SS_SEV["HIGH"]:
+            n_ver += 1
             leer.append(f"{sev} {i.get('id', '?')} {i.get('pattern') or i.get('category') or ''} en {donde}")
         else:
             resto.setdefault((sev, i.get("id", "?")), []).append(donde)
-    if len(leer) > 12:
-        leer = leer[:12] + [f"… y {len(leer) - 12} más en ss-<skill>.json de la cuarentena"]
+    if n_ver > 12:
+        leer = leer[:len(leer) - n_ver + 12] + [f"… y {n_ver - 12} hallazgo(s) HIGH/CRITICAL más en ss-<skill>.json de la cuarentena"]
     for (sev, id_), donde in sorted(resto.items(), key=lambda x: (-SS_SEV.get(x[0][0], 0), -len(x[1]))):
         info.append(f"{sev} {id_} ×{len(donde)} ({', '.join(donde[:3])}{' …' if len(donde) > 3 else ''})")
     linea = (f"SkillSpector {SS_VERSION} (estático, sin IA): {len(d.get('issues') or [])} hallazgo(s), peor {ra.get('max_issue_severity') or 'ninguno'}"
@@ -296,15 +324,21 @@ def auditar(skill_dir, lock, rep, piezas):
     veredicto = re.search(r"Verdict:\s*(\S+\s*\S*)", salida)
     hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (\S+?)(?::(\d+))?\s*$", salida, re.M)
     hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + l if l else ''}" for sev, cat, f, l in hall]
-    # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos MEDIUM o más piden lectura; nunca quita nada de lo anterior
+    # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
     exe, motivo = skillspector()
     if exe:
-        d, err = correr_skillspector(exe, skill_dir, skill_dir.parents[2] / f"ss-{nombre}.json")
+        salida_ss = skill_dir.parents[2] / f"ss-{nombre}.json"
+        salida_ss.unlink(missing_ok=True)
+        d, err = correr_skillspector(exe, skill_dir, salida_ss)
+        if not err:
+            try:
+                ss_linea, ss_leer, ss_info = resumen_skillspector(d)
+            except Exception as e:   # falla cerrado: un informe que no se entiende pide lectura y no tira el resto
+                err = f"informe con forma inesperada ({type(e).__name__})"
         if err:
             ss_linea = f"SkillSpector: no pudo revisar ({err}) — solo vale el auditor + controles propios"
             leer.append(f"SkillSpector no pudo revisar esta skill: {err}")
         else:
-            ss_linea, ss_leer, ss_info = resumen_skillspector(d)
             leer.extend(f"SkillSpector: {x}" for x in ss_leer)
             info.extend(f"SkillSpector: {x}" for x in ss_info)
     else:

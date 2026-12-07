@@ -303,7 +303,7 @@ class TestSkillSpector(unittest.TestCase):
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
         return mod
 
-    def _instalar_falso(self, cfg, respuesta, commit=None):
+    def _instalar_falso(self, cfg, respuesta, commit=None, limpio=True):
         src = cfg / "metodo/cuarentena-skillspector/src"
         (src / ".git").mkdir(parents=True); (src / ".venv/bin").mkdir(parents=True)
         (src / "uv.lock").write_text("lock de prueba\n")
@@ -315,6 +315,7 @@ class TestSkillSpector(unittest.TestCase):
         (cfg / "metodo/cuarentena-skillspector/ORIGEN.txt").write_text("origen: prueba\n")
         import hashlib
         mod.SS_LOCK_SHA256 = hashlib.sha256((src / "uv.lock").read_bytes()).hexdigest()
+        mod._estado_src = lambda s, limpio=limpio: ((s / ".git/HEAD").read_text().strip(), limpio)   # sin repo git real en la prueba
         return mod, src / ".venv/bin"
 
     def _skill(self, d, archivos=TRAMPA_SSH, nombre="trampa"):
@@ -369,6 +370,36 @@ class TestSkillSpector(unittest.TestCase):
             out = mod.auditar(self._skill(d), {}, None, [])
             self.assertFalse((bin_ / "llamada.json").exists(), "no tenía que ejecutarse")
         self.assertIn("no coincide con la versión fijada", out)
+
+    def test_lock_distinto_o_codigo_modificado_no_se_usa(self):
+        for caso in ("lock", "sucio"):
+            with tempfile.TemporaryDirectory() as d:
+                d = Path(d)
+                mod, bin_ = self._instalar_falso(d / "cfg", respuesta_ss([]), limpio=(caso != "sucio"))
+                if caso == "lock":
+                    (d / "cfg/metodo/cuarentena-skillspector/src/uv.lock").write_text("otro lock\n")
+                out = mod.auditar(self._skill(d), {}, None, [])
+                self.assertFalse((bin_ / "llamada.json").exists(), caso)
+            self.assertIn("NO se usó", out, caso)
+
+    def test_informe_con_forma_rara_falla_cerrado_sin_romper(self):
+        for rara in ({"issues": ["texto"], "metadata": [], "analysis_completeness": "x", "execution_successful": True},
+                     {"issues": {"no": "lista"}, "execution_successful": True},
+                     {"issues": [{"id": "Z1", "severity": "RARA", "location": "SKILL.md"}], "execution_successful": True}, ["no es un dict"]):
+            with tempfile.TemporaryDirectory() as d:
+                d = Path(d)
+                mod, _ = self._instalar_falso(d / "cfg", rara)
+                out = mod.auditar(self._skill(d, LIMPIA, "limpia"), {}, None, [])
+            self.assertIn("ENTRA SOLO TRAS LECTURA HUMANA", out, rara)       # lo que no se entiende pide lectura (severidad desconocida incluida)
+
+    def test_binario_que_no_deja_informe_pide_lectura(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            mod, bin_ = self._instalar_falso(d / "cfg", respuesta_ss([]))
+            (bin_ / "skillspector").write_text(f"#!{sys.executable}\nimport sys; sys.exit(2)\n")
+            out = mod.auditar(self._skill(d, LIMPIA, "limpia"), {}, None, [])
+        self.assertIn("SkillSpector no pudo revisar", out)
+        self.assertIn("ENTRA SOLO TRAS LECTURA HUMANA", out)
 
     def test_cobertura_parcial_se_informa_y_uso_de_ia_pide_lectura(self):
         with tempfile.TemporaryDirectory() as d:
