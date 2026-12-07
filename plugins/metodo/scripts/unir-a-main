@@ -860,10 +860,18 @@ def _principal(a, revisor=None, aprobador=None):
     limpiar = Path(__file__).resolve().with_name("copias-de-trabajo")
     if limpiar.exists():   # saca las copias de `.worktrees/` ya unidas y limpias (nunca la propia ni una con trabajo)
         try:
-            subprocess.run([sys.executable, str(limpiar), "--repo", str(repo), "limpiar", "--aplicar"],
-                           capture_output=True, timeout=120, env=entorno_limpio())
+            r = subprocess.run([sys.executable, str(limpiar), "--repo", str(repo), "limpiar", "--aplicar"],
+                               capture_output=True, text=True, timeout=120, env=entorno_limpio())
+            for l in r.stdout.splitlines():
+                if l.strip().startswith(("· sacada", "· no se pudo")):
+                    print(f"Copias:{l.strip()[1:]}")
         except (subprocess.TimeoutExpired, OSError):
             pass
+    # La copia desde la que corrió no se saca ahora: la sesión sigue parada adentro (su /cerrar escribe ahí).
+    # Queda para la próxima unión o para `copias-de-trabajo barrer --aplicar`, ya sin nadie adentro.
+    if "/.worktrees/" in str(Path(repo).resolve()) + "/":
+        print(f"Copias: esta copia ({Path(repo).resolve()}) ya está unida; se saca sola cuando no haya ninguna sesión adentro"
+              " (próxima unión o `copias-de-trabajo barrer --aplicar`). No hace falta hacer nada.")
     print(f"Unido a main ✓ {nombre} ← {rama} ({commits} commit(s) · pruebas: {prueba} · revisor: "
           f"{informe['veredicto']} · OK de la persona: {'sí' if ok_persona else 'no hizo falta'}){nota}")
     return 0
