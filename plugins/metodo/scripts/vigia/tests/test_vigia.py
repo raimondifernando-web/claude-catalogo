@@ -713,6 +713,30 @@ class TestAviso(ConHomeTemporal):
         msg2 = aviso.armar_mensaje({"estado": "ok", "ultima_corrida": iso(n - timedelta(days=1)), "novedades": solo_sin_fijar}, n, None, {})
         self.assertNotIn("sin revisar", msg2[0])
 
+    def test_un_solo_numero_si_el_circuito_esta_al_dia(self):
+        # 2026-12-07: con el circuito corriendo, su línea es la única cuenta de la pila.
+        n = ahora()
+        nov = {"pieza:x@abc1234": {"estado": "nueva", "tipo": "pieza-desactualizada"}}
+        est = {"estado": "ok", "ultima_corrida": iso(n - timedelta(days=1)), "novedades": nov}
+        with mock.patch.object(aviso, "circuito_al_dia", return_value=True):
+            self.assertIsNone(aviso.armar_mensaje(est, n, None, {}))
+        with mock.patch.object(aviso, "circuito_al_dia", return_value=False):
+            self.assertIn("1 novedad", aviso.armar_mensaje(est, n, None, {})[0])
+
+    @mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": ""})
+    def test_circuito_al_dia_mira_el_registro(self):
+        n = ahora()
+        self.assertTrue(str(aviso.dir_config_metodo()).startswith(str(self.home)))
+        base = aviso.dir_config_metodo() / "circuito"
+        self.assertFalse(aviso.circuito_al_dia(n))
+        base.mkdir(parents=True, exist_ok=True)
+        reg = base / "registro.json"
+        reg.write_text("{}", encoding="utf-8")
+        self.assertTrue(aviso.circuito_al_dia(datetime.now(timezone.utc)))
+        viejo = (datetime.now(timezone.utc) - timedelta(days=5)).timestamp()
+        os.utime(reg, (viejo, viejo))
+        self.assertFalse(aviso.circuito_al_dia(datetime.now(timezone.utc)))
+
     def test_puerta_del_hook(self):
         n = ahora()
         self.assertTrue(aviso.debe_lanzar({}, n, None))
