@@ -135,6 +135,11 @@ env -i PATH="$(dirname "$NODO"):$(dirname "$GIT"):/usr/bin:/bin" HOME="$Q/home" 
     || { echo "El CLI falló ✗"; tail -5 "$Q/instalacion.err"; echo "(cuarentena: $Q)"; exit 2; }
 [ -d "$Q/work/.claude/skills" ] || { echo "No trajo nada ✗ (cuarentena: $Q)"; exit 2; }
 echo "Traídas a cuarentena en $(( $(date +%s) - t0 )) s: $(ls "$Q/work/.claude/skills" | wc -l | tr -d ' ') skill(s) → $Q"
+# Segundo escáner (opcional): SkillSpector fijado. La primera vez se instala solo si hay `uv`; sin `uv` o si falla, se sigue igual
+# y el informe dice «SkillSpector: no instalado». Nunca frena la cuarentena.
+if [ ! -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/metodo/cuarentena-skillspector/ORIGEN.txt" ] && command -v uv >/dev/null 2>&1; then
+  bash "$AQUI/skillspector-instalar.sh" 2>&1 | tail -1 || true
+fi
 {
   if [ -n "$SHA_CLON" ]; then echo "<!-- sha fijado: $SHA_CLON (git rev-parse HEAD del clon auditado) -->"; printf '**sha del repo (para CATALOGO origen:):** `%s`\n' "$SHA_CLON"
   elif [ -n "$REPO_URL" ]; then echo "**sha del repo: NO se pudo leer del clon**: repetir la traída antes de promover."
