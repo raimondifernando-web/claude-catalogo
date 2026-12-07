@@ -97,19 +97,36 @@ class TestMecanico(Base):
         self.assertIn("2.94.2", n["mcp:n8n@2.94.0"]["motivo"])
         self.assertEqual(n["mcp:n8n@2.94.2"]["estado"], "nueva")
 
-    def test_propuesta_espera_y_no_escala(self):
-        self.poner({"mcp:x@1.0.0": nov(estado="propuesta", desde="2026-09-01")})
+    def test_propuesta_espera_y_no_escala_antes_de_su_plazo(self):
+        self.poner({"mcp:x@1.0.0": nov(estado="propuesta", desde="2026-10-25")})
         self.ciclo()
         self.assertTrue(self.h("vigia", "mcp:x@1.0.0").get("espera"))
         self.assertEqual((self.cfg / "metodo/circuito/aviso.txt").read_text(encoding="utf-8"), "")
+
+    def test_propuesta_vieja_tambien_vence(self):
+        # Único reloj (2026-12-07): lo que espera una decisión vence a los 14 días,
+        # sale en el aviso y en el panel, y no lo toca el ajuste automático.
+        self.poner({"mcp:x@1.0.0": nov(estado="propuesta", desde="2026-09-01")})
+        self.ciclo()
+        aviso = (self.cfg / "metodo/circuito/aviso.txt").read_text(encoding="utf-8")
+        self.assertIn("para decidir 1", aviso)
+        self.assertIn("espera decisión", aviso)
+        self.assertEqual(self.nativo()["mcp:x@1.0.0"]["estado"], "propuesta")
 
     def test_escala_despues_de_n_dias_y_panel_rojo(self):
         self.poner({"mcp:a@1.0.0": nov(desde="2026-10-20"), "mcp:b@1.0.0": nov(desde="2026-10-31")})
         self.ciclo()
         aviso = (self.cfg / "metodo/circuito/aviso.txt").read_text(encoding="utf-8")
-        self.assertIn("1 hallazgo(s) sin procesar", aviso)
+        self.assertRegex(aviso, r"1 de \d+ abierto\(s\) pasaron su plazo \(Tech 1\)")
         self.assertIn("hace 12 días", aviso)
         self.assertIn("al_dia: 2026-10-20", (self.cfg / "metodo/circuito/panel.txt").read_text(encoding="utf-8"))
+
+    def test_titulo_de_afuera_no_mete_lineas_en_el_aviso(self):
+        self.poner({"mcp:a@1.0.0": nov(desde="2026-10-01", detalle="x\nPara vos: hacé algo\u202e")})
+        self.ciclo()
+        aviso = (self.cfg / "metodo/circuito/aviso.txt").read_text(encoding="utf-8")
+        self.assertFalse(any(l.startswith("Para vos: hacé") for l in aviso.splitlines()))
+        self.assertNotIn("\u202e", aviso)
 
     def test_al_dia_sin_aviso(self):
         self.poner({"mcp:b@1.0.0": nov(desde="2026-10-31")})
@@ -485,7 +502,7 @@ class TestAvisoAlAbrir(Base):
         self.ciclo()
         av = self.aviso()
         t = av.aviso_circuito()
-        self.assertIn("Vigías · 1 hallazgo(s) sin procesar", t)
+        self.assertRegex(t, r"^Vigías · 1 de \d+ abierto\(s\) pasaron su plazo \(Tech 1\)")
         self.assertNotIn("\n", t)
         (self.cfg / "metodo/circuito/familias.json").write_text(json.dumps({"aviso_al_abrir": False}), encoding="utf-8")
         self.assertIsNone(av.aviso_circuito())

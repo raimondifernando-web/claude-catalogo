@@ -14,6 +14,7 @@ ciclo sin depender de la persona:
   3. ruido        cierra solo lo que es ruido seguro (una versión que ya quedó vieja porque salió otra) y aprende:
                   un patrón descartado 3 veces sin ningún «procesado» pasa a ser ruido conocido (con motivo)
   4. envejecer    un hallazgo de Tech sin procesar más de N días escala: aviso al abrir y marca roja en el panel
+                  (lo que espera una decisión también vence, a los 14 días: es el único reloj de los hallazgos)
   5. procesar     (--procesar) la IA que elige el radar para la categoría de la familia (delegar.py: la barata con
                   cupo) clasifica y propone; solo se aplican las acciones marcadas como seguras y reversibles
   6. revisar      otro modelo distinto del que aplicó (por defecto Claude Sonnet) confirma o rechaza; rechazado se
@@ -56,6 +57,8 @@ LLAMADAS_MAX = 6                # llamadas a IA por corrida (procesar + revisar)
 TOPE_SEMANA_USD = 2.0           # gasto estimado máximo por semana (se puede cambiar en familias.json → "tope_semana_usd")
 COSTO_LLAMADA_USD = {"delegar": 0.02, "revisor": 0.05}   # estimado conservador por llamada (no hay medición exacta)
 DIAS_HISTORIA = 28
+DIAS_DECIDIR = 14               # plazo de lo que espera una decisión (propuesta o dueño persona): vence igual y se ve
+                                # (2026-12-07: 44 abiertos sin plazo, el más viejo de 63 días, y el aviso decía «al día»)
 
 FAMILIAS_FABRICA = [
     {"id": "vigia", "nombre": "Versiones nuevas de lo instalado", "tipo": "vigia", "dias_escalar": 3,
@@ -147,8 +150,12 @@ def escribir_json(ruta, obj):
     escribir(ruta, json.dumps(obj, ensure_ascii=False, indent=1) + "\n")
 
 
+_CONTROL = re.compile("[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+
+
 def corto(t, n=160):
-    return " ".join(str(t or "").split())[:n]
+    # Sin saltos ni caracteres de control o de dirección: el texto viene de afuera y termina en el aviso de apertura.
+    return " ".join(_CONTROL.sub(" ", str(t or "")).split())[:n]
 
 
 def hash8(t):
@@ -520,15 +527,28 @@ def aprender_ruido(reg, f, fecha):
     return nuevas
 
 
-def escalados(reg, fams, fecha):
+def es_decision(e):
+    """Espera una decisión (propuesta hecha o dueño persona), no trabajo de Tech."""
+    return bool(e.get("espera")) or e.get("dueno", "tech") != "tech"
+
+
+def escalados(reg, fams, fecha, con_decisiones=True):
+    """Los abiertos que pasaron su plazo: el ÚNICO reloj de los hallazgos de los vigías (el panel de rutinas y el aviso
+    al abrir lo leen de acá). Trabajo de Tech: `dias_escalar` de la familia. Lo que espera una decisión (propuesta o
+    dueño persona): `dias_decidir` (14 por defecto) — antes no vencía nunca y quedaba invisible."""
     out = []
     for f in fams:
-        dias = int(f.get("dias_escalar", 3))
+        dias_t = int(f.get("dias_escalar", 3))
+        dias_d = int(f.get("dias_decidir", DIAS_DECIDIR))
         for k, e in fam_reg(reg, f["id"])["hallazgos"].items():
-            if e.get("estado") in ABIERTOS and not e.get("espera") and e.get("dueno", "tech") == "tech":
-                edad = dias_entre(e.get("visto_primero", fecha), fecha)
-                if edad > dias:
-                    out.append((f, k, e, edad))
+            if e.get("estado") not in ABIERTOS:
+                continue
+            decide = es_decision(e)
+            if decide and not con_decisiones:
+                continue
+            edad = dias_entre(e.get("visto_primero", fecha), fecha)
+            if edad > (dias_d if decide else dias_t):
+                out.append((f, k, e, edad))
     out.sort(key=lambda x: -x[3])
     return out
 
@@ -807,7 +827,9 @@ def linea_estado(reg, fams, fecha):
         por = {}
         for f, _, _, _ in esc:
             por[f.get("nombre", f["id"])] = por.get(f.get("nombre", f["id"]), 0) + 1
-        return (f"Vigías · {len(esc)} hallazgo(s) sin procesar, el más viejo hace {esc[0][3]} días ("
+        dec = sum(1 for _, _, e, _ in esc if es_decision(e))
+        quien = f"Tech {len(esc) - dec}" + (f", para decidir {dec}" if dec else "")
+        return (f"Vigías · {len(esc)} de {ab} abierto(s) pasaron su plazo ({quien}), el más viejo hace {esc[0][3]} días ("
                 + ", ".join(f"{k} {v}" for k, v in por.items()) + ")")
     return f"Vigías · al día ✓ ({ab} abierto(s) dentro de plazo)"
 
@@ -822,7 +844,8 @@ def escribir_salidas(reg, fams, fecha):
         lineas.append(linea_estado(reg, fams, fecha) + " — los procesa la pasada diaria con la IA barata; si siguen, "
                       "una sesión: `python3 " + os.path.join(AQUI, "circuito.py") + " pendientes`")
         for f, k, e, edad in esc[:5]:
-            lineas.append(f"  · [{f['id']}] {e.get('titulo')} (hace {edad} días{'; TRABADO: 2 rechazos del revisor' if e.get('trabado') else ''})")
+            lineas.append(f"  · [{f['id']}] {corto(e.get('titulo'), 150)} (hace {edad} días{'; espera decisión' if es_decision(e) else ''}"
+                          f"{'; TRABADO: 2 rechazos del revisor' if e.get('trabado') else ''})")
     for f in fams:
         err = fam_reg(reg, f["id"]).get("error")
         if err:
@@ -845,10 +868,13 @@ def actualizar_panel_rutinas(extra, reg, fams, fecha):
     if not isinstance(d, dict):
         return
     esc = [x for x in escalados(reg, fams, fecha) if not x[0].get("aviso_propio")]
-    lista = [{"id": f"{f['id']}:{hash8(k)}", "quien": "sesion",
+    # Todos los vencidos (antes, 10): el panel cuenta los vencidos con esta lista y su `desde`.
+    lista = [{"id": f"{f['id']}:{hash8(k)}", "quien": "vos" if e.get("dueno") in ("comando-fer", "decision-fer") else "sesion",
+              "desde": str(e.get("visto_primero", fecha))[:10],
               "titulo": corto(f"{e.get('titulo')}", 150),
-              "texto": f"Sin procesar desde hace {edad} días ({f.get('nombre', f['id'])})." + (" Trabado: dos rechazos del revisor." if e.get("trabado") else "")}
-             for f, k, e, edad in esc[:10]]
+              "texto": (f"{'Espera decisión' if es_decision(e) else 'Sin procesar'} desde hace {edad} días ({f.get('nombre', f['id'])})."
+                        + (" Trabado: dos rechazos del revisor." if e.get("trabado") else ""))}
+             for f, k, e, edad in esc]
     a = accion_persona(reg, fams, fecha)
     if a:
         lista.insert(0, {"id": "para-vos", "quien": "vos", "titulo": "Para vos (una sola cosa)", "texto": corto(a, 390)})
@@ -1010,7 +1036,7 @@ def _ciclo(a, salida=print):
         n, notas = procesar(reg, activas, extra, fecha, a.dry_run, salida)
         _, notas2 = revisar(reg, activas, extra, fecha, n, a.dry_run, salida)
         notas += notas2
-    esc = escalados(reg, activas, fecha)
+    esc = escalados(reg, activas, fecha, con_decisiones=False)   # la frecuencia se ajusta por el trabajo de Tech
     for f in activas:
         ajustar(reg, f, fecha, any(x[0]["id"] == f["id"] for x in esc))
     if a.dry_run:

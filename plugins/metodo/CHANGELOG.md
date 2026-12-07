@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.81.0 — 2026-12-07
+**Los vigías tienen un solo reloj y un solo número.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** lo que espera una decisión tuya («en propuesta») ahora también vence: a los 14 días sale en el aviso del circuito y en el panel de rutinas, marcado «espera decisión» (lo que procesa la sesión sigue venciendo a los 3 días). El circuito exporta al panel todo lo vencido, no solo los 10 primeros. Al abrir sesión, si el circuito corrió en los últimos 3 días, el vigía de versiones ya no suma su propia cuenta de novedades: queda la línea del circuito como único número (si el circuito deja de correr, vuelve la cuenta del vigía). Los títulos que vienen de afuera llegan al aviso recortados y sin saltos ni caracteres de control.
+- **Por qué:** había dos relojes y dos números para la misma pila (por ejemplo «7 novedades» y «2 sin procesar»), y lo que esperaba una decisión no vencía nunca: llegó a tener 63 días sin que nada avisara. Pruebas: `test_propuesta_vieja_tambien_vence`, `test_titulo_de_afuera_no_mete_lineas_en_el_aviso`, `test_un_solo_numero_si_el_circuito_esta_al_dia`, `test_circuito_al_dia_mira_el_registro`.
+
 ## 0.80.0 — 2026-12-07
 **Limpieza de copias de trabajo en todos tus proyectos de una vez.** Llega solo con el paquete; no hay nada que hacer, y nada corre solo.
 - **Qué cambia:** `copias-de-trabajo barrer` revisa todos tus repos (en `~/Proyectos` y la carpeta de Claude), muestra qué copias ya unidas se pueden sacar y, con `--aplicar`, las saca; las que tienen trabajo sin unir, cambios sin guardar o planes en `.omc/plans/` no se tocan nunca, y la rama siempre queda. Las copias nuevas quedan con candado para que nada las saque mientras se usan. Al unir a `main`, `unir-a-main` ahora te dice qué copias sacó, y si estás parado en una copia, que se saca sola más tarde.

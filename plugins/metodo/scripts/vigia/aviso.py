@@ -247,6 +247,16 @@ def lanzar_circuito(ahora, lanzamientos):
     return True
 
 
+def circuito_al_dia(ahora, dias=3):
+    """True si el circuito de los vigías anotó su registro en los últimos `dias` días: entonces él procesa
+    las novedades y su línea es la única cuenta. Si dejó de correr, vuelve la cuenta cruda del vigía."""
+    try:
+        mt = (dir_config_metodo() / "circuito" / "registro.json").stat().st_mtime
+    except OSError:
+        return False
+    return ahora - datetime.fromtimestamp(mt, timezone.utc) < timedelta(days=dias)
+
+
 def aviso_circuito():
     """Lo que el circuito dejó atrasado (aviso.txt), en una línea. Se apaga con "aviso_al_abrir": false en su familias.json."""
     base = dir_config_metodo() / "circuito"
@@ -321,7 +331,9 @@ def armar_mensaje(estado, ahora, intento, lanzamientos):
         # Las piezas sin sha fijado no son una versión nueva: se informan aparte para no inflar el conteo.
         sin_fijar = [v for v in nuevas if v.get("tipo") == "origen-sin-fijar"]
         reales = len(nuevas) - len(sin_fijar)
-        if reales:
+        # Un solo número (2026-12-07): si el circuito de los vigías está corriendo, él cuenta esta misma pila
+        # (con plazos) en su propia línea; repetirla acá daba dos números distintos para lo mismo.
+        if reales and not circuito_al_dia(ahora):
             accionables.append("🔭 Vigía: {} novedad(es) sin revisar".format(reales))
         if sin_fijar:
             informativos.append("🔭 Vigía: {} pieza(s) sin versión fijada (no se pueden comparar)".format(len(sin_fijar)))
