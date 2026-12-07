@@ -1,5 +1,8 @@
 # escala-desarrollo
 
+## 0.16.0 — 2026-12-07
+**El investigador de papers científicos busca mejor.** `scientific-literature-researcher` ahora busca primero en el índice de papers de Firecrawl (PubMed, bioRxiv, medRxiv y arXiv), después en PubMed si tenés instalado el paquete oficial de salud, y recién al final en la web. Para una revisión de literatura completa usa la skill nueva `firecrawl-research-papers` (de Firecrawl, auditada). Si no tenés Firecrawl conectado, sigue funcionando como antes, con la web. Se aplica solo con la actualización.
+
 ## 0.15.3 — 2026-11-27
 - Sincronizadas skills desde ~/.claude/skills.
 
