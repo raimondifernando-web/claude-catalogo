@@ -75,6 +75,8 @@ def skillspector():
     """(ruta del ejecutable, None) si está instalado y coincide con lo fijado; (None, motivo) si no."""
     if os.environ.get("METODO_SKILLSPECTOR") == "0" or (CFG / "metodo" / "cuarentena-skillspector.apagado").exists():
         return None, "apagado a propósito"
+    if os.name == "nt" or sys.platform.startswith(("win", "cygwin", "msys")):
+        return None, "no se usa en Windows (la cuarentena y su aislamiento solo están probados en Mac y Linux)"
     exe, src = SS_DIR / "src/.venv/bin/skillspector", SS_DIR / "src"
     if not ((SS_DIR / "ORIGEN.txt").is_file() and exe.is_file()):
         return None, "no instalado"

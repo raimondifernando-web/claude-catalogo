@@ -290,6 +290,17 @@ def hallazgo(id_, sev, archivo="SKILL.md", linea=8):
     return {"id": id_, "severity": sev, "pattern": "Prueba", "location": {"file": archivo, "start_line": linea}}
 
 
+class TestSkillSpectorWindows(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "solo en Windows")
+    def test_en_windows_no_se_usa_y_lo_dice(self):
+        with tempfile.TemporaryDirectory() as d:
+            mod = TestSkillSpector()._modulo(Path(d) / "cfg")
+            exe, motivo = mod.skillspector()
+        self.assertIsNone(exe)
+        self.assertIn("Windows", motivo)
+
+
+@unittest.skipIf(os.name == "nt", "SkillSpector no se usa en Windows (la cuarentena no está habilitada ahí); lo cubre TestSkillSpectorWindows")
 class TestSkillSpector(unittest.TestCase):
     """Segundo escáner opcional (2026-12-07). Sin red: binario falso, salvo la prueba de punta a punta que solo corre si está instalado de verdad."""
 
