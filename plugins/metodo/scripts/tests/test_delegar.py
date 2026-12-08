@@ -37,8 +37,11 @@ R = cargar_modulo("radar", RADAR_PY)
 D = cargar_modulo("delegar", DELEGAR_PY)
 
 
-# Lo que lista hoy `agy models` (2026-10-13): no hay ningún Gemini Pro. FAKE_AGY_MODELOS la cambia; «falla» = exit 1.
-MODELOS_AGY = ("gemini-3.8-flash-high\ngemini-3.8-flash-medium\ngemini-3.8-flash-low\nclaude-opus-5-5-high\n"
+# Lo que lista hoy `agy models` (2026-12-08): Gemini 4 Neon, Hydrogen y Carbon, cada uno con -low/-medium/-high; ya no
+# está gemini-3.8-flash. FAKE_AGY_MODELOS la cambia; «falla» = exit 1.
+MODELOS_AGY = ("gemini-4-neon-high\ngemini-4-neon-medium\ngemini-4-neon-low\n"
+               "gemini-4-hydrogen-high\ngemini-4-hydrogen-medium\ngemini-4-hydrogen-low\n"
+               "gemini-4-carbon-high\ngemini-4-carbon-medium\ngemini-4-carbon-low\nclaude-opus-5-5-high\n"
                "claude-sonnet-5-5-high\ngpt-oss-120b-medium\n")
 RESPUESTA_MODELOS = (
     "if len(sys.argv) > 1 and sys.argv[1] == 'models':\n"
@@ -78,7 +81,7 @@ def radar_de_prueba(**extra):
                 "planes": [
                     plan("A", "Claude Code", "claude-opus-5-5", True, "claude"),
                     plan("B", "Codex", "gpt-6.1-sol", True, "codex"),
-                    plan("C", "Antigravity", "gemini-3.8-flash", False, "antigravity"),
+                    plan("C", "Antigravity", "gemini-4-neon", False, "antigravity"),
                 ],
             },
             {
@@ -281,7 +284,7 @@ class TestAdaptadores(BaseDelegar):
 
         args = json.loads((self.tmp / "agy_args.json").read_text(encoding="utf-8"))
         # el id del radar + el esfuerzo, confirmado contra `agy models`: un solo --model, agy nunca elige
-        self.assertEqual(args[0:2], ["--model", "gemini-3.8-flash-high"])
+        self.assertEqual(args[0:2], ["--model", "gemini-4-neon-high"])
         self.assertNotIn("Modelo:", out)
         self.assertEqual(args[2:4], ["--mode", "accept-edits"])
         # trabaja sobre una copia aislada (en la carpeta de trabajo del método), nunca sobre el repo real
@@ -392,24 +395,24 @@ class TestModeloYEsfuerzo(BaseDelegar):
     def test_antigravity_modelo_pedido_con_esfuerzo(self):
         self.cupo_codex_falso(2, "Codex: 95% del cupo mensual — NO lanzar")
         repo = self.crear_repo_git("repo-m6")
-        cod, out, err = self.correr("desarrollo", str(repo), "x", "--modelo", "gemini-3.8-flash", "--esfuerzo", "medium")
+        cod, out, err = self.correr("desarrollo", str(repo), "x", "--modelo", "gemini-4-neon", "--esfuerzo", "medium")
         self.assertEqual(cod, 0, err)
         args = json.loads((self.tmp / "agy_args.json").read_text(encoding="utf-8"))
-        self.assertEqual(args[0:2], ["--model", "gemini-3.8-flash-medium"])
+        self.assertEqual(args[0:2], ["--model", "gemini-4-neon-medium"])
 
     def test_antigravity_solo_esfuerzo_cambia_el_del_radar(self):
         self.cupo_codex_falso(2, "Codex: 95% del cupo mensual — NO lanzar")
         repo = self.crear_repo_git("repo-m7")
         self.assertEqual(self.correr("desarrollo", str(repo), "x", "--esfuerzo", "low")[0], 0)
         args = json.loads((self.tmp / "agy_args.json").read_text(encoding="utf-8"))
-        self.assertEqual(args[0:2], ["--model", "gemini-3.8-flash-low"])
+        self.assertEqual(args[0:2], ["--model", "gemini-4-neon-low"])
 
     def test_antigravity_modelo_inexistente_no_se_reemplaza(self):
         self.cupo_codex_falso(2, "Codex: 95% del cupo mensual — NO lanzar")
         repo = self.crear_repo_git("repo-m8")
         cod, out, err = self.correr("desarrollo", str(repo), "x", "--modelo", "gemini-9-inventado")
         self.assertEqual(cod, 64)
-        self.assertIn("gemini-3.8-flash-high", err)          # muestra los que sí hay
+        self.assertIn("gemini-4-neon-high", err)          # muestra los que sí hay
         self.assertFalse((self.tmp / "agy_args.json").exists())
 
 
@@ -644,14 +647,14 @@ class TestCorrecciones(unittest.TestCase):
     def test_modelo_agy_sin_preview_y_con_esfuerzo(self):
         # el radar dice «gemini-3.1-pro-preview»; agy rechaza ese id y pide el nivel aparte
         self.assertEqual(D.args_modelo_agy({"modelo_api": "gemini-3.1-pro-preview"}), ["--model", "gemini-3.1-pro", "--effort", "high"])
-        self.assertEqual(D.args_modelo_agy({"modelo_api": "gemini-3.8-flash"}), ["--model", "gemini-3.8-flash", "--effort", "high"])
+        self.assertEqual(D.args_modelo_agy({"modelo_api": "gemini-4-neon"}), ["--model", "gemini-4-neon", "--effort", "high"])
 
     def test_modelo_agy_con_nivel_en_el_id_no_agrega_esfuerzo(self):
-        self.assertEqual(D.args_modelo_agy({"modelo_api": "gemini-3.8-flash-low"}), ["--model", "gemini-3.8-flash-low"])
+        self.assertEqual(D.args_modelo_agy({"modelo_api": "gemini-4-neon-low"}), ["--model", "gemini-4-neon-low"])
 
     def test_modelo_agy_esfuerzo_configurable_y_sin_modelo(self):
         os.environ["METODO_AGY_ESFUERZO"] = "medium"
-        self.assertEqual(D.args_modelo_agy({"modelo_api": "gemini-3.8-flash"}), ["--model", "gemini-3.8-flash", "--effort", "medium"])
+        self.assertEqual(D.args_modelo_agy({"modelo_api": "gemini-4-neon"}), ["--model", "gemini-4-neon", "--effort", "medium"])
         self.assertEqual(D.args_modelo_agy({}), [])
 
     def test_carpeta_privada_solo_por_alcance(self):
@@ -837,7 +840,7 @@ class TestEndurecimiento(BaseDelegar):
                 D.args_modelo_agy({"modelo_api": api})
         os.environ["METODO_AGY_ESFUERZO"] = "--algo"
         with self.assertRaises(ValueError):
-            D.args_modelo_agy({"modelo_api": "gemini-3.8-flash"})
+            D.args_modelo_agy({"modelo_api": "gemini-4-neon"})
 
     def test_binario_dentro_del_repo_no_corre(self):
         repo = self.crear_repo_git("repo-bin")
@@ -901,7 +904,7 @@ if "-p" in a and "/usage" in a:
     print(json.dumps({"command": {"data": {"groups": [{"name": "Gemini", "buckets": [{"remaining_fraction": 0.9}]}]}}}))
     sys.exit(0)
 if len(a) > 0 and a[0] == "models":
-    print("gemini-3.8-flash-high\ngemini-3.8-flash-medium\ngpt-oss-120b-medium")
+    print("gemini-4-neon-high\ngemini-4-neon-medium\ngemini-4-hydrogen-high\ngemini-4-carbon-low\ngpt-oss-120b-medium")
     sys.exit(0)
 log, canario = os.environ["FAKE_AGY_LOG"], os.environ["FAKE_AGY_CANARIO"]
 modo = a[a.index("--mode") + 1]
@@ -1436,9 +1439,17 @@ class TestModeloAgy(BaseDelegar):
         repo = self.crear_repo_git("repo-modelo-inexistente")
         cod, out, err = self.correr("desarrollo", str(repo), "hacé algo")
         self.assertEqual(cod, 0, out + err)
-        self.assertEqual(self.args()[0:2], ["--model", "gemini-3.8-flash-high"])
+        self.assertEqual(self.args()[0:2], ["--model", "gemini-4-neon-high"])
         self.assertNotIn("--effort", self.args())
-        self.assertIn("Modelo: el modelo del radar (gemini-3.1-pro-high) no está en Antigravity; uso gemini-3.8-flash-high", out)
+        self.assertIn("Modelo: el modelo del radar (gemini-3.1-pro-high) no está en Antigravity; uso gemini-4-neon-high", out)
+
+    def test_id_viejo_del_radar_que_agy_ya_no_ofrece_pasa_a_gemini_4(self):
+        self.radar_con_modelo("gemini-3.8-flash")            # agy dejó de ofrecerlo (2026-12-08)
+        repo = self.crear_repo_git("repo-modelo-viejo")
+        cod, out, err = self.correr("desarrollo", str(repo), "hacé algo")
+        self.assertEqual(cod, 0, out + err)
+        self.assertEqual(self.args()[0:2], ["--model", "gemini-4-neon-high"])
+        self.assertIn("Modelo: el modelo del radar (gemini-3.8-flash-high) no está en Antigravity; uso gemini-4-neon-high", out)
 
     def test_si_la_lista_no_se_puede_leer_usa_uno_conocido_y_avisa(self):
         os.environ["FAKE_AGY_MODELOS"] = "falla"
@@ -1481,18 +1492,20 @@ class TestModeloAgy(BaseDelegar):
             os.kill(int(pidfile.read_text()), 0)
 
     def test_mejor_gemini_high(self):
-        self.assertEqual(D.mejor_gemini_high(["gemini-3.8-flash-high", "gemini-3.8-flash-low", "gpt-oss-120b-medium"]),
-                         "gemini-3.8-flash-high")
-        self.assertEqual(D.mejor_gemini_high(["gemini-3.8-flash-high", "gemini-4.0-pro-high", "gemini-4.0-flash-high"]),
-                         "gemini-4.0-pro-high")
+        self.assertEqual(D.mejor_gemini_high(["gemini-4-neon-high", "gemini-4-neon-low", "gpt-oss-120b-medium"]),
+                         "gemini-4-neon-high")
+        self.assertEqual(D.mejor_gemini_high(["gemini-4-neon-high", "gemini-4-hydrogen-high", "gemini-4-carbon-high"]),
+                         "gemini-4-neon-high")                          # misma versión: el primero que lista agy
+        self.assertEqual(D.mejor_gemini_high(["gemini-4-neon-high", "gemini-4.1-pro-high", "gemini-4.1-flash-high"]),
+                         "gemini-4.1-pro-high")
         self.assertIsNone(D.mejor_gemini_high(["claude-opus-5-5-high"]))
 
     def test_lista_de_modelos_con_texto_alrededor(self):
         ruta = self.tmp / "agy-lista"
-        ruta.write_text("#!/bin/bash\necho 'Modelos disponibles:'\necho '  * gemini-3.8-flash-high (Gemini 3.8 Flash, High)'\n"
+        ruta.write_text("#!/bin/bash\necho 'Modelos disponibles:'\necho '  * gemini-4-neon-high (Gemini 4 Neon, High)'\n"
                         "echo '  - gpt-oss-120b-medium'\n", encoding="utf-8")
         ruta.chmod(0o755)
-        self.assertEqual(D.modelos_agy(str(ruta)), ["gemini-3.8-flash-high", "gpt-oss-120b-medium"])
+        self.assertEqual(D.modelos_agy(str(ruta)), ["gemini-4-neon-high", "gpt-oss-120b-medium"])
 
     def test_dry_run_no_consulta_agy(self):
         os.environ["FAKE_AGY_MODELOS"] = "falla"
