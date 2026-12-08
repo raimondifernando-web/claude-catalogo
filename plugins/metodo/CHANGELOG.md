@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.81.1 — 2026-12-07
+**El vigía ya no se olvida de las skills que tenés instaladas pero no se publican.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** en el catálogo compartido, una pieza marcada «no» (no se publica al cliente) se sigue vigilando si está instalada en tu carpeta de skills o de agentes; solo se saltean las archivadas o ausentes.
+- **Por qué:** «no» quería decir «no se publica», pero el vigía lo leía como «no está instalada» y dejaba de mirarla: cuatro skills de Anthropic (Word, PDF, PowerPoint y Excel) quedaron semanas viejas sin ningún aviso. Pruebas: `test_estado_no_instalada_se_vigila`, `test_estado_no_agente_instalado_se_vigila`, `test_pieza_instalada_no_sale_de_la_carpeta`, `test_estado_no_se_saltea`.
+
 ## 0.81.0 — 2026-12-07
 **Los vigías tienen un solo reloj y un solo número.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** lo que espera una decisión tuya («en propuesta») ahora también vence: a los 14 días sale en el aviso del circuito y en el panel de rutinas, marcado «espera decisión» (lo que procesa la sesión sigue venciendo a los 3 días). El circuito exporta al panel todo lo vencido, no solo los 10 primeros. Al abrir sesión, si el circuito corrió en los últimos 3 días, el vigía de versiones ya no suma su propia cuenta de novedades: queda la línea del circuito como único número (si el circuito deja de correr, vuelve la cuenta del vigía). Los títulos que vienen de afuera llegan al aviso recortados y sin saltos ni caracteres de control.

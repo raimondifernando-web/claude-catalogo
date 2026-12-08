@@ -2180,6 +2180,18 @@ def conteos_vacios() -> dict:
     return {"github": 0, "npm": 0, "pypi": 0, "propia": 0, "sin_rastro": 0, "otro": 0}
 
 
+def pieza_instalada(nombre: str) -> bool:
+    """¿La pieza del catálogo está instalada en esta máquina? (`skills/<nombre>/` o
+    `agents/<nombre>.md` de la carpeta de Claude). Lo archivado (`skills-archive/`) no cuenta."""
+    if not nombre or nombre in (".", "..") or "/" in nombre or "\\" in nombre or nombre.startswith("."):
+        return False
+    cfg = dir_config()
+    try:
+        return (cfg / "skills" / nombre).is_dir() or (cfg / "agents" / f"{nombre}.md").is_file()
+    except OSError:
+        return False
+
+
 def parsear_catalogo_yaml(ruta: Path) -> tuple:
     """{nombre: (repo, ruta, ref, estado)} de las piezas github; None si el origen no tiene
     una forma reconocible."""
@@ -2482,7 +2494,9 @@ def fuente_catalogo_compartido(ruta_catalogo, gh, base, novedades, nuevas_ids, d
             activas.add(nombre)
             continue
         repo, ruta, ref, estado = datos
-        if estado == "no":
+        # «no» = no se publica al cliente, NO «no está instalada»: si está en la carpeta de
+        # skills o de agentes se vigila igual; solo se saltea la archivada o ausente.
+        if estado == "no" and not pieza_instalada(nombre):
             continue
         activas.add(nombre)
         ruta = (ruta or "").strip("/") or None
