@@ -40,9 +40,10 @@ def correr(usuarios, caso, timeout):
     home = caso / ".home"
     home.mkdir(parents=True, exist_ok=True)
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8"}
-    cmd = [str(exe), *usuarios, "--no-autoupdate", "--no-recursion", "--enrich",
+    # «--» antes de los usuarios: un usuario nunca se lee como opción de Maigret.
+    cmd = [str(exe), "--no-autoupdate", "--no-recursion", "--enrich",
            "--timeout", str(timeout), "-J", "simple", "-fo", str(caso),
-           "--no-color", "--no-progressbar"]
+           "--no-color", "--no-progressbar", "--", *usuarios]
     t0 = time.time()
     with open(caso / "maigret.log", "w") as log:
         subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -87,7 +88,7 @@ def main():
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--nombre", help="nombre y apellido de la persona (para la pre-clasificación)")
     g.add_argument("--marca", help="nombre de la marca (para la pre-clasificación)")
-    ap.add_argument("--caso", help="carpeta del caso (por defecto ~/.cache/revisar-perfiles/casos/<fecha>-<usuario>)")
+    ap.add_argument("--caso", help="nombre de la carpeta del caso, dentro de ~/.cache/revisar-perfiles/casos (por defecto <fecha>-<usuario>)")
     ap.add_argument("--timeout", type=int, default=15)
     ap.add_argument("--borrar", metavar="CARPETA", help="borra la carpeta de un caso terminado")
     a = ap.parse_args()
@@ -99,10 +100,13 @@ def main():
         shutil.rmtree(p)
         print(f"Caso borrado: {p} ✓")
         return
-    if not a.usuario or not re.fullmatch(r"[A-Za-z0-9._-]{2,64}", a.usuario):
+    if not a.usuario or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{1,63}", a.usuario):
         sys.exit("Pasá un nombre de usuario (letras, números, . _ -) ✗")
 
-    caso = Path(a.caso).expanduser() if a.caso else CASOS / f"{time.strftime('%Y-%m-%d')}-{a.usuario}"
+    caso = (CASOS / a.caso) if a.caso else CASOS / f"{time.strftime('%Y-%m-%d')}-{a.usuario}"
+    caso = caso.resolve()
+    if CASOS.resolve() not in caso.parents:
+        sys.exit(f"El caso va siempre dentro de {CASOS} ✗")
     caso.mkdir(parents=True, exist_ok=True)
     os.chmod(caso, 0o700)
     control = "zq" + "".join(random.choices(string.ascii_lowercase + string.digits, k=12))
