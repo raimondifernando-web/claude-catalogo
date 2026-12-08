@@ -3,7 +3,7 @@
 Para cada skill traída a <work>/.claude/skills/<n>: auditor oficial nuestro + controles extra + comparación con lo que ya tenemos
 + auditorías públicas de skills.sh. Escribe un informe en Markdown por stdout. No instala nada ni toca el ecosistema.
 Disparador: lo corre cuarentena-skills justo después de traer los candidatos (paso 3 del flujo)."""
-import glob, importlib.util, json, os, re, subprocess, sys, urllib.parse, urllib.request
+import glob, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, urllib.parse, urllib.request
 from pathlib import Path
 
 # Windows: la consola usa cp1252 y los acentos / ⛔ rompían o ensuciaban la salida; se fuerza UTF-8 (como en los demás scripts).
@@ -57,6 +57,120 @@ URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
 
 def sh(cmd):
     return subprocess.run(cmd, capture_output=True, text=True).stdout
+
+
+# --- SkillSpector (NVIDIA, Apache-2.0): SEGUNDO escáner, opcional. Suma una opinión; nunca baja un hallazgo del auditor.
+# Disparador: encadenado (lo corre esta cuarentena, que a su vez dispara la skill buscar-skill-externa). Lo instala
+# skillspector-instalar.sh la primera vez que se trae una skill, solo si hay `uv`; si no está, se saltea y el informe lo dice.
+# Siempre --no-llm (sin eso manda el texto de la skill a NVIDIA), solo sobre la carpeta local, con entorno vacío y HOME temporal.
+# Se lee el JSON, nunca el código de salida: CAUTION sale con 0 y, en la v2.13.9, un hallazgo HIGH puede venir con «SAFE».
+SS_VERSION = "2.13.9"
+SS_COMMIT = "9af01233e8f77a83c230829787e243e56d5c24e7"
+SS_LOCK_SHA256 = "ca01669235640b076e85c32cfbc0960fcb85af51807ef52f382d9a39267602d3"
+SS_DIR = CFG / "metodo" / "cuarentena-skillspector"
+SS_SEV = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
+
+
+def skillspector():
+    """(ruta del ejecutable, None) si está instalado y coincide con lo fijado; (None, motivo) si no."""
+    if os.environ.get("METODO_SKILLSPECTOR") == "0" or (CFG / "metodo" / "cuarentena-skillspector.apagado").exists():
+        return None, "apagado a propósito"
+    if os.name == "nt" or sys.platform.startswith(("win", "cygwin", "msys")):
+        return None, "no se usa en Windows (la cuarentena y su aislamiento solo están probados en Mac y Linux)"
+    exe, src = SS_DIR / "src/.venv/bin/skillspector", SS_DIR / "src"
+    if not ((SS_DIR / "ORIGEN.txt").is_file() and exe.is_file()):
+        return None, "no instalado"
+    try:
+        lock = hashlib.sha256((src / "uv.lock").read_bytes()).hexdigest()
+    except OSError:
+        return None, "instalación incompleta (borrá la carpeta y se reinstala sola)"
+    head, limpio = _estado_src(src)
+    if head != SS_COMMIT or lock != SS_LOCK_SHA256:
+        return None, f"la instalación no coincide con la versión fijada {SS_VERSION} ({SS_COMMIT[:7]}): NO se usó"
+    if not limpio:
+        return None, "el código de SkillSpector instalado cambió desde que se instaló (git status no está limpio): NO se usó"
+    # Límite conocido: el entorno .venv (dependencias) no se vuelve a verificar en cada corrida; se verificó al instalar con uv.lock.
+    # Quien puede escribir en la carpeta de configuración de Claude ya puede cambiar mucho más que esto.
+    return exe, None
+
+
+def _estado_src(src):
+    """(commit del código instalado, True si no tiene cambios). Con git si está; sin git, solo se lee .git/HEAD (sin chequeo de cambios)."""
+    git = shutil.which("git", path="/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin")
+    env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "HOME": str(src)}
+    if git:
+        try:
+            h = subprocess.run([git, "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True, env=env, timeout=30)
+            st = subprocess.run([git, "-C", str(src), "status", "--porcelain"], capture_output=True, text=True, env=env, timeout=60)
+            if h.returncode == 0 and st.returncode == 0:
+                return h.stdout.strip(), st.stdout.strip() == ""
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        return None, False
+    try:
+        return (src / ".git/HEAD").read_text(encoding="utf-8").strip(), True
+    except OSError:
+        return None, False
+
+
+def correr_skillspector(exe, skill_dir, salida):
+    """Corre el escaneo estático y devuelve (dict del JSON, None) o (None, error). Nunca lanza excepción."""
+    tmp = Path(tempfile.mkdtemp(prefix="ss-home-"))
+    try:
+        r = subprocess.run([str(exe), "scan", str(skill_dir), "--no-llm", "--format", "json", "--output", str(salida)],
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(tmp), "TMPDIR": str(tmp), "NO_COLOR": "1"},
+                           capture_output=True, text=True, timeout=600, cwd=str(tmp))
+        if not Path(salida).is_file():
+            return None, f"no dejó informe (código {r.returncode}): {(r.stderr or r.stdout).strip()[-200:]}"
+        return json.loads(Path(salida).read_text(encoding="utf-8")), None
+    except subprocess.TimeoutExpired:
+        return None, "tardó más de 10 minutos"
+    except (OSError, ValueError) as e:
+        return None, f"falló: {str(e)[:120]}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def resumen_skillspector(d):
+    """(línea de veredicto, lo que pide lectura, lo informativo). HIGH/CRITICAL piden lectura (diseño: si cualquiera de los dos escáneres
+    marca HIGH o más, no pasa sin lectura); MEDIUM y LOW se informan agrupados: sobre las 165 skills del catálogo (2026-12-07) MEDIUM o
+    más marcaba 77 y HIGH o más 50, contra 22 del auditor. Falla cerrado: lo que no se entiende pide lectura."""
+    leer, info = [], []
+    if not isinstance(d, dict):
+        return "SkillSpector: informe ilegible", ["el informe de SkillSpector no se pudo leer"], []
+    meta, ra, comp = (d.get(k) if isinstance(d.get(k), dict) else {} for k in ("metadata", "risk_assessment", "analysis_completeness"))
+    if not isinstance(d.get("issues") or [], list):
+        leer.append("SkillSpector trajo la lista de hallazgos con forma inesperada"); d = dict(d, issues=[])
+    if meta.get("llm_requested") or meta.get("inference_usage"):
+        leer.append("SkillSpector dice que usó un modelo de IA: no debería (se corre con --no-llm); revisar")
+    if meta.get("skillspector_version") not in (None, SS_VERSION):
+        leer.append(f"SkillSpector informó la versión {meta.get('skillspector_version')}, la fijada es {SS_VERSION}")
+    if not d.get("execution_successful", False):
+        leer.append("SkillSpector no terminó bien su revisión")
+    # «incompleto» sale siempre que el análisis con IA está apagado (a propósito): solo se informa lo que la parte estática no leyó.
+    parciales = [e for e in comp.get("ledger_exceptions") or [] if isinstance(e, dict) and e.get("phase") != "llm"]
+    if parciales:
+        info.append(f"cobertura parcial de la parte estática ({len(parciales)} aviso(s), p. ej. {parciales[0].get('reason_code', '?')}): "
+                    "esos archivos los cubre solo el auditor y la lectura")
+    resto, n_ver = {}, 0
+    for i in d.get("issues") or []:
+        if not isinstance(i, dict):
+            leer.append("SkillSpector trajo un hallazgo con forma inesperada"); continue
+        loc = i.get("location") if isinstance(i.get("location"), dict) else {}
+        sev = str(i.get("severity", "?")).upper()
+        donde = f"{loc.get('file', '?')}:{loc.get('start_line', '?')}"
+        if SS_SEV.get(sev, 4) >= SS_SEV["HIGH"]:
+            n_ver += 1
+            leer.append(f"{sev} {i.get('id', '?')} {i.get('pattern') or i.get('category') or ''} en {donde}")
+        else:
+            resto.setdefault((sev, i.get("id", "?")), []).append(donde)
+    if n_ver > 12:
+        leer = leer[:len(leer) - n_ver + 12] + [f"… y {n_ver - 12} hallazgo(s) HIGH/CRITICAL más en ss-<skill>.json de la cuarentena"]
+    for (sev, id_), donde in sorted(resto.items(), key=lambda x: (-SS_SEV.get(x[0][0], 0), -len(x[1]))):
+        info.append(f"{sev} {id_} ×{len(donde)} ({', '.join(donde[:3])}{' …' if len(donde) > 3 else ''})")
+    linea = (f"SkillSpector {SS_VERSION} (estático, sin IA): {len(d.get('issues') or [])} hallazgo(s), peor {ra.get('max_issue_severity') or 'ninguno'}"
+             f" · su recomendación «{ra.get('recommendation', '?')}» no se usa para decidir (puede decir SAFE con un HIGH): cuenta cada hallazgo")
+    return linea, leer, info
 
 
 def frontmatter(texto):
@@ -212,6 +326,25 @@ def auditar(skill_dir, lock, rep, piezas):
     veredicto = re.search(r"Verdict:\s*(\S+\s*\S*)", salida)
     hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (\S+?)(?::(\d+))?\s*$", salida, re.M)
     hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + l if l else ''}" for sev, cat, f, l in hall]
+    # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
+    exe, motivo = skillspector()
+    if exe:
+        salida_ss = skill_dir.parents[2] / f"ss-{nombre}.json"
+        salida_ss.unlink(missing_ok=True)
+        d, err = correr_skillspector(exe, skill_dir, salida_ss)
+        if not err:
+            try:
+                ss_linea, ss_leer, ss_info = resumen_skillspector(d)
+            except Exception as e:   # falla cerrado: un informe que no se entiende pide lectura y no tira el resto
+                err = f"informe con forma inesperada ({type(e).__name__})"
+        if err:
+            ss_linea = f"SkillSpector: no pudo revisar ({err}) — solo vale el auditor + controles propios"
+            leer.append(f"SkillSpector no pudo revisar esta skill: {err}")
+        else:
+            leer.extend(f"SkillSpector: {x}" for x in ss_leer)
+            info.extend(f"SkillSpector: {x}" for x in ss_info)
+    else:
+        ss_linea = f"SkillSpector: {motivo} (solo auditor + controles propios)"
     # 4) repetidos
     pieza = rep.construir_pieza_skill(skill_md, "cuarentena") if (rep and skill_md.is_file()) else None
     par = parecidas(rep, pieza, piezas) if pieza else []
@@ -230,6 +363,7 @@ def auditar(skill_dir, lock, rep, piezas):
     r = [f"### {nombre}  ·  fuente `{src}`", f"**Decisión del filtro:** {dec}",
          f"- Tipo: {'puro texto (puede ir por camino 3 de XVI si se lee entero)' if solo_texto else 'CON CÓDIGO (necesita camino 1 o 2 de XVI)'} · {len(archivos)} archivos · {tot/1024:.0f} KB ≈ {tot//4//1000} K tokens para leerla entera",
          f"- Auditor `skill-security-auditor`: {veredicto.group(1).strip() if veredicto else ('NO ENCONTRADO: solo valen los controles de esta cuarentena' if not AUDITOR else '?')}" + (" — hallazgos: " + "; ".join(hall_txt[:6]) if hall_txt else ""),
+         f"- {ss_linea}",
          f"- Auditorías públicas skills.sh (orientativas, discrepan): {pub}"]
     for b in bloquea:
         r.append(f"- ⛔ {b}")
