@@ -632,7 +632,7 @@ def args_codex_modelo(modelo, esfuerzo):
 
 
 def args_modelo_agy(plan, esfuerzo=None):
-    """Argumentos --model/--effort para `agy`. El radar usa ids de API («gemini-3.8-flash», «gemini-3.1-pro-preview»);
+    """Argumentos --model/--effort para `agy`. El radar usa ids de API («gemini-4-neon», «gemini-3.1-pro-preview»);
     `agy` pide el id sin «-preview» y un nivel de esfuerzo aparte (si el id ya trae -low/-medium/-high, no se agrega).
     El id y el esfuerzo se validan: el radar se baja de internet y no puede colar un argumento raro."""
     api = str(plan.get("modelo_api") or "").strip()
@@ -652,7 +652,7 @@ def args_modelo_agy(plan, esfuerzo=None):
 
 # Antigravity no conoce todos los ids del radar (gemini-3.1-pro-preview → «gemini-3.1-pro-high» no existe): si se le pasa
 # uno que no tiene, elige otro por su cuenta (GPT-OSS) y devuelve vacío. El modelo se confirma contra `agy models`.
-MODELO_AGY_CONOCIDO = "gemini-3.8-flash-high"
+MODELO_AGY_CONOCIDO = "gemini-4-neon-high"
 ID_MODELO = re.compile(r"(?<![A-Za-z0-9._-])([a-z][a-z0-9]*(?:[.-][a-z0-9]+)+)(?![A-Za-z0-9._-])")
 GEMINI_HIGH = re.compile(r"^gemini-([0-9]+(?:\.[0-9]+)*)-([a-z0-9.-]+-)?high$")
 TOPE_REVISION_VACIA = 200

@@ -17,7 +17,7 @@
 | # | Pregunta | Cómo se ve en GitHub | Si falla |
 |---|---|---|---|
 | 1 | **¿Es confiable el que lo hizo?** Alcanza con **UNO** de tres: (a) lo usa mucha gente · (b) es de una organización oficial · (c) alguien leyó el contenido entero | (a) ≥ 5.000 estrellas ★ (arriba a la derecha) · (b) Anthropic, Microsoft, Google, Vercel, Cursor y equivalentes · (c) **solo si son puros archivos de texto**: ningún `.py`, `.sh`, `.js`, nada que se ejecute ni se instale | Ninguno de los tres → no se instala. Y el camino (c) **no vale si hay código adentro**: leer un programa no dice qué hace cuando corre |
-| 2 | **¿Se puede usar libremente?** | Licencia MIT, Apache 2.0 o BSD (archivo `LICENSE`) | "No license", GPL o licencias raras → no |
+| 2 | **¿Se puede usar libremente?** | Licencia MIT, Apache 2.0, BSD, ISC o CC BY (archivo `LICENSE`) | "No license" o licencias raras → no. **GPL, LGPL, MPL y parecidas → solo si es un programa que corre aparte** (binario, línea de comandos, paquete del sistema) que se llama sin enlazarlo ni modificarlo; si se lo entregás a otro, va con su aviso de licencia y dónde está su código fuente. Nunca para skills, agentes ni código que se copia adentro de tu proyecto |
 | 3 | **¿Está vivo?** | Último commit hace menos de 6 meses | Abandonado → no (no recibe parches) |
 | 4 | **¿Hace una sola cosa?** | El README describe un propósito claro | "Hace de todo" → sospechar |
 | 5 | **¿Qué pide?** | ¿Necesita claves, contraseñas, acceso a tu mail, correr un `curl … \| bash`? | Si pide más de lo que su propósito justifica → no |
