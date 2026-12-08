@@ -1502,7 +1502,7 @@ class TestModeloAgy(BaseDelegar):
 
     def test_lista_de_modelos_con_texto_alrededor(self):
         ruta = self.tmp / "agy-lista"
-        ruta.write_text("#!/bin/bash\necho 'Modelos disponibles:'\necho '  * gemini-4-neon-high (Gemini 3.8 Flash, High)'\n"
+        ruta.write_text("#!/bin/bash\necho 'Modelos disponibles:'\necho '  * gemini-4-neon-high (Gemini 4 Neon, High)'\n"
                         "echo '  - gpt-oss-120b-medium'\n", encoding="utf-8")
         ruta.chmod(0o755)
         self.assertEqual(D.modelos_agy(str(ruta)), ["gemini-4-neon-high", "gpt-oss-120b-medium"])
