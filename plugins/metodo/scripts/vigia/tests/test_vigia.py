@@ -1316,11 +1316,51 @@ class TestCatalogoCompartido(unittest.TestCase):
                 vigia.ClienteGitHub(vigia.Red(), "gh").api(f"repos/{REPO}/commits/{SHA_A}")
         self.assertNotIsInstance(ctx.exception, vigia.NoEncontrado)
 
+    def config_falsa(self, skills=(), archivadas=(), agentes=()):
+        """Carpeta de Claude falsa con las skills/agentes dados instalados (o archivados)."""
+        cfg = Path(self._tmp.name) / "config"
+        for n in skills:
+            (cfg / "skills" / n).mkdir(parents=True, exist_ok=True)
+        for n in archivadas:
+            (cfg / "skills-archive" / n).mkdir(parents=True, exist_ok=True)
+        for n in agentes:
+            (cfg / "agents").mkdir(parents=True, exist_ok=True)
+            (cfg / "agents" / f"{n}.md").write_text("x", encoding="utf-8")
+        cfg.mkdir(parents=True, exist_ok=True)
+        p = mock.patch.object(vigia, "dir_config", return_value=cfg)
+        p.start()
+        self.addCleanup(p.stop)
+        return cfg
+
     def test_estado_no_se_saltea(self):
+        """«no» sin instalar (o solo en el archivo) no se vigila: no gasta pedidos."""
+        self.config_falsa(archivadas=["s1"])
         self.correr_fuente([self.linea("s1", f"github:{REPO}//skills/s1@{SHA_A}", estado="no"),
                             self.linea("s2", f"github:{REPO}//skills/s2", estado="no")], {})
         self.assertEqual(self.opener.urls, [])
         self.assertEqual(self.novedades, {})
+
+    def test_estado_no_instalada_se_vigila(self):
+        """El bug del 2026-12-07: «no» quiere decir «no se publica al cliente», no «no está
+        instalada». docx/pdf/pptx/xlsx quedaron viejas semanas sin aviso."""
+        self.config_falsa(skills=["s1"])
+        r = {**self.head(), **self.arbol(SHA_A, {"skills/s1": T1}), **self.arbol(SHA_F, {"skills/s1": T2})}
+        self.correr_fuente([self.linea("s1", f"github:{REPO}//skills/s1@{SHA_A}", estado="no")], r)
+        self.assertEqual(self.degradado, [])
+        self.assertEqual([d["tipo"] for d in self.novedades.values()], ["pieza-desactualizada"])
+
+    def test_estado_no_agente_instalado_se_vigila(self):
+        self.config_falsa(agentes=["s1"])
+        r = {**self.head(), **self.arbol(SHA_A, {"skills/s1": T1}), **self.arbol(SHA_F, {"skills/s1": T1})}
+        self.correr_fuente([self.linea("s1", f"github:{REPO}//skills/s1@{SHA_A}", estado="no")], r)
+        self.assertEqual(self.base["pieza:s1"]["resultado"], "al-dia")
+
+    def test_pieza_instalada_no_sale_de_la_carpeta(self):
+        cfg = self.config_falsa(skills=["s1"])
+        for malo in ("..", ".", "../skills", "a/b", ""):
+            self.assertFalse(vigia.pieza_instalada(malo), malo)
+        self.assertTrue(vigia.pieza_instalada("s1"))
+        self.assertTrue((cfg / "skills" / "s1").is_dir())
 
     def test_se_cierran_solas_cuando_dejan_de_aplicar(self):
         self.correr_fuente([self.linea("s1", f"github:{REPO}//skills/s1")], {})
