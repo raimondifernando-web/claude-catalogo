@@ -1,5 +1,9 @@
 # rubro-marketing
 
+## 0.5.0 — 2026-12-07
+- Nueva skill `revisar-perfiles`: dice en qué sitios existe un nombre de usuario (de tu marca, una empresa o un proveedor) y verifica cuenta por cuenta si es de quien se busca (confirmada, posible, de otro), con el porqué. Usa Maigret (MIT) instalado aparte y con versión fija la primera vez que se usa; los resultados quedan en tu computadora y no van a otra IA. Antes de buscar a una persona avisa qué pide la Ley 25.326. No sirve para evaluar candidatos laborales.
+
+
 ## 0.4.2 — 2026-11-27
 - Sincronizadas skills desde ~/.claude/skills.
 
