@@ -10,7 +10,8 @@ script dejaba restos (rama, PR, etiqueta) que chocaban con la corrida siguiente.
 NO reproducen lo que pasa en uno privado.
 
 Qué exige: si el PR toca (a) workflows en un repo PÚBLICO, (b) `.github/rulesets/`, (c) plantillas de `controles-repo/`
-o (d) un script de instalación masiva (`activar-*`, `instalar-*`), la descripción del PR trae una línea
+o (d) un script de instalación masiva (`activar-*`, `instalar-*`; no el instalador local de una skill en
+`plugins/*/skills/*/scripts/`, que solo arma su entorno en la computadora de quien la usa), la descripción del PR trae una línea
 `Probado-en: <repo privado real> (<qué se corrió, de punta a punta>)`. Es una declaración visible, como `Revisado-por`:
 no demuestra la prueba, pero obliga a decir dónde se hizo, y quien aprueba la ve. En un repo privado que es el propio
 destino no hace falta: el PR corre ahí mismo.
@@ -26,6 +27,9 @@ import sys
 
 NO_VALE = {"ninguno", "no", "n/a", "-", "nada", "nadie", "<repo>", "publico", "público", "catalogo", "catálogo"}
 INSTALADOR = re.compile(r"(^|/)(activar|instalar)[-_\w.]*\.(py|sh)$")
+# Instalador LOCAL de una skill (arma su propio entorno en la computadora de quien la usa; no toca GitHub ni corre
+# solo en la Mac de nadie): no es instalación masiva. OK de Fer 2026-12-08 (PR revisar-perfiles).
+SKILL_LOCAL = re.compile(r"^plugins/[^/]+/skills/[^/]+/scripts/(activar|instalar)[-_\w.]*\.(py|sh)$")
 
 
 def exigencia(archivos, repo_privado):
@@ -35,7 +39,7 @@ def exigencia(archivos, repo_privado):
             return f"toca un ruleset ({a})"
         if "/controles-repo/" in "/" + a:
             return f"toca las plantillas de controles ({a})"
-        if INSTALADOR.search(a):
+        if INSTALADOR.search(a) and not SKILL_LOCAL.match(a):
             return f"toca un script de instalación masiva ({a})"
         if a.startswith(".github/workflows/") and a.endswith((".yml", ".yaml")) and not repo_privado:
             return f"toca un workflow en un repo público ({a}), donde no se reproduce lo que pasa en uno privado"

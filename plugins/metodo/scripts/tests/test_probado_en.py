@@ -28,6 +28,22 @@ class T(unittest.TestCase):
         self.assertIn("público", pe.exigencia([".github/workflows/x.yml"], False))
         self.assertIsNone(pe.exigencia([".github/workflows/x.yml"], True))
 
+    def test_instalador_local_de_skill_exento(self):
+        # el instalador de una skill solo arma su entorno local: no exige Probado-en
+        self.assertIsNone(pe.exigencia(["plugins/rubro-marketing/skills/revisar-perfiles/scripts/instalar.sh"], False))
+        self.assertIsNone(pe.exigencia(["plugins/x/skills/y/scripts/activar_entorno.py"], True))
+        # fuera de una skill, o anidado más hondo, sigue exigiendo
+        self.assertIn("instalación masiva", pe.exigencia(["plugins/metodo/scripts/instalar-controles.sh"], True))
+        self.assertIn("instalación masiva", pe.exigencia(["scripts/instalar.sh"], False))
+        self.assertIn("instalación masiva", pe.exigencia(["plugins/x/skills/y/scripts/sub/instalar.sh"], True))
+        self.assertIn("instalación masiva", pe.exigencia(["otro/plugins/x/skills/y/scripts/instalar.sh"], True))
+        # una skill que además trae un instalador masivo sigue exigiendo
+        self.assertIn("instalación masiva", pe.exigencia(
+            ["plugins/x/skills/y/scripts/instalar.sh", "scripts/activar-controles.py"], True))
+        # NO_VALE intacto: «ninguno» sigue sin valer como declaración
+        self.assertIn("ninguno", pe.NO_VALE)
+        self.assertIsNone(pe.declaracion("Probado-en: ninguno"))
+
     def test_declaracion(self):
         self.assertIsNone(pe.declaracion(""))
         self.assertIsNone(pe.declaracion("Probado-en: ninguno"))
