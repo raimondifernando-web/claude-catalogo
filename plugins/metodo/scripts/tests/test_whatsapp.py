@@ -772,6 +772,7 @@ class TestAdjuntos(Base):
                 codigo = e.code or 0
         return codigo, out.getvalue(), err.getvalue()
 
+    @unittest.skipUnless(sys.platform == "darwin", "el sello de cuarentena es de macOS: fuera de Mac la copia se niega")
     def test_excel_llega_a_la_carpeta_con_su_nombre_y_sellado(self):
         datos = _xlsx()
         self.armar([("Caja marzo.xlsx", datos)])
@@ -786,6 +787,7 @@ class TestAdjuntos(Base):
             self.assertGreaterEqual(self.doc._libc_mac().getxattr(os.fsencode(str(ruta)), self.doc.CUARENTENA.encode(),
                                                                    None, 0, 0, 1), 0)
 
+    @unittest.skipUnless(sys.platform == "darwin", "el sello de cuarentena es de macOS: fuera de Mac la copia se niega")
     def test_no_pisa_lo_que_ya_esta(self):
         self.armar([("a.xlsx", _xlsx())])
         (self.destino / "a.xlsx").write_text("mio")
@@ -793,6 +795,7 @@ class TestAdjuntos(Base):
         self.assertEqual((self.destino / "a.xlsx").read_text(), "mio")
         self.assertTrue((self.destino / "a (2).xlsx").is_file())
 
+    @unittest.skipUnless(sys.platform == "darwin", "el sello de cuarentena es de macOS: fuera de Mac la copia se niega")
     def test_foto_sin_nombre_recibe_extension_por_contenido(self):
         self.armar([("codigo", b"\xff\xd8\xff\xe0resto")], tipo="image")
         code, out, err = self.correr("--descargar", "1", "--en", str(self.destino))
@@ -839,6 +842,12 @@ class TestAdjuntos(Base):
             r = self.doc.copiar_adjunto(str(self.base / "media" / "hash0"), str(self.base), "a.xlsx", str(trampa))
         self.assertFalse(r["ok"])
         self.assertEqual(os.listdir(real), [])
+
+    def test_fuera_de_mac_no_copia_sin_sello(self):
+        self.armar([("a.xlsx", _xlsx())])
+        with mock.patch.object(self.doc.sys, "platform", "linux"):
+            self.assertEqual(self.correr("--descargar", "1", "--en", str(self.destino))[0], 1)
+        self.assertEqual(os.listdir(self.destino), [])
 
     def test_sin_sello_no_queda_el_archivo(self):
         self.armar([("a.xlsx", _xlsx())])
