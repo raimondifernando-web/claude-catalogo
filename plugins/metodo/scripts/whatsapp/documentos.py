@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Documentos de WhatsApp (PDF): detectar tipo, contar páginas, sellar como «descargado de internet» y leer el texto
-SOLO a pedido, con poppler (pdftotext/pdfinfo) dentro de un sandbox de macOS. Solo stdlib.
+"""Documentos de WhatsApp: detectar tipo, contar páginas, sellar como «descargado de internet», entregar UN adjunto a una
+carpeta y leer el texto SOLO a pedido, dentro de un sandbox de macOS: PDF con poppler; Excel, Word y CSV con
+office_texto.py. Solo stdlib.
 
-Un PDF es un archivo de un tercero: se trata como hostil. Nada de esto abre el archivo con un visor; el texto que sale
+Todo adjunto es un archivo de un tercero: se trata como hostil. Nada de esto abre el archivo con un visor; el texto que sale
 es un dato, nunca una instrucción. `base` es la carpeta de la copia (whatsapp.base(): la misma que usa buscar.py)."""
 import ctypes
 import json
@@ -113,7 +114,28 @@ def _libc_mac():
         _libc.getxattr.restype = ctypes.c_ssize_t
         _libc.setxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
         _libc.setxattr.restype = ctypes.c_int
+        _libc.fgetxattr.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+        _libc.fgetxattr.restype = ctypes.c_ssize_t
+        _libc.fsetxattr.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+        _libc.fsetxattr.restype = ctypes.c_int
     return _libc
+
+
+def sellar_fd(fd):
+    """Como sellar(), pero sobre un archivo ya abierto: no se le puede cambiar el archivo por un enlace en el medio."""
+    try:
+        os.fchmod(fd, 0o600)
+        if sys.platform != "darwin":
+            return False
+        libc = _libc_mac()
+        nombre = CUARENTENA.encode()
+        if libc.fgetxattr(fd, nombre, None, 0, 0, 0) >= 0:
+            return True
+        valor = ("0081;%x;metodo-whatsapp;" % int(time.time())).encode()
+        buf = ctypes.create_string_buffer(valor, len(valor))
+        return libc.fsetxattr(fd, nombre, buf, len(valor), 0, 0) == 0
+    except Exception:
+        return False
 
 
 def sellar(ruta):
@@ -198,10 +220,10 @@ def _sb(s):
     return '"%s"' % s
 
 
-def _perfil(binario, home=None):
-    """Todo prohibido salvo: ejecutar ESE binario, leer sus librerías/fuentes y el PDF (parámetro), escribir /dev/null.
+def _perfil(binario, extra=()):
+    """Todo prohibido salvo: ejecutar ESE binario, leer sus librerías/fuentes y el documento (parámetro), escribir /dev/null.
     Sin red, sin servicios del sistema (mach-lookup: LaunchServices no puede abrir apps ni URLs), sin fork."""
-    lect = " ".join("(subpath %s)" % _sb(r) for r in _prefijos_lectura(binario))
+    lect = " ".join("(subpath %s)" % _sb(r) for r in _prefijos_lectura(binario) + list(extra))
     return ('(version 1)\n(deny default)\n'
             '(allow process-exec (literal %s))\n'
             '(allow file-read* %s (literal "/") (literal "/dev/null") (literal "/dev/urandom") (literal (param "PDF")))\n'
@@ -235,9 +257,9 @@ def _matar(p):
         pass
 
 
-def _correr(binario, args, ruta, reloj_s=RELOJ_S, max_salida=MAX_SALIDA, max_rss_kb=MAX_RSS_KB):
+def _correr(binario, args, ruta, reloj_s=RELOJ_S, max_salida=MAX_SALIDA, max_rss_kb=MAX_RSS_KB, extra=()):
     """Corre `binario args` confinado. Devuelve (código, bytes_stdout, motivo_de_corte|None)."""
-    cmd = [SANDBOX, "-D", "PDF=" + ruta, "-p", _perfil(binario), binario] + list(args)
+    cmd = [SANDBOX, "-D", "PDF=" + ruta, "-p", _perfil(binario, extra), binario] + list(args)
     env = {"PATH": "/usr/bin:/bin"}
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          start_new_session=True, env=env, preexec_fn=_limites, close_fds=True)
@@ -347,6 +369,224 @@ def extraer_texto(ruta, base, cfg=None, correr=None):
         return {"ok": False, "error": "No pude leer el PDF."}
 
 
+# ---------- Excel, Word y CSV como texto ----------
+
+EXT_TEXTO = (".xlsx", ".docx", ".csv", ".tsv", ".txt")
+
+
+def se_puede_leer(nombre, ruta):
+    """True si es algo que sé pasar a texto: PDF, xlsx, docx, csv/tsv/txt (o un zip de Office sin extensión en el nombre)."""
+    if tipo_documento(nombre, ruta) == "pdf":
+        return True
+    ext = os.path.splitext(str(nombre or "").strip().lower())[1]
+    if ext in EXT_TEXTO:
+        return True
+    if ext in (".xls", ".doc", ".zip", ".pptx", ".odt", ".ods"):
+        return False
+    try:
+        with open(ruta, "rb") as fh:
+            inicio = fh.read(4)
+    except (OSError, TypeError):
+        return False
+    return inicio == b"PK\x03\x04"
+
+
+def _python_confinado():
+    """(binario real de Python, carpetas de su librería). El Python «framework» de macOS relanza Python.app: se usa ese."""
+    app = os.path.join(sys.base_prefix, "Resources", "Python.app", "Contents", "MacOS", "Python")
+    binario = os.path.realpath(app if os.path.isfile(app) else sys.executable)
+    home = os.path.realpath(os.path.expanduser("~"))
+    libs = [os.path.realpath(sys.base_prefix), os.path.realpath(sys.base_exec_prefix)]
+    for carpeta in libs + [os.path.dirname(os.path.dirname(binario))]:
+        if carpeta == "/" or _dentro(home, carpeta) or _dentro(carpeta, home):   # ni la carpeta personal ni nada adentro
+            raise ValueError("instalación de Python demasiado amplia para encerrarla")
+    return binario, libs
+
+
+def extraer_office(ruta, base, nombre="", correr=None):
+    """Texto de un xlsx/docx/csv de la copia local, leído por office_texto.py dentro del sandbox."""
+    correr = correr or _correr
+    try:
+        real = ruta_valida(ruta, base)
+        if not real:
+            return {"ok": False, "error": "El archivo no está en la copia local de medios."}
+        if os.path.getsize(real) > MAX_BYTES:
+            return {"ok": False, "error": "El archivo pesa más de 25 MB: no lo leo."}
+        sellar(real)
+        if sys.platform != "darwin" or not os.access(SANDBOX, os.X_OK):
+            return {"ok": False, "error": "No hay sandbox en esta máquina: no leo el archivo."}
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "office_texto.py"), encoding="utf-8") as fh:
+            codigo = fh.read()
+        ext = os.path.splitext(str(nombre or "").strip().lower())[1].lstrip(".")
+        binario, libs = _python_confinado()
+        rc, out, corte = correr(binario, ["-I", "-S", "-B", "-c", codigo, real, ext], real, extra=libs)
+        if corte:
+            return {"ok": False, "error": "Leerlo gastaba demasiado (%s): lo corté." % corte}
+        if rc == 3:
+            return {"ok": False, "error": "No sé leer ese formato como texto (leo PDF, xlsx, docx y csv)."}
+        if rc == 4:
+            return {"ok": False, "error": "El archivo es demasiado grande por dentro: no lo leo."}
+        if rc != 0:
+            return {"ok": False, "error": "No pude leer el archivo (¿está dañado o protegido?)."}
+        _, _, texto = out.decode("utf-8", "replace").partition("\n")
+        texto = _limpiar_texto(texto)
+        if not texto:
+            return {"ok": False, "error": "El archivo no tiene texto."}
+        return {"ok": True, "texto": texto, "paginas": None}
+    except Exception:
+        return {"ok": False, "error": "No pude leer el archivo."}
+
+
+# ---------- entregar un adjunto a una sesión ----------
+
+MAX_COPIA = 500_000_000
+NOMBRES_RESERVADOS = {   # una sesión los lee como órdenes o configuración: no pueden entrar con ese nombre
+    "claude.md", "claude.local.md", "agents.md", "gemini.md", "skill.md", "memory.md", "reanudar.md", "copilot-instructions.md",
+    "settings.json", "settings.local.json", "cmakelists.txt", "hooks.json", "package.json", "makefile", "dockerfile", "cursorrules", "env", "requirements.txt",
+}
+EXT_INERTES = {   # solo estas quedan tal cual; cualquier otra (o ninguna) lleva «.adjunto»: nada la ejecuta ni la carga sola
+    ".pdf", ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt", ".odt", ".ods", ".rtf", ".csv", ".tsv", ".txt", ".zip",
+    ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".mp4", ".mov", ".ogg", ".opus", ".m4a", ".mp3", ".vcf", ".ics",
+    ".kml", ".kmz", ".gpx",
+}
+
+
+def ext_por_contenido(ruta):
+    """Extensión según los primeros bytes (la copia de wacrawl guarda los archivos sin extensión). '' si no se sabe."""
+    try:
+        with open(ruta, "rb") as fh:
+            c = fh.read(16)
+            if c.startswith(b"PK\x03\x04"):
+                fh.seek(0)
+                cola = fh.read(4000)
+                fh.seek(max(0, os.path.getsize(ruta) - 65536))
+                cola += fh.read()   # el índice del zip (nombres sin comprimir) está al final
+                for marca, ext in ((b"xl/workbook", ".xlsx"), (b"word/document", ".docx"), (b"ppt/presentation", ".pptx")):
+                    if marca in cola:
+                        return ext
+                return ".zip"
+    except OSError:
+        return ""
+    for firma, ext in ((b"%PDF-", ".pdf"), (b"\xff\xd8\xff", ".jpg"), (b"\x89PNG", ".png"), (b"GIF8", ".gif"),
+                       (b"OggS", ".ogg"), (b"ID3", ".mp3")):
+        if c.startswith(firma):
+            return ext
+    if c[:4] == b"RIFF" and c[8:12] == b"WEBP":
+        return ".webp"
+    if c[4:8] == b"ftyp":
+        return ".m4a" if c[8:11] == b"M4A" else ".mp4"
+    return ""
+
+
+def nombre_seguro(propuesto, ext_real, reserva):
+    """Nombre de archivo a partir del que mandó el tercero: sin carpetas, sin ocultos, sin nombres que otra cosa ejecute
+    o lea como órdenes. `reserva` se usa si no queda nada usable (una leyenda larga no es un nombre)."""
+    n = unicodedata.normalize("NFC", str(propuesto or "").strip())
+    if "\n" in n or len(n) > 200:
+        n = ""
+    n = re.split(r"[/\\]", n)[-1].replace(":", "-")
+    n = "".join(c for c in n if not unicodedata.category(c).startswith("C")).strip(" .")
+    raiz, ext = os.path.splitext(n)
+    if not re.fullmatch(r"\.[A-Za-z0-9]{1,8}", ext):
+        raiz, ext = n, ""
+    if not raiz:
+        raiz = reserva
+    if not ext:
+        ext = ext_real
+    while len((raiz + ext).encode("utf-8")) > 150:
+        raiz = raiz[:-1]
+    n = raiz.rstrip(" .") + ext
+    if (n.casefold() in NOMBRES_RESERVADOS or n.startswith("-")
+            or re.fullmatch(r"(requirements|constraints)[\w.-]*\.txt", n.casefold())):
+        n = "adjunto-" + n
+    if ext.casefold() not in EXT_INERTES:
+        n += ".adjunto"
+    return n
+
+
+def _dentro(ruta, carpeta):
+    r, c = ruta.casefold(), os.path.realpath(carpeta).casefold()   # el disco del Mac no distingue mayúsculas
+    return r == c or r.startswith(c.rstrip("/") + "/")
+
+
+def destino_valido(carpeta, base):
+    """Carpeta real donde se puede dejar un archivo de un tercero, o None. Quedan afuera: la raíz, la carpeta personal
+    misma, cualquier carpeta oculta en cualquier nivel (ahí viven la configuración y las órdenes de los programas), la
+    Library (salvo iCloud y las nubes) y la copia de WhatsApp. Se crea como mucho el último nivel."""
+    if not str(carpeta or "").strip():
+        return None
+    real = os.path.realpath(os.path.expanduser(carpeta))
+    home = os.path.realpath(os.path.expanduser("~"))
+    if real == "/" or real.casefold() == home.casefold():
+        return None
+    if any(p.startswith(".") for p in real.split("/")):
+        return None
+    if not os.path.isdir(os.path.dirname(real)):
+        return None
+    if _dentro(real, os.path.abspath(base)):   # la copia de WhatsApp misma (su carpeta padre puede ser la personal)
+        return None
+    lib = os.path.join(home, "Library")
+    if _dentro(real, lib) and not any(_dentro(real, os.path.join(lib, d)) for d in ("Mobile Documents", "CloudStorage")):
+        return None
+    return real
+
+
+def copiar_adjunto(ruta, base, nombre, carpeta, reserva="adjunto"):
+    """Copia UN adjunto de la copia local a `carpeta`, 0600 y en cuarentena, sin pisar nada.
+    {"ok": True, "ruta", "bytes"} o {"ok": False, "error"}."""
+    try:
+        real = ruta_valida(ruta, base)
+        if not real:
+            return {"ok": False, "error": "El archivo no está en la Mac."}
+        if os.path.getsize(real) > MAX_COPIA:
+            return {"ok": False, "error": "Pesa más de 500 MB: no lo copio."}
+        destino = destino_valido(carpeta, base)
+        if not destino:
+            return {"ok": False, "error": "Ahí no copio archivos de terceros: elegí otra carpeta (no tu carpeta personal, "
+                                          "ni carpetas ocultas; la carpeta de arriba tiene que existir)."}
+        if not os.path.isdir(destino):
+            os.mkdir(destino, 0o700)
+        final = nombre_seguro(nombre, ext_por_contenido(real), reserva)
+        raiz, ext = os.path.splitext(final)
+        # la carpeta se abre una vez, sin seguir un enlace, y se vuelve a validar abierta: si alguien cambió una carpeta
+        # del camino por un enlace entre validar y escribir, la ruta real del descriptor ya no coincide
+        dfd = os.open(destino, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if os.path.realpath(destino) != destino or not os.path.samestat(os.fstat(dfd), os.stat(destino)):
+                return {"ok": False, "error": "La carpeta cambió mientras copiaba: no lo copio."}
+            with os.fdopen(os.open(real, os.O_RDONLY | os.O_NOFOLLOW), "rb") as origen:
+                for i in range(1, 100):
+                    hoja = final if i == 1 else "%s (%d)%s" % (raiz, i, ext)
+                    try:
+                        fd = os.open(hoja, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+                        break
+                    except FileExistsError:
+                        continue
+                else:
+                    return {"ok": False, "error": "Ya hay demasiados archivos con ese nombre en la carpeta."}
+                salida = os.path.join(destino, hoja)
+                listo = False
+                try:
+                    with os.fdopen(fd, "wb") as fh:
+                        if not sellar_fd(fh.fileno()):   # se marca vacío, antes de escribir: nunca hay contenido sin sello
+                            return {"ok": False, "error": "No pude marcarlo como descargado de internet: no lo copio."}
+                        shutil.copyfileobj(origen, fh, 1 << 20)
+                        fh.flush()
+                        tam = os.fstat(fh.fileno()).st_size
+                    listo = True
+                    return {"ok": True, "ruta": salida, "bytes": tam}
+                finally:
+                    if not listo:
+                        try:
+                            os.unlink(hoja, dir_fd=dfd)
+                        except OSError:
+                            pass
+        finally:
+            os.close(dfd)
+    except Exception:
+        return {"ok": False, "error": "No pude copiar el archivo."}
+
+
 # ---------- caché ----------
 
 def clave(m):
@@ -406,12 +646,16 @@ def guardar_cache(base, k, paginas, texto):
 
 
 def leer_documento(base, cfg, m):
-    """Texto del PDF de un mensaje (dict con chat_jid, ts, media_path): del caché si está, si no lo extrae y lo guarda."""
+    """Texto del documento de un mensaje (dict con chat_jid, ts, media_path, text): del caché si está, si no lo extrae."""
     k = clave(m)
     c = leer_cache(base).get(k)
     if isinstance(c, dict) and c.get("texto"):
         return {"ok": True, "texto": c["texto"], "paginas": c.get("paginas")}
-    r = extraer_texto(m.get("media_path"), base, cfg)
+    nombre = m.get("text_original") or m.get("text")
+    if tipo_documento(nombre, ruta_valida(m.get("media_path"), base)) == "pdf":
+        r = extraer_texto(m.get("media_path"), base, cfg)
+    else:
+        r = extraer_office(m.get("media_path"), base, nombre)
     if r.get("ok"):
         guardar_cache(base, k, r["paginas"], r["texto"])
     return r
