@@ -127,7 +127,7 @@ def carpeta_sesion():
     cwd = None
     try:
         if sys.stdin and not sys.stdin.isatty():
-            texto = sys.stdin.read()
+            texto = (sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())
             if texto.strip():
                 datos = json.loads(texto)
                 if isinstance(datos, dict) and datos.get("cwd"):
@@ -512,7 +512,7 @@ def cmd_armar(args):
     if args.cuerpo_archivo:
         cuerpo = Path(args.cuerpo_archivo).read_text(encoding="utf-8")
     else:
-        cuerpo = sys.stdin.read()
+        cuerpo = (sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())
     if "\x00" in cuerpo:
         raise Falla("el texto tiene caracteres binarios: el buzón solo lleva texto")
     tema = " ".join(args.tema.split())[:120]

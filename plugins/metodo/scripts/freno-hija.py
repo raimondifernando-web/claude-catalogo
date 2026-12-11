@@ -182,7 +182,7 @@ def main():
     if apagado():
         return 0
     try:
-        datos = json.loads(sys.stdin.read() or "{}")
+        datos = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
     except ValueError:
         return 0
     herramienta = datos.get("tool_name") or ""

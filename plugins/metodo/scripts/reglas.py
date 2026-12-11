@@ -9,7 +9,12 @@ Lo llama el hook SessionStart del paquete `metodo`. No pregunta nada y no muestr
   si otra sesión está escribiendo, esta no hace nada.
 Uso: python3 reglas.py sincronizar [--plantilla RUTA] [--ficha RUTA]
 """
-import fcntl, os, re, sys, tempfile, time
+import os, re, sys, tempfile, time
+try:
+    import fcntl   # Mac y Linux
+except ImportError:   # Windows: candado con msvcrt (0.85.0, piloto Windows)
+    fcntl = None
+    import msvcrt
 from pathlib import Path
 
 INI = "<!-- reglas-del-metodo:inicio -->"
@@ -185,7 +190,10 @@ def main(argv):
     ficha.parent.mkdir(parents=True, exist_ok=True)
     with open(str(ficha.parent / ".reglas-del-metodo.lock"), "w") as candado:
         try:
-            fcntl.flock(candado, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if fcntl:
+                fcntl.flock(candado, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                msvcrt.locking(candado.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             return 0  # otra sesión está escribiendo: ella se encarga
         linea = sincronizar(plantilla, ficha)
@@ -201,6 +209,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    for _f in (sys.stdout, sys.stderr):   # Windows: la consola no es UTF-8 y los avisos llevan acentos
+        try: _f.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError): pass
     try:
         sys.exit(main(sys.argv[1:]))
     except Exception:

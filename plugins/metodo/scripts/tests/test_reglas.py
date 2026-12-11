@@ -17,8 +17,7 @@ PLANTILLA = AQUI.parent.parent / "templates" / "REGLAS-DEL-METODO.md"
 
 sys.path.insert(0, str(AQUI.parent))
 ES_WINDOWS = os.name == "nt"
-if not ES_WINDOWS:   # reglas.py usa fcntl: el aviso que lo llama es solo para Mac
-    import reglas  # noqa: E402
+import reglas  # noqa: E402  (desde 0.85.0 también corre en Windows: candado con msvcrt)
 
 
 def correr(config_dir):
@@ -38,7 +37,6 @@ def sin_guia(lineas):
     return lineas
 
 
-@unittest.skipIf(ES_WINDOWS, "reglas.py es para Mac")
 class ReglasTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -117,7 +115,6 @@ class ReglasTest(unittest.TestCase):
         self.assertEqual(self.ficha.read_text(encoding="utf-8"), original)
 
 
-@unittest.skipIf(ES_WINDOWS, "reglas.py es para Mac")
 class NombreTest(unittest.TestCase):
     def ficha(self, texto):
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
@@ -170,7 +167,6 @@ class NombreTest(unittest.TestCase):
         self.assertIn("Quién habla: Ana.", r.stdout)
 
 
-@unittest.skipIf(ES_WINDOWS, "reglas.py es para Mac")
 class GuiaModelosTest(unittest.TestCase):
     """La guía de modelos llega sola: se escribe, se importa en la ficha, no se repite y no pisa una guía propia."""
 

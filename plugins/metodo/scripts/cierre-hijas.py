@@ -255,7 +255,7 @@ def main():
     if len(sys.argv) < 2 or apagado():
         return 0
     try:
-        datos = json.loads(sys.stdin.read() or "{}")
+        datos = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
     except ValueError:
         return 0
     if hasattr(sys.stdout, "reconfigure"):

@@ -14,7 +14,7 @@ Atajos: si no tenés otras skills con esos nombres, `/arrancar` y `/cerrar` a se
 con acceso al repositorio privado del buzón (te invita quien te acompaña). `gh` ayuda a clonarlo, pero no es
 obligatorio. Sin configurarlo no hace nada: ni red ni git. Qué viaja y qué no: `docs/BUZON.md` del catálogo.
 
-`/metodo:buscar-skill-externa` (buscar una skill ya hecha) necesita **Python 3** y, solo para *traer* una a la cuarentena, **Node.js** (`npm`) y **git**: la primera vez baja el instalador oficial `skills@1.7.2` (verifica su hash) a `<config de Claude>/metodo/cuarentena-cli`; si falta Node te lo dice y no toca nada. **Traer una skill: Mac y Linux** (el aislamiento usa `env -i`; en Windows todavía no está probado y el programa lo dice sin hacer nada). **Buscar sí funciona en Windows** (Python 3, `py -3`) y no necesita Node. El freno de `npx skills add|update` en Windows necesita Git for Windows y no ve comandos de PowerShell.
+`/metodo:buscar-skill-externa` (buscar una skill ya hecha) necesita **Python 3** y, solo para *traer* una a la cuarentena, **Node.js** (`npm`) y **git**: la primera vez baja el instalador oficial `skills@1.7.2` (verifica su hash) a `<config de Claude>/metodo/cuarentena-cli`; si falta Node te lo dice y no toca nada. **Traer una skill: Mac y Linux** (el aislamiento usa `env -i`; en Windows todavía no está probado y el programa lo dice sin hacer nada). **Buscar sí funciona en Windows** (Python 3, `py -3`) y no necesita Node. El freno de `npx skills add|update` en Windows necesita Git for Windows y mira también la herramienta PowerShell.
 
 **Segundo escáner de la cuarentena (opcional):** si tenés **`uv`** (de Astral), la primera vez que traés una skill se instala solo **SkillSpector 2.13.9** de NVIDIA (licencia Apache-2.0; versión, commit y lista de dependencias fijados y verificados) en `<config de Claude>/metodo/cuarentena-skillspector/` (unos 220 MB con su propio Python 3.12; nunca en tu carpeta de skills). Revisa cada skill traída **sin IA** (`--no-llm`: no manda el texto de la skill a nadie) y con entorno vacío; si la skill trae un archivo de dependencias, consulta nombres y versiones de paquetes en OSV.dev (Google). Lo que marca como HIGH o CRITICAL va a «leer» en el informe y lo MEDIUM se lista como dato; nunca quita nada de lo que marca el auditor. Marca bastante: sobre las 165 skills del catálogo, 50 tuvieron algún HIGH (el auditor marcó 22). **Sin `uv` no pasa nada**: la cuarentena sigue igual y el informe dice «SkillSpector: no instalado». Se apaga creando el archivo vacío `<config de Claude>/metodo/cuarentena-skillspector.apagado`.
 
@@ -31,7 +31,29 @@ es opcional, solo para saber si cada repositorio es privado. Sin la lista de rep
 
 Si igual querés ver el estado de tu equipo, corré el chequeo del catálogo (`docs/CHEQUEO.md`).
 
-**El freno de claves funciona en Mac y Linux, no en Windows** (PowerShell no pasa por el freno). No hay kit de Windows hasta que un cliente lo pague.
+## Windows
+
+**El método funciona en Mac, Linux y Windows.** Antes de abrir Claude Code en una Windows, instalá una vez:
+
+- **[Git for Windows](https://git-scm.com/download/win)**: obligatorio. Trae Git Bash, que es donde corren los avisos y frenos automáticos del método. Sin Git Bash, Claude Code los corre con PowerShell, fallan, y Claude Code frena las acciones con un mensaje en inglés («Git Bash wasn't found»): es la señal de que falta instalarlo.
+- **Python 3.9 o más nuevo**, desde [python.org](https://www.python.org/downloads/windows/), con la opción «Add python.exe to PATH». El método lo busca como `python3`, `python` o `py -3`; el «python» de la Microsoft Store no sirve (si no hay otro, el método lo saltea y sigue).
+- **`gh`** (opcional): para `/metodo:cowork`, para clonar el buzón y para que el chequeo de seguridad sepa si un repo es privado. **`uv`** (opcional): segundo revisor de la cuarentena y mapa de código. **Node.js** (opcional): solo para *traer* una skill de afuera, que en Windows todavía no corre.
+
+Qué está probado en Windows (versión 0.85.0). «Probado» = corre en cada cambio en la matriz de pruebas automáticas Mac/Linux/Windows del catálogo (Windows de GitHub, con Git Bash y Python 3.9 y 3.12); todavía no en una computadora del piloto.
+
+| Pieza | En Windows | Nota |
+|---|---|---|
+| Freno de claves (Bash, **PowerShell**, Read, Grep, Write) | probado · arreglado en 0.85.0 | En PowerShell frena `Get-Content`/`gc`/`type`/`findstr` sobre `.env`, la unidad `Env:` y `$env:CLAVE`, `cmd /c set` y `%CLAVE%`, credenciales de Windows pasadas a texto plano, copiar las carpetas de llaves y los programas de afuera (`git show HEAD:.env`, `python -c`, `bash -c`, `wsl`). |
+| Bloque de las 26 reglas en tu `CLAUDE.md` personal | probado · arreglado en 0.85.0 | Se escribe solo al abrir la sesión, en `%USERPROFILE%\.claude\CLAUDE.md`. |
+| Vigía de actualizaciones y buzón | probado | |
+| Radar (`radar.py hoy`, `ruteo`, `elegir`) | probado | El cupo de Codex necesita Git Bash; sin él dice «sin dato». |
+| Frenos de hijas, de envíos al cerrar, de skills de afuera, de reglas repetidas, reglas al actuar, portero | probado · arreglado en 0.85.0 | Leen acentos en UTF-8 aunque la consola de Windows no lo sea; el de reglas repetidas ahora encuentra `py -3`. |
+| `/metodo:cerrar` con mudanza y `/metodo:arrancar` | probado | `arrancar-check` no siempre reconoce cuál es tu sesión: si duda, toma la más reciente. |
+| Puesta al día automática | parcial | En Windows aplica una vez por día las reglas que protegen las carpetas de llaves; los paquetes los actualiza Claude Code solo. |
+| `/metodo:otra-sesion`, copias de trabajo, `ramas-que-pisan`, `unir-a-main`, `/metodo:darwin-skill` | sin probar en Windows | Usan solo git y Python; sus pruebas automáticas se saltean en Windows. |
+| Traer una skill de afuera a la cuarentena | no anda | El aislamiento usa `env -i` (Mac y Linux); el programa lo dice y no hace nada. Buscar sí anda. |
+| Chequeo de seguridad mensual automático | no anda | Solo Mac por ahora. |
+| WhatsApp de solo lectura (`/metodo:whatsapp`) | no anda | Lee la copia de WhatsApp de Mac con un copiador auditado que solo existe para Mac con chip Apple. En Windows no hace nada y no molesta. |
 
 ## El vigía de actualizaciones
 

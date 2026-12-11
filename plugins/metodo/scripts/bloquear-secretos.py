@@ -37,7 +37,7 @@ o la herramienta Grep sobre una carpeta del proyecto sin nombrar el .env, ssh a 
 otro nombre, rutas armadas dentro de un programa (`'.s'+'sh'` en python) o con variables que vienen de otro comando,
 un script escrito antes y corrido después (eso solo lo cubre el `deny`), buscar con grep -r dentro de ~/.claude (se
 deja a propósito: es trabajo de todos los días; sus copias de ~/.claude.json las cuida el `deny`), y
-Windows: los comandos de PowerShell no pasan por acá (el freno es solo para Mac y Linux).
+en Windows, lo que corre fuera de la herramienta PowerShell o de Bash (un .bat ya escrito, un programa con interfaz).
 """
 import base64
 import binascii
@@ -174,7 +174,7 @@ def _variantes(tok, ctx):
     m = re.search(r"\{([^{}]*,[^{}]*)\}", t)
     if m:
         out += [t[:m.start()] + parte + t[m.end():] for parte in m.group(1).split(",")[:20]]
-    if re.search(r"[*?\[]", t) and len(re.findall(r"[*?\[]", t)) <= 4 and not re.match(r"^/[*?\[]", t):
+    if re.search(r"[*?\[]", t) and len(re.findall(r"[*?\[]", t)) <= 4 and not re.match(r"^(?:/|[A-Za-z]:/|//)[*?\[]|^//", t):
         try:   # tope: un comodín amplísimo (/*/*/*) recorrería medio disco y el freno se pasaría de tiempo
             for x in out[:]:
                 out += list(itertools.islice(glob.iglob(os.path.expanduser(re.sub(r"^\$\{?HOME\}?", "~", x))), 100))
@@ -843,10 +843,41 @@ SUMIDEROS_PS = {"measure-object", "measure", "out-null", "out-file", "set-conten
 LISTAR_PS = {"get-childitem", "gci", "ls", "dir", "get-item", "gi"}
 SOLO_NOMBRES_PS = {"select-object", "select", "format-table", "ft", "format-list", "fl", "foreach-object", "%"}
 POWERSHELLS = {"powershell", "powershell.exe", "pwsh", "pwsh.exe"}
+# 0.85.0 (piloto Windows): lectores de cmd y de PowerShell que faltaban, copiadores y la frontera con Bash
+LECTORES_PS |= {"findstr", "findstr.exe", "format-hex", "fhx"}
+COPIADORES_PS = {"copy-item", "copy", "cpi", "cp", "move-item", "move", "mi", "mv", "compress-archive", "set-clipboard", "scb",
+                 "clip", "clip.exe", "robocopy", "robocopy.exe", "xcopy", "xcopy.exe", "tar", "tar.exe", "scp", "scp.exe",
+                 "rename-item", "ren", "rni", "out-file", "set-content", "add-content", "export-clixml"}
+EVALUADORES_PS = {"invoke-expression", "iex"}
+SHELLS_BASH_PS = {"bash", "bash.exe", "sh", "sh.exe", "zsh", "git-bash", "git-bash.exe"}
+WSL_PS = {"wsl", "wsl.exe"}
+# lo que ya mira el freno de PowerShell (cmdlets, alias y palabras del lenguaje): el resto de los programas son de afuera
+# (git, python, node…) y pasan también por el freno de Bash
+CONOCIDOS_PS = (LECTORES_PS | ECHOS_PS | SUMIDEROS_PS | LISTAR_PS | SOLO_NOMBRES_PS | POWERSHELLS | COPIADORES_PS
+                | EVALUADORES_PS | {"cmd", "cmd.exe", "curl", "curl.exe", "wget", "wget.exe", "iwr", "irm", "invoke-webrequest",
+                                    "invoke-restmethod", "if", "elseif", "else", "foreach", "for", "while", "do", "switch",
+                                    "function", "filter", "param", "return", "try", "catch", "finally", "throw", "begin",
+                                    "process", "end", "where", "?", "sort", "set", "start-process", "saps", "start"})
+# variables de Windows que no son secretas: `set PATH` en cmd muestra solo esas
+CMD_SET_INOFENSIVOS = re.compile(r"^(?:PATH|PATHEXT|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|USERNAME|USERDOMAIN|COMPUTERNAME|OS"
+                                 r"|TEMP|TMP|APPDATA|LOCALAPPDATA|PROGRAM\w*|SYSTEM\w*|WINDIR|COMSPEC|PROCESSOR\w*"
+                                 r"|NUMBER_OF_PROCESSORS|PUBLIC|ALLUSERSPROFILE|NODE_ENV|PYTHON\w*|JAVA_HOME|LANG)$", I)
+# credenciales guardadas de Windows pasadas a texto plano
+PLANO_PS = re.compile(r"GetNetworkCredential\s*\(\s*\)\s*\.\s*Password|NetworkCredential\]::new\s*\([^)]*\)\s*\.\s*Password|PtrToString(?:Auto|BSTR|Uni|Ansi)\s*\("
+                      r"|(?:Get-Secret|ConvertFrom-SecureString)\b[^|;]*-AsPlainText", I)
 
 
 def palabras_ps(etapa):
-    """Parte una etapa de PowerShell en palabras respetando comillas simples y dobles (sin las comillas)."""
+    """Parte una etapa de PowerShell en palabras respetando comillas simples y dobles (sin las comillas). Quita el acento
+    grave de escape (g`c = gc) y el operador de llamada suelto (`& git …`, `. ./x.ps1`)."""
+    out = _palabras_ps(etapa)
+    out = [w.replace("`", "") if not w.startswith("`") else w for w in out]
+    while out and out[0] in ("&", "."):
+        out = out[1:]
+    return out
+
+
+def _palabras_ps(etapa):
     out, cur, q, hay = [], "", "", False
     for ch in etapa:
         if q:
@@ -905,9 +936,104 @@ def partir_ps(texto):
     return [[e for e in s if e.strip()] for s in sentencias if any(e.strip() for e in s)]
 
 
-def analizar_powershell(cmd, profundidad=0):
+def _arg_ps(w):
+    """Un argumento de PowerShell como ruta: `-Path:.env` → `.env`, barras de Windows → `/`."""
+    w = re.sub(r"^-\w+:(?=.)", "", w)
+    return w.replace("\\", "/").split("=", 1)[-1]
+
+
+def _env_secreta_ps(w):
+    """`env:API_TOKEN`, `Env:\\GITHUB_TOKEN` (la unidad Env: de PowerShell) con nombre de secreto; `env:` y `env:*` = todas."""
+    m = re.fullmatch(r"env:[\\/]?(\*?)([A-Za-z_]\w*)?", re.sub(r"^-\w+:(?=.)", "", w.strip()), re.I)
+    if not m:
+        return False
+    nombre = m.group(2) or ""
+    return not nombre or (re.search(SECRETISH, nombre, I) is not None and not SUFIJO_NO_SECRETO.search(nombre))
+
+
+def analizar_cmd(texto):
+    """Lo propio de cmd.exe (`cmd /c …`): `set` sin nombre vuelca las variables y `%CLAVE%` se expande en el comando."""
     razones = []
+    for parte in re.split(r"&&|\|\||&|\|", texto):
+        w = parte.strip().strip("\"'").split()
+        if not w:
+            continue
+        if w[0].lower() == "set" and (len(w) == 1 or ("=" not in w[1] and not w[1].startswith("/")
+                                                      and not CMD_SET_INOFENSIVOS.match(w[1]))):
+            razones.append("`set` en cmd muestra las variables de entorno con sus valores (claves incluidas).")
+        for m in re.finditer(r"%([A-Za-z_]\w*)(?::[^%]*)?%", parte):
+            if re.search(SECRETISH, m.group(1), I) and not SUFIJO_NO_SECRETO.search(m.group(1)):
+                razones.append("`%NOMBRE%` en cmd pone el valor de una variable que parece secreta en el comando y lo muestra.")
+    return razones
+
+
+def _bash_desde_ps(nom, ps, cwd):
+    """Un programa de afuera (git, python, node, bash -c, wsl …) llamado desde PowerShell: lo mira también el freno de Bash,
+    que ya conoce esos casos (git show HEAD:.env, un programa de una línea que abre un .env, bash -c 'cat .env')."""
+    palabras = list(ps)
+    if nom in WSL_PS:   # wsl [-d distro] [-e|--exec|--] comando …: el comando corre en el Linux de Windows
+        j = 1
+        while j < len(palabras) and palabras[j].startswith("-"):
+            j += 2 if palabras[j].lower() in ("-d", "--distribution", "-u", "--user", "--cd") else 1
+        palabras = palabras[j:]
+        if not palabras:
+            return []
+    else:
+        palabras[0] = re.sub(r"\.exe$", "", palabras[0].lstrip("&.").replace("\\", "/").split("/")[-1], flags=re.I)
+        if palabras[0].lower() == "py":   # el lanzador de Python de Windows: py [-3[.x]] -c …
+            palabras = ["python"] + [w for w in palabras[1:] if not re.fullmatch(r"-[23](?:\.\d+)?(?:-\d+)?", w)]
+    texto = " ".join("'" + w.replace("'", "'\\''") + "'" for w in palabras)
+    try:
+        return analizar(texto, 1, cwd)
+    except Exception:
+        return []
+
+
+def _es_programa_de_afuera(nom):
+    return bool(nom) and nom not in CONOCIDOS_PS and not re.search(r"^[$\[(@{'\"]|::|^-|\w-\w", nom)
+
+
+def _guarda_secreto(derecha, profundidad, cwd):
+    """¿lo que se guarda en `$k = …` es un secreto? (leer un .env, `$env:CLAVE`, una credencial en texto plano)"""
+    if PLANO_PS.search(derecha) or analizar_powershell(derecha, profundidad + 1, cwd):
+        return True
+    m = re.fullmatch(r"\s*\$\{?env:([A-Za-z_]\w*)\}?\s*", derecha, I)
+    if m and re.search(SECRETISH, m.group(1), I) and not SUFIJO_NO_SECRETO.search(m.group(1)):
+        return True
+    m = re.search(r"""GetEnvironmentVariable\s*\(\s*['"]([^'"]+)['"]""", derecha, I)
+    return bool(m and re.search(SECRETISH, m.group(1), I) and not SUFIJO_NO_SECRETO.search(m.group(1)))
+
+
+def analizar_powershell(cmd, profundidad=0, cwd=""):
+    razones = []
+    guardadas = set()   # variables ($k) que recibieron un secreto en este mismo comando: mostrarlas después lo muestra
     for etapas in partir_ps(cmd):
+        # `$k = <algo>`: guardar no muestra nada, salvo que sea un almacén de claves de la persona (como en Bash, C308)
+        asig = re.match(r"^\s*\$\{?([A-Za-z_][\w:]*)\}?\s*=(?!=)\s*(.*)$", etapas[0], re.S)
+        if asig and not asig.group(1).lower().startswith("env:") and profundidad < 3:
+            derecha = " | ".join([asig.group(2)] + etapas[1:])
+            if menciona_protegida(derecha.replace("\\", "/")) and re.search(
+                    r"Get-Content|\bgc\b|\btype\b|\bcat\b|ReadAll|OpenText|ReadLines|Copy-Item|Import-Clixml", derecha, I):
+                razones.append("guardar en una variable un almacén de claves de la persona (llaves SSH, credenciales de la "
+                               "nube, de GitHub o de Claude) lo lee: nadie debe leerlo, ni para guardarlo.")
+            else:
+                dentro = analizar_powershell(derecha, profundidad + 1, cwd)
+                graves = [r for r in dentro if "almacén" in r or "otra máquina" in r]
+                if graves or (dentro and re.search(r"\b(?:Out-Host|oh|Write-Host|Write-Output|Out-String)\b", derecha, I)):
+                    razones.extend(graves or dentro)
+                elif _guarda_secreto(derecha, profundidad, cwd):
+                    guardadas.add(asig.group(1).lower())
+            continue
+        if guardadas:
+            sola = re.sub(r"\$\{?(\w+)\}?\.(?:Length|Count)\b", "", etapas[0], flags=I)
+            usadas = {m.group(1).lower() for m in re.finditer(r"\$\{?([A-Za-z_]\w*)\}?", sola)} & guardadas
+            pal0 = palabras_ps(etapas[0])
+            nom0 = pal0[0].lower() if pal0 else ""
+            desnuda = re.fullmatch(r"""\s*(?:\$\{?\w+\}?|"[^"]*\$\{?\w+\}?[^"]*")\s*""", sola) is not None
+            tapada = any((palabras_ps(x) or [""])[0].lower() in SUMIDEROS_PS | {"set-clipboard", "scb", "clip", "clip.exe"}
+                         for x in etapas[1:])
+            if usadas and not tapada and (desnuda or nom0 in ECHOS_PS or not re.search(r"-Headers\b", " ".join(etapas), I)):
+                razones.append("mostrar la variable donde se guardó una clave la imprime en pantalla.")
         pal = [palabras_ps(e) for e in etapas]
         nombres = [(p[0].lstrip("&.").lower() if p else "") for p in pal]
         for k, (e, ps) in enumerate(zip(etapas, pal)):
@@ -916,12 +1042,30 @@ def analizar_powershell(cmd, profundidad=0):
             nom = nombres[k]
             rest = ps[1:]
             despues = nombres[k + 1:]
-            a_archivo = any(re.match(r"^\d?>{1,2}", w) for w in ps)
+            # copiar, empaquetar o leer un almacén de claves (~/.ssh, ~/.aws…): se frena aunque no se vea (como en Bash)
+            if (nom in COPIADORES_PS or nom in LECTORES_PS) and any(es_ruta_protegida(_arg_ps(w)) for w in rest):
+                razones.append(f"`{ps[0]}` lee o copia un almacén de claves de la persona (llaves SSH, credenciales de la "
+                               "nube, de GitHub o de Claude): nadie debe leerlo ni moverlo.")
+            a_archivo = any(re.match(r"^[1*]?>{1,2}(?!&)", w) for w in ps)
             if a_archivo or any(d in SUMIDEROS_PS for d in despues):
                 continue
-            archivos = [w for w in rest if es_archivo_secreto(w.replace("\\", "/").split("=", 1)[-1])]
-            if nom in LECTORES_PS and archivos and not any(w.lower() in ("-quiet", "-q") for w in rest):
+            if PLANO_PS.search(e):
+                razones.append("eso pasa a texto plano una contraseña o un secreto guardado y lo muestra en pantalla.")
+            if nom in EVALUADORES_PS and profundidad < 3:
+                razones.extend(analizar_powershell(" ".join(rest), profundidad + 1, cwd))
+            if nom in SHELLS_BASH_PS or nom in WSL_PS or _es_programa_de_afuera(nom):
+                razones.extend(_bash_desde_ps(nom, ps, cwd))
+            archivos = [w for w in rest if es_archivo_secreto(_arg_ps(w))]
+            # `Get-Content .env | ForEach-Object { ($_ -split '=')[0] }`: solo los nombres, como `cut -d= -f1`
+            solo_nombres_archivo = k + 1 < len(etapas) and re.fullmatch(
+                r"""\s*(?:ForEach-Object|%)\s*\{\s*(?:\(\s*\$_\s*-split\s*['"]=['"]\s*(?:,\s*\d+\s*)?\)|\$_\.Split\(\s*['"]=['"]\s*\))"""
+                r"""\s*\[0\]\s*\}\s*""", etapas[k + 1], I) is not None
+            if nom in LECTORES_PS and archivos and not solo_nombres_archivo \
+                    and not (nom in ("select-string", "sls") and any(w.lower() in ("-quiet", "-q") for w in rest)) \
+                    and not (nom in ("findstr", "findstr.exe") and any(w.lower() == "/m" for w in rest)):
                 razones.append(f"`{ps[0]}` sobre «{archivos[0]}» muestra en pantalla el contenido de un archivo de secretos.")
+            elif nom in LECTORES_PS and any(_env_secreta_ps(w) for w in rest):
+                razones.append(f"`{ps[0]} env:` muestra el valor de variables de entorno que parecen secretas.")
             elif nom in ("invoke-webrequest", "iwr", "invoke-restmethod", "irm", "curl.exe", "curl", "wget", "wget.exe") \
                     and (subida_secreta(rest) or any(rest[j].lower() in ("-infile", "-inputfile") and j + 1 < len(rest)
                                                       and es_archivo_secreto(rest[j + 1].replace("\\", "/")) for j in range(len(rest)))):
@@ -929,8 +1073,18 @@ def analizar_powershell(cmd, profundidad=0):
             elif nom in POWERSHELLS or nom in ("cmd", "cmd.exe"):
                 if profundidad < 3:
                     for j, w in enumerate(rest):
+                        if re.fullmatch(r"-e(?:nc(?:odedcommand)?|c)?", w, re.I) and j + 1 < len(rest) and nom in POWERSHELLS:
+                            try:
+                                razones.extend(analizar_powershell(base64.b64decode(rest[j + 1]).decode("utf-16-le", "replace"),
+                                                                   profundidad + 1, cwd))
+                            except (binascii.Error, ValueError):
+                                razones.append("un comando de PowerShell escondido en base64 que no se puede leer: se frena por las dudas.")
+                            break
                         if w.lower() in ("-c", "-command", "/c", "/k") and j + 1 < len(rest):
-                            razones.extend(analizar_powershell(" ".join(rest[j + 1:]), profundidad + 1))
+                            interior = " ".join(rest[j + 1:])
+                            razones.extend(analizar_powershell(interior, profundidad + 1, cwd))
+                            if nom in ("cmd", "cmd.exe"):
+                                razones.extend(analizar_cmd(interior))
                             break
             if nom in LISTAR_PS:
                 volcado = any(re.fullmatch(r"(?:-path\s*)?(?:env|variable):[\\/]?\*?", w, re.I) for w in rest)
@@ -952,6 +1106,10 @@ def analizar_powershell(cmd, profundidad=0):
             if re.search(r"File\]::(?:ReadAll\w+|OpenText|ReadLines)\s*\(", texto, I) \
                     and any(es_archivo_secreto(w.replace("\\", "/")) for w in re.findall(r"""['"]([^'"]+)['"]""", texto)):
                 razones.append("leer con .NET un archivo de secretos muestra su contenido.")
+            for m in re.finditer(r"\$\{?env:([A-Za-z_]\w*)\}?\.(?!Length\b|Count\b|Substring\b)(\w+)\s*\(", texto, I):
+                if re.search(SECRETISH, m.group(1), I) and not SUFIJO_NO_SECRETO.search(m.group(1)) and nom not in SUMIDEROS_PS \
+                        and not re.match(r"^\s*\$\w+\s*=", texto):
+                    razones.append("mostrar una variable de entorno que parece secreta (clave, token o contraseña) la imprime en pantalla.")
             limpio = re.sub(r"\$\{?env:\w+\}?\.Length", "", texto, flags=I)
             if ".Substring(" not in limpio:
                 nombres_env = [m.group(1) for m in re.finditer(r"\$\{?env:([A-Za-z_]\w*)\}?", limpio, I)
@@ -965,7 +1123,25 @@ def analizar_powershell(cmd, profundidad=0):
                 for m in re.finditer(r"\$?\(([^()]*)\)", e):
                     if re.match(r"^\s*\$\w+\s*=\s*$", e[:m.start()]):
                         continue
-                    razones.extend(analizar_powershell(m.group(1), profundidad + 1))
+                    if re.match(r"\s*\.\s*(?:Count|Length)\b", e[m.end():], I):   # (Get-Content .env).Count solo cuenta
+                        continue
+                    razones.extend(analizar_powershell(m.group(1), profundidad + 1, cwd))
+                for m in re.finditer(r"(?<!@)\{([^{}]*)\}", e):   # & { gc .env }, if (…) { … }, % { … }: también corren
+                    if not (k > 0 and re.fullmatch(r"\s*(?:ForEach-Object|%)\s*\{[^{}]*\}\s*", e, I)
+                            and "$_" in m.group(1) and not re.search(r"Get-Content|\bgc\b|\btype\b|\bcat\b", m.group(1), I)):
+                        razones.extend(analizar_powershell(m.group(1), profundidad + 1, cwd))
+            if nom in ("start-process", "saps", "start") and profundidad < 3:
+                lanzado = [w for j, w in enumerate(rest) if not w.startswith("-")
+                           and not (j and rest[j - 1].lower() in ("-workingdirectory", "-redirectstandardoutput",
+                                                                   "-redirectstandarderror", "-redirectstandardinput",
+                                                                   "-windowstyle", "-verb", "-credential"))]
+                if lanzado:
+                    palabras = [lanzado[0]] + " ".join(lanzado[1:]).replace(",", " ").split()
+                    n0 = palabras[0].lower().replace("\\", "/").split("/")[-1]
+                    if n0 in LECTORES_PS or n0 in POWERSHELLS or n0 in ("cmd", "cmd.exe"):
+                        razones.extend(analizar_powershell(" ".join(palabras), profundidad + 1, cwd))
+                    else:
+                        razones.extend(_bash_desde_ps(n0, palabras, cwd))
     salida = []
     for r in razones:
         if r not in salida:
@@ -1088,7 +1264,7 @@ def preguntar(ti, motivos):
 
 def main():
     try:
-        data = json.loads(sys.stdin.read())
+        data = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()))
         herramienta = data.get("tool_name")
         ti = data.get("tool_input") or {}
         if herramienta == "Bash":
@@ -1100,7 +1276,7 @@ def main():
             cmd = ti.get("command") or ""
             if not cmd.strip():
                 return 0
-            razones = analizar_powershell(cmd)
+            razones = analizar_powershell(cmd, 0, data.get("cwd") or "")
         elif herramienta in ("Read", "Grep"):
             razones = analizar_lectura(herramienta, ti, data.get("cwd") or "")
         elif herramienta in ("Write", "Edit", "MultiEdit"):

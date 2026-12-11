@@ -32,7 +32,7 @@ class Base(unittest.TestCase):
 
     def correr(self, prompt, sesion="s1", cwd=TECH, env=None, crudo=None):
         entrada = crudo if crudo is not None else json.dumps({"prompt": prompt, "session_id": sesion, "cwd": cwd})
-        r = subprocess.run([sys.executable, str(PORTERO)], input=entrada, capture_output=True, text=True,
+        r = subprocess.run([sys.executable, str(PORTERO)], input=entrada, capture_output=True, text=True, encoding="utf-8",
                            env=env or self.env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr, "", "el aviso va por stdout, nunca por stderr")

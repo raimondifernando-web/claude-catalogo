@@ -72,7 +72,7 @@ def main():
         sys.exit(0)
 
     try:
-        raw = sys.stdin.read()
+        raw = (sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())
         if not raw.strip():
             sys.exit(0)
         data = json.loads(raw)

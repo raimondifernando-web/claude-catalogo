@@ -22,7 +22,7 @@ VERBOS = re.compile(r"(cre[aá]|constru|arm[aá]|implement|dise[nñ]|prototip|de
 def main():
     if os.environ.get("CONSULTAR_ECOSISTEMA_OFF") or os.path.exists(os.path.join(CFG, "metodo", "consultar-ecosistema.apagado")):
         return 0
-    d = json.loads(sys.stdin.read() or "{}")
+    d = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
     tool, ti = d.get("tool_name", ""), d.get("tool_input", {}) or {}
     cwd = d.get("cwd") or os.getcwd()
     if tool == "Write":

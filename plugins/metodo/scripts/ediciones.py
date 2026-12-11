@@ -181,7 +181,7 @@ def registrar(entrada):
         p = ti.get("file_path") or ti.get("notebook_path")
         if isinstance(p, str) and p:
             rutas.append(os.path.join(cwd, p))
-    elif herr == "Bash" and isinstance(ti.get("command"), str):
+    elif herr in ("Bash", "PowerShell") and isinstance(ti.get("command"), str):
         desde = previo if previo else max(inicio_sesion(sid) or 0, ahora - 600)
         rutas += _tocados_por_bash(ti["command"], cwd, desde, ahora)
     if rutas:
@@ -293,7 +293,7 @@ def clasificar(rutas, sid, declaradas=(), nombres=None, ahora=None, tambien_mias
 if __name__ == "__main__":
     if sys.argv[1:2] == ["registrar"]:
         try:
-            registrar(json.load(sys.stdin))
+            registrar(json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())))
         except Exception:
             pass  # un hook que anota no puede frenar nunca el trabajo
     sys.exit(0)
