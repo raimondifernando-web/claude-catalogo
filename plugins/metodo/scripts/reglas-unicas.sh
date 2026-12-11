@@ -7,6 +7,14 @@ ENTRADA=$(</dev/stdin)
 SRC="${BASH_SOURCE[0]//\\//}"
 case "$SRC" in */*) DIR="${SRC%/*}" ;; *) DIR=. ;; esac
 [ "$(uname -s 2>/dev/null)" = "Darwin" ] && ! xcode-select -p >/dev/null 2>&1 && exit 0   # sin esto macOS abre un cartel pidiendo instalar herramientas
+case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in   # Windows (0.85.0): python3, python o «py -3», como los otros frenos
+  MINGW*|MSYS*|CYGWIN*)
+    . "$DIR/_python-windows.sh" 2>/dev/null || exit 0
+    elegir_python_windows || exit 0
+    printf '%s' "$ENTRADA" | PYTHONUTF8=1 "${PYC[@]}" "$DIR/reglas-unicas.py" hook
+    [ $? -eq 2 ] && exit 2
+    exit 0 ;;
+esac
 for py in python3 python; do
   command -v "$py" >/dev/null 2>&1 || continue
   printf '%s' "$ENTRADA" | "$py" "$DIR/reglas-unicas.py" hook

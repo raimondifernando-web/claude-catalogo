@@ -18,7 +18,7 @@ INSTALA = re.compile(r"(?:^|[\s;&|(`])(?:npx|pnpx|bunx|pnpm dlx|yarn dlx)\s+(?:-
                      r"|(?:^|[\s;&|(`])skills\s+(add|install|update|upgrade|remove|experimental_install|experimental_sync)\b"
                      r"|add-skill\s+\S")
 try:
-    cmd = (json.load(sys.stdin).get("tool_input") or {}).get("command", "")
+    cmd = (json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())).get("tool_input") or {}).get("command", "")
 except Exception:
     sys.exit(0)
 # F7: se exime solo el tramo que ES el programa de cuarentena (primera palabra), no cualquier comando que nombre «cuarentena-skills» en un comentario o argumento

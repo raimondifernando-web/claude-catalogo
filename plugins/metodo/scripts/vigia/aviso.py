@@ -66,7 +66,7 @@ def carpeta_sesion():
     cwd = None
     try:
         if sys.stdin and not sys.stdin.isatty():
-            texto = sys.stdin.read()
+            texto = (sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())
             if texto.strip():
                 datos = json.loads(texto)
                 if isinstance(datos, dict) and datos.get("cwd"):

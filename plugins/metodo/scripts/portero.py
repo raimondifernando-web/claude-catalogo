@@ -491,7 +491,7 @@ def main():
     if os.environ.get("PORTERO_OFF") == "1" or os.path.exists(os.path.join(ESTADO, "apagado")):
         return
     try:
-        datos = json.loads(sys.stdin.read() or "{}")
+        datos = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
     except Exception:
         return
     prompt = datos.get("prompt") or ""
@@ -535,6 +535,11 @@ def main():
 
 
 if __name__ == "__main__":
+    for _f in (sys.stdout, sys.stderr):   # Windows: la consola no es UTF-8 y el aviso lleva acentos (0.85.0)
+        try:
+            _f.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     try:
         main()
     except Exception as e:  # nunca una excepción hacia afuera

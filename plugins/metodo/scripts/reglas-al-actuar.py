@@ -208,7 +208,7 @@ def main(argv):
     if "--puente" in argv and plugin_ya_lo_trae():
         return 0
     try:
-        d = json.loads(sys.stdin.read() or "{}")
+        d = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
     except Exception:
         return 0
     evento = d.get("hook_event_name") or ""

@@ -114,7 +114,7 @@ def alternativas(idx, nombre):
 def main():
     if os.environ.get("SKILL_EN_AGENTE_OFF"):
         return 0
-    d = json.loads(sys.stdin.read() or "{}")
+    d = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
     if d.get("tool_name") not in ("Agent", "Task"):
         return 0
     ti = d.get("tool_input", {}) or {}
