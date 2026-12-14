@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from _bash import BASH, SIN_BASH   # Windows: el bash de Git for Windows, no el de WSL
+from _bash import BASH, SIN_BASH, PATH_SISTEMA, ruta_bash, escribir_ejecutable, python3_de_prueba   # Windows: el bash de Git for Windows, no el de WSL
 
 SCRIPT = Path(__file__).resolve().parent.parent / "graphify-en-repo"
 
@@ -47,12 +47,13 @@ class GraphifyEnRepoTest(unittest.TestCase):
         (self.home / ".Trash").mkdir(parents=True)
         self.bin = base / "bin"
         self.bin.mkdir()
+        python3_de_prueba(self.bin)
         self.repo = base / "mi-repo"
         self.repo.mkdir()
         self.gitcfg = base / "gitconfig"
         self.gitcfg.write_text("")
         self.env = {
-            "HOME": str(self.home), "PATH": "{}:/usr/bin:/bin".format(self.bin),
+            "HOME": str(self.home), "PATH": "{}:{}".format(ruta_bash(self.bin), PATH_SISTEMA),
             "GIT_CONFIG_GLOBAL": str(self.gitcfg), "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "Prueba", "GIT_AUTHOR_EMAIL": "prueba@example.com",
             "GIT_COMMITTER_NAME": "Prueba", "GIT_COMMITTER_EMAIL": "prueba@example.com",
@@ -62,8 +63,12 @@ class GraphifyEnRepoTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def env_git(self):
+        # en Windows, git.exe necesita las variables del sistema (SYSTEMROOT…) y su PATH de Windows
+        return dict(os.environ, **{k: v for k, v in self.env.items() if k != "PATH"}) if os.name == "nt" else self.env
+
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.repo)] + list(args), env=self.env, text=True, encoding="utf-8", errors="replace",
+        return subprocess.run(["git", "-C", str(self.repo)] + list(args), env=self.env_git(), text=True, encoding="utf-8", errors="replace",
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
 
     def iniciar_repo(self, settings=None):
@@ -80,8 +85,7 @@ class GraphifyEnRepoTest(unittest.TestCase):
 
     def poner_falso(self, version="0.9.121"):
         g = self.bin / "graphify"
-        g.write_text(FALSO)
-        g.chmod(0o755)
+        escribir_ejecutable(g, FALSO)
         self.env["FALSO_VERSION"] = version
 
     def correr(self, cwd=None):

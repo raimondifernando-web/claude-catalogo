@@ -28,7 +28,7 @@ class TestCodexCupo(unittest.TestCase):
                 d = Path(home, ".codex", "sessions", "2026", "10", "25")
                 d.mkdir(parents=True)
                 (d / "r.jsonl").write_text("".join(lineas), encoding="utf-8")
-            r = subprocess.run([BASH, str(SCRIPT)], env={"HOME": home, "PATH": os.environ["PATH"]},
+            r = subprocess.run([BASH, str(SCRIPT)], env=dict(os.environ, HOME=home, USERPROFILE=home),
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         return r.returncode, r.stdout
 

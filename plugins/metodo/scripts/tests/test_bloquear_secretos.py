@@ -393,7 +393,7 @@ class ContratoBashTest(_Correr, unittest.TestCase):
 
     def test_envoltura_sh_mismo_resultado(self):
         r = self.correr({"tool_name": "Bash", "tool_input": {"command": "cat .env"}}, via=WRAPPER)
-        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.returncode, 2, (BASH, r.stdout, r.stderr))
         r = self.correr({"tool_name": "Bash", "tool_input": {"command": "ls"}}, via=WRAPPER)
         self.assertEqual(r.returncode, 0)
 
@@ -552,7 +552,8 @@ class EscrituraTest(_Correr, unittest.TestCase):
     def test_envoltura_sh_mismo_resultado(self):
         r = self.correr({"tool_name": "Write", "cwd": "/p",
                          "tool_input": {"file_path": "/p/.env", "content": "ALGO=" + FALSAS["sk"]}}, via=WRAPPER)
-        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.returncode, 0, (BASH, r.stdout, r.stderr))
+        self.assertTrue(r.stdout.strip(), (BASH, r.stdout, r.stderr))
         self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 
     def test_lo_de_antes_sigue_frenando(self):
