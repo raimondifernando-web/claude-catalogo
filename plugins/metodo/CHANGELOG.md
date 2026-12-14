@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.86.1 — 2026-12-14
+**Windows: el freno de claves recibe siempre el pedido completo, y el cupo de Codex y el mapa de código arrancan.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** el freno de claves y el de reglas repetidas le pasan el pedido directo a Python en vez de leerlo antes en bash. En algunos bash de Git para Windows esa lectura llegaba vacía y el freno dejaba pasar todo; y con un pedido muy grande (un archivo de 20 MB) la lectura en bash podía pasarse del tiempo del hook. `codex-cupo` y `graphify-en-repo` usan `python3`, `python` o `py -3` (antes solo `python3`, que el Python de python.org no trae).
+- **Por qué:** al correr en Windows las pruebas que antes se salteaban aparecieron estos tres problemas. Pruebas: las del freno, `codex-cupo` y `graphify-en-repo` ahora corren también en Windows con el bash de Git for Windows (`tests/_bash.py`); `test_bash_ayudas.py` comprueba que los programas de mentira de las pruebas nunca se escriben a través de un enlace ni fuera de la carpeta temporal.
+
 ## 0.86.0 — 2026-12-14
 **Windows: los programas que se llaman a mano (`unir-a-main`, copias de trabajo, `ramas-que-pisan`…) ahora arrancan.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `unir-a-main`, `unir-pr`, `copias-de-trabajo`, `ramas-que-pisan`, `nombres-prohibidos` y `skill-externa` pedían `python3` en su primera línea. El Python de python.org en Windows trae `python` y `py`, no `python3`, así que no arrancaban. Ahora su primera línea elige el primero que de verdad es Python 3 (`python3`, `python` o `py -3`) y, si no hay ninguno, lo dice en una línea. En Mac y Linux hacen lo mismo que antes, con las mismas opciones de Python. Además, el repositorio fija el fin de línea de Unix para los programas (`.gitattributes`): Git for Windows los bajaba con el de Windows y así no arrancan. Y el control de nombres que no salen (`nombres-prohibidos`) instalaba en cada repo un aviso de git que llamaba a `python3`: en Windows habría frenado toda subida; ahora llama al lanzador.
