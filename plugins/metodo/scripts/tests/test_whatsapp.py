@@ -866,6 +866,14 @@ class TestAdjuntos(Base):
             self.assertEqual(self.doc.nombre_seguro(entra, ".bin", "documento-1"), sale, repr(entra))
         self.assertLessEqual(len(self.doc.nombre_seguro("ñ" * 190 + ".xlsx", "", "d").encode()), 150)
 
+    def test_office_viejo_lleva_marca(self):   # 0.85.1 (M2): .xls/.doc/.ppt/.rtf pueden traer macros u objetos OLE
+        for ext in (".xls", ".doc", ".ppt", ".rtf", ".XLS"):
+            with self.subTest(ext=ext):
+                self.assertTrue(self.doc.nombre_seguro("viejo" + ext, "", "d").endswith(".adjunto"))
+        for ext in (".xlsx", ".docx", ".pptx", ".pdf"):
+            with self.subTest(ext=ext):
+                self.assertEqual(self.doc.nombre_seguro("nuevo" + ext, "", "d"), "nuevo" + ext)
+
     def test_destinos_prohibidos(self):
         falso = Path(tempfile.mkdtemp(prefix="casa-", dir=self.tmp.name)).resolve()
         for d in ("proyecto/.claude", "Downloads", "Library/Mobile Documents"):

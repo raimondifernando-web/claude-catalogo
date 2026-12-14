@@ -445,7 +445,7 @@ NOMBRES_RESERVADOS = {   # una sesión los lee como órdenes o configuración: n
     "settings.json", "settings.local.json", "cmakelists.txt", "hooks.json", "package.json", "makefile", "dockerfile", "cursorrules", "env", "requirements.txt",
 }
 EXT_INERTES = {   # solo estas quedan tal cual; cualquier otra (o ninguna) lleva «.adjunto»: nada la ejecuta ni la carga sola
-    ".pdf", ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt", ".odt", ".ods", ".rtf", ".csv", ".tsv", ".txt", ".zip",
+    ".pdf", ".xlsx", ".docx", ".pptx", ".odt", ".ods", ".csv", ".tsv", ".txt", ".zip",   # sin .xls/.doc/.ppt/.rtf: macros u OLE
     ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".mp4", ".mov", ".ogg", ".opus", ".m4a", ".mp3", ".vcf", ".ics",
     ".kml", ".kmz", ".gpx",
 }

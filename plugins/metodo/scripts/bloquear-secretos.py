@@ -174,7 +174,14 @@ def _variantes(tok, ctx):
     m = re.search(r"\{([^{}]*,[^{}]*)\}", t)
     if m:
         out += [t[:m.start()] + parte + t[m.end():] for parte in m.group(1).split(",")[:20]]
-    if re.search(r"[*?\[]", t) and len(re.findall(r"[*?\[]", t)) <= 4 and not re.match(r"^(?:/|[A-Za-z]:/|//)[*?\[]|^//", t):
+    # En Mac y Linux «//» es lo mismo que «/»: se junta y el comodín se busca igual. Solo en Windows «//» es un
+    # disco de red (\\\\servidor\\...) y no se recorre (sería lento y saldría de la máquina).
+    win = os.name == "nt"
+    if not win:
+        out = [re.sub(r"^/{2,}", "/", x) for x in out]
+        t = re.sub(r"^/{2,}", "/", t)
+    if re.search(r"[*?\[]", t) and len(re.findall(r"[*?\[]", t)) <= 4 and not re.match(r"^(?:/|[A-Za-z]:/|//)[*?\[]", t) \
+            and not (win and t.startswith("//")):
         try:   # tope: un comodín amplísimo (/*/*/*) recorrería medio disco y el freno se pasaría de tiempo
             for x in out[:]:
                 out += list(itertools.islice(glob.iglob(os.path.expanduser(re.sub(r"^\$\{?HOME\}?", "~", x))), 100))
