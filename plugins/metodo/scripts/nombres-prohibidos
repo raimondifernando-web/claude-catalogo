@@ -212,12 +212,12 @@ if [ ! -f "$SCRIPT" ]; then
   SCRIPT=$(find "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/claude-catalogo/metodo" -name nombres-prohibidos 2>/dev/null | sort -V | tail -1)
 fi
 if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
-  exec python3 "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)"
+  exec sh "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)"   # su lanzador elige python3, python o py -3
 fi
 echo "Aviso: no encontré nombres-prohibidos; dejo pasar el push." >&2
 exit 0
 """
-    hook.write_text(contenido)
+    hook.write_text(contenido, newline="\n")   # en Windows, write_text pondría \r\n y «#!/bin/sh\r» no arranca
     hook.chmod(0o755)
     print(f"Todo al día ✓  (control instalado en {repo.name})")
     if not nombres():
