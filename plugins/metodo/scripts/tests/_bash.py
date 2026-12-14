@@ -41,9 +41,19 @@ PATH_SISTEMA = "/mingw64/bin:/usr/bin:/bin" if os.name == "nt" else "/usr/bin:/b
 
 def escribir_ejecutable(ruta, texto):
     """Script con fin de línea LF (en Windows, write_text pondría \\r\\n y «#!/bin/bash\\r» no arranca)."""
+    # Nunca se escribe A TRAVÉS de un enlace: un programa falso escrito sobre un enlace al Python real lo pisó
+    # (2026-12-14, /opt/anaconda3/bin/python3.12 quedó en «exit 9»). Si hay un enlace, se borra el enlace (no lo
+    # apuntado) y el archivo se crea nuevo con O_EXCL: si aparece otro en el medio, falla en vez de pisar.
     ruta = Path(ruta)
-    ruta.write_bytes(texto.encode("utf-8"))
-    ruta.chmod(0o755)
+    if ruta.is_symlink() or ruta.exists():
+        if ruta.is_dir() and not ruta.is_symlink():
+            raise IsADirectoryError(str(ruta))
+        ruta.unlink()
+    banderas = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(str(ruta), banderas, 0o755)
+    with os.fdopen(fd, "wb") as f:
+        f.write(texto.encode("utf-8"))
+    os.chmod(str(ruta), 0o755)
 
 
 def python3_de_prueba(carpeta):
