@@ -773,3 +773,55 @@ class AlmacenesTest(_Correr, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BarraDobleConComodinTest(unittest.TestCase):
+    """0.85.1 (M1 del check 0.85.0): en Mac y Linux «//» es «/»; el comodín se tiene que seguir buscando."""
+
+    @unittest.skipIf(os.name == "nt", "en Windows «//» es un disco de red y no se recorre a propósito")
+    def test_barra_doble_con_comodin_se_frena_en_mac_y_linux(self):
+        casa = "/Users/persona-inventada" if sys.platform == "darwin" else "/home/persona-inventada"
+        llamadas = []
+
+        def iglob_falso(patron):
+            llamadas.append(patron)
+            return iter([casa + "/.ssh/llave_inventada"]) if ".s?h" in patron else iter([])
+
+        from unittest import mock
+        with mock.patch.object(bs.glob, "iglob", side_effect=iglob_falso):
+            for c in (f"cat /{casa}/.s?h/llave_inventada", f"cat ///{casa}/.s?h/*"):
+                with self.subTest(comando=c):
+                    llamadas.clear()
+                    self.assertTrue(bs.analizar(c, 0, "/proyecto"), f"no frenó: {c!r}")
+                    self.assertTrue(llamadas and all(not p.startswith("//") for p in llamadas), llamadas)
+
+    @unittest.skipUnless(os.name == "nt", "solo en Windows: «//servidor» es un disco de red")
+    def test_en_windows_no_recorre_discos_de_red(self):
+        from unittest import mock
+        with mock.patch.object(bs.glob, "iglob", side_effect=AssertionError("recorrió un disco de red")):
+            bs.analizar("cat //servidor/compartido/*.txt", 0, "C:/proyecto")
+
+    @unittest.skipIf(os.name == "nt", "en Windows «//» es un disco de red")
+    def test_barra_doble_sin_comodin_en_busquedas_recursivas(self):   # revisión de 0.85.1 (HIGH)
+        casa = bs.CASA
+        for c in (f"grep -r TOKEN /{casa}", "grep -r x //", f"find /{casa} -name id_rsa -exec cat {{}} \\;",
+                  f"cd /{casa} && grep -r x ."):
+            with self.subTest(comando=c):
+                self.assertTrue(bs.analizar(c, 0, "/proyecto"), f"no frenó: {c!r}")
+
+    def test_home_y_user_en_medio_de_la_ruta(self):   # revisión de 0.85.1 (MEDIUM)
+        usuario = os.path.basename(bs.CASA.rstrip("/"))
+        base = "/Users" if bs.CASA.startswith("/Users/") else "/home"
+        for v in ("$HOME", "${HOME}"):
+            with self.subTest(var=v):
+                self.assertTrue(bs.protegida_en(f"/{v}/.s" + "sh/id_rsa"))
+        if bs.CASA.startswith(("/Users/", "/home/")):
+            for v in ("$USER", "${USER}"):
+                with self.subTest(var=v):
+                    self.assertEqual(bs.ruta_completa(f"{base}/{v}/x"), f"{base}/{usuario}/x")
+
+    @unittest.skipUnless(os.name == "nt", "solo en Windows: Git Bash escribe C:/ como /c/")
+    def test_git_bash_unidad_como_carpeta(self):
+        self.assertTrue(bs.ruta_completa("/c/Users/x").startswith("c:/Users") or
+                        bs.ruta_completa("/c/Users/x").startswith("C:/Users"))
+
