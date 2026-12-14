@@ -5,7 +5,8 @@
 # sesión con JSON por la salida estándar: «systemMessage» lo ve la persona y «additionalContext», Claude.
 # Un aviso por stderr con salida 0 no lo ve nadie («Claude never sees stderr from a hook that exits 0», docs de hooks).
 # Solo usa cosas de bash (sin cat/sed/dirname), para que el aviso salga aunque el PATH venga vacío.
-ENTRADA=$(</dev/stdin)
+# con `read` (de bash): en Windows, /dev/stdin no existe para todos los bash de Git y la entrada llegaba vacía
+IFS= read -r -d '' ENTRADA || true
 avisar() {
   local sid="" marca
   if [[ $ENTRADA =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9._-]+)\" ]]; then sid=${BASH_REMATCH[1]}; fi

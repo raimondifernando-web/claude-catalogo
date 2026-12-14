@@ -3,7 +3,8 @@
 # Busca python de forma robusta, le pasa la entrada y devuelve su código de salida solo si es 2 (el que frena).
 # Cualquier otra cosa —no hay python, error propio, macOS sin herramientas de línea de comandos— deja pasar sin ruido:
 # es un guardarraíl, nunca un muro. Disparador: automático (hooks/hooks.json, antes de cada edición).
-ENTRADA=$(</dev/stdin)
+# con `read` (de bash): en Windows, /dev/stdin no existe para todos los bash de Git y la entrada llegaba vacía
+IFS= read -r -d '' ENTRADA || true
 SRC="${BASH_SOURCE[0]//\\//}"
 case "$SRC" in */*) DIR="${SRC%/*}" ;; *) DIR=. ;; esac
 [ "$(uname -s 2>/dev/null)" = "Darwin" ] && ! xcode-select -p >/dev/null 2>&1 && exit 0   # sin esto macOS abre un cartel pidiendo instalar herramientas

@@ -135,7 +135,7 @@ class GraphifyEnRepoTest(unittest.TestCase):
         # la configuración general de git ignora settings.local.json: no cuenta, tiene que ir al .gitignore
         excl = Path(self.tmp.name) / "excludes"
         excl.write_text(".claude/settings.local.json\n")
-        self.gitcfg.write_text("[core]\n\texcludesfile = {}\n".format(excl))
+        self.gitcfg.write_text("[core]\n\texcludesfile = {}\n".format(str(excl).replace("\\", "/")))   # Windows: «\\» en gitconfig es un escape
 
         rc, out = self.correr()
         self.assertEqual(rc, 0, out)
