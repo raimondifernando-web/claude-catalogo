@@ -765,7 +765,12 @@ class UnirAMain(unittest.TestCase):
         self.assertIn("lugar fijo", self.salida)
 
     def test_el_programa_se_corre_con_python_aislado(self):
-        self.assertIn("python3 -I", SCRIPT.read_text().splitlines()[0])
+        # 0.86.0: la primera línea es un lanzador que elige python3/python/py -3; cada «exec» tiene que pasar -I
+        cabeza = SCRIPT.read_text().split("\n'''\n", 1)[0]
+        execs = [l for l in cabeza.splitlines() if "exec " in l]
+        self.assertEqual(len(execs), 2, cabeza)
+        for l in execs:
+            self.assertIn(' -I "$0"', l)
 
     def test_pruebas_ignora_makefile_que_es_enlace_o_cola(self):
         copia = Path(self.tmp.name) / "c3"

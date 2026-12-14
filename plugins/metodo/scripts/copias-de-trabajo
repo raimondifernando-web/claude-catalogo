@@ -1,5 +1,18 @@
-#!/usr/bin/env -S python3 -I
-"""Copias de trabajo (git worktree) de un proyecto: dónde viven, en qué estado están y limpieza de las ya unidas.
+#!/bin/sh
+''':'
+# Lanzador (metodo 0.86.0): Python de Windows trae «python» y «py», no «python3»; el «python3» de la Microsoft
+# Store sale con error si no hay Python instalado. Se usa el primero que de verdad es Python 3. Para Python esto es
+# un texto que no hace nada.
+for c in python3 python; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -I -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+    exec "$c" -I "$0" "$@"
+  fi
+done
+if command -v py >/dev/null 2>&1 && py -3 -I -c 'import sys' >/dev/null 2>&1; then exec py -3 -I "$0" "$@"; fi
+echo "Falta: Python 3 (en Windows, el de python.org con «Add python.exe to PATH») ✗" >&2
+exit 1
+'''
+__doc__ = """Copias de trabajo (git worktree) de un proyecto: dónde viven, en qué estado están y limpieza de las ya unidas.
 
 Disparador: encadenado — lo corre unir-a-main después de unir (limpia las copias YA unidas y sin cambios de
 `.worktrees/`), y la regla «copias dentro del proyecto» al abrir una sesión hija (`nueva`). También a mano:
