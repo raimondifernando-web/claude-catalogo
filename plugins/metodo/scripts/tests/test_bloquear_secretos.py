@@ -800,3 +800,28 @@ class BarraDobleConComodinTest(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(bs.glob, "iglob", side_effect=AssertionError("recorrió un disco de red")):
             bs.analizar("cat //servidor/compartido/*.txt", 0, "C:/proyecto")
+
+    @unittest.skipIf(os.name == "nt", "en Windows «//» es un disco de red")
+    def test_barra_doble_sin_comodin_en_busquedas_recursivas(self):   # revisión de 0.85.1 (HIGH)
+        casa = bs.CASA
+        for c in (f"grep -r TOKEN /{casa}", "grep -r x //", f"find /{casa} -name id_rsa -exec cat {{}} \\;",
+                  f"cd /{casa} && grep -r x ."):
+            with self.subTest(comando=c):
+                self.assertTrue(bs.analizar(c, 0, "/proyecto"), f"no frenó: {c!r}")
+
+    def test_home_y_user_en_medio_de_la_ruta(self):   # revisión de 0.85.1 (MEDIUM)
+        usuario = os.path.basename(bs.CASA.rstrip("/"))
+        base = "/Users" if bs.CASA.startswith("/Users/") else "/home"
+        for v in ("$HOME", "${HOME}"):
+            with self.subTest(var=v):
+                self.assertTrue(bs.protegida_en(f"/{v}/.s" + "sh/id_rsa"))
+        if bs.CASA.startswith(("/Users/", "/home/")):
+            for v in ("$USER", "${USER}"):
+                with self.subTest(var=v):
+                    self.assertEqual(bs.ruta_completa(f"{base}/{v}/x"), f"{base}/{usuario}/x")
+
+    @unittest.skipUnless(os.name == "nt", "solo en Windows: Git Bash escribe C:/ como /c/")
+    def test_git_bash_unidad_como_carpeta(self):
+        self.assertTrue(bs.ruta_completa("/c/Users/x").startswith("c:/Users") or
+                        bs.ruta_completa("/c/Users/x").startswith("C:/Users"))
+

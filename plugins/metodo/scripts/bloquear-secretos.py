@@ -130,6 +130,11 @@ def ruta_completa(tok, cwd=""):
     """La ruta con ~ / $HOME resueltos y, si es relativa, pegada a la carpeta actual (sin tocar el disco)."""
     t = _sin_comillas(tok)
     t = re.sub(r"^(?:~|\$\{HOME\}|\$HOME)(?=/|$)", lambda _m: CASA, t)
+    t = _sin_casa_ni_usuario(t)
+    if os.name == "nt":
+        t = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", t)   # Git Bash: /c/Users/... es C:/Users/...
+    else:
+        t = re.sub(r"^/{2,}", "/", t)   # en Mac y Linux «//Users» es «/Users» (normpath deja las dos barras)
     if not _es_absoluta(t) and cwd:
         base = ruta_completa(cwd)
         if _es_absoluta(base):
@@ -138,6 +143,12 @@ def ruta_completa(tok, cwd=""):
         return t
     unidad, resto = (t[:2], t[2:]) if re.match(r"^[A-Za-z]:", t) else ("", t)   # Windows: C:/Users/…
     return unidad + posixpath.normpath(resto)
+
+
+def _sin_casa_ni_usuario(t):
+    """$HOME y $USER en cualquier lugar de la ruta (/$HOME/..., /Users/$USER/...), no solo al principio."""
+    t = re.sub(r"\$\{HOME\}|\$HOME\b", lambda _m: CASA, t)
+    return re.sub(r"\$\{USER\}|\$USER\b", lambda _m: os.path.basename(CASA.rstrip("/\\")), t)
 
 
 def _es_absoluta(t):
@@ -164,6 +175,7 @@ def _variantes(tok, ctx):
     out = [t]
     for nombre, valor in (ctx or {}).get("vars", {}).items():
         t = re.sub(r"\$\{" + nombre + r"\}|\$" + nombre + r"\b", lambda _m, v=valor: v, t)
+    t = _sin_casa_ni_usuario(t)
     crudo = str(tok).strip("'\"")
     if re.search(r"\\x[0-9a-fA-F]{2}|\\[0-7]{3}", crudo):   # se mira el texto crudo: _sin_comillas cambia \ por /
         try:
