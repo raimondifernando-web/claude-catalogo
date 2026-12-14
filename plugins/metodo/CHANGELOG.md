@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.86.0 — 2026-12-14
+**Windows: los programas que se llaman a mano (`unir-a-main`, copias de trabajo, `ramas-que-pisan`…) ahora arrancan.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `unir-a-main`, `unir-pr`, `copias-de-trabajo`, `ramas-que-pisan`, `nombres-prohibidos` y `skill-externa` pedían `python3` en su primera línea. El Python de python.org en Windows trae `python` y `py`, no `python3`, así que no arrancaban. Ahora su primera línea elige el primero que de verdad es Python 3 (`python3`, `python` o `py -3`) y, si no hay ninguno, lo dice en una línea. En Mac y Linux hacen lo mismo que antes, con las mismas opciones de Python. Además, el repositorio fija el fin de línea de Unix para los programas (`.gitattributes`): Git for Windows los bajaba con el de Windows y así no arrancan.
+- **Por qué:** un cliente lleva el método a un equipo con Windows, y las reglas 11 y 13 piden usar estos programas antes de abrir una sesión hija y antes de unir a `main`. Pruebas: `test_lanzador_python.py` (simula un Windows sin `python3`, con el `python3` roto de la Microsoft Store y solo `py -3`; corre en la matriz Mac/Linux/Windows con el bash de Git for Windows). Lo que estos programas hacen por dentro todavía se prueba solo en Mac y Linux.
+
 ## 0.85.1 — 2026-12-14
 **Dos arreglos de seguridad que pidió la revisión de 0.85.0.** Llegan solos con el paquete; no hay nada que hacer.
 - **Qué cambia (freno de claves, Mac y Linux):** una ruta que empieza con `//` y lleva comodín (`cat //<carpeta personal>/.s?h/<archivo>`) volvía a pasar desde 0.85.0, porque el cambio para no recorrer discos de red de Windows se aplicaba en todos lados. En Mac y Linux `//` es lo mismo que `/`: ahora se junta y el comodín se busca como siempre. En Windows `//servidor` sigue sin recorrerse. La revisión independiente encontró el mismo hueco sin comodín (búsquedas recursivas sobre `//<carpeta personal>`) y dos parecidos: `$HOME` o `$USER` en el medio de una ruta, y en Windows con Git Bash la unidad escrita como `/c/…`. Los tres quedan cerrados.

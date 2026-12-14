@@ -1,0 +1,12 @@
+# Programas que corre bash o el lanzador «#!/bin/sh»: siempre con fin de línea de Unix (LF). Git for Windows convierte
+# a CRLF al bajar el repo (core.autocrlf), y un «#!/bin/sh\r» no arranca. Paridad Windows, metodo 0.86.0.
+*.sh text eol=lf
+*.py text eol=lf
+plugins/metodo/scripts/unir-a-main text eol=lf
+plugins/metodo/scripts/unir-pr text eol=lf
+plugins/metodo/scripts/copias-de-trabajo text eol=lf
+plugins/metodo/scripts/ramas-que-pisan text eol=lf
+plugins/metodo/scripts/nombres-prohibidos text eol=lf
+plugins/metodo/scripts/skill-externa text eol=lf
+plugins/metodo/scripts/codex-cupo text eol=lf
+plugins/metodo/scripts/graphify-en-repo text eol=lf

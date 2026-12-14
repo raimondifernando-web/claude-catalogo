@@ -1,5 +1,18 @@
-#!/usr/bin/env -S python3 -I
-"""Une la rama de esta sesión a `main` si el PROGRAMA comprueba por su cuenta que es seguro. El sello lo arma él.
+#!/bin/sh
+''':'
+# Lanzador (metodo 0.86.0): Python de Windows trae «python» y «py», no «python3»; el «python3» de la Microsoft
+# Store sale con error si no hay Python instalado. Se usa el primero que de verdad es Python 3. Para Python esto es
+# un texto que no hace nada.
+for c in python3 python; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+    exec "$c" -I "$0" "$@"
+  fi
+done
+if command -v py >/dev/null 2>&1 && py -3 -c 'import sys' >/dev/null 2>&1; then exec py -3 -I "$0" "$@"; fi
+echo "Falta: Python 3 (en Windows, el de python.org con «Add python.exe to PATH») ✗" >&2
+exit 1
+'''
+__doc__ = """Une la rama de esta sesión a `main` si el PROGRAMA comprueba por su cuenta que es seguro. El sello lo arma él.
 
 Disparador: encadenado — lo corre la sesión al terminar un tema en su rama (paso de unir a main de /cerrar y de
 /metodo:cerrar). También a mano: unir-a-main  (sin opciones; --probar hace todo menos subir)

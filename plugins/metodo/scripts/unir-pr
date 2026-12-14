@@ -1,5 +1,18 @@
-#!/usr/bin/env -S python3 -I
-"""unir-pr — une un PR de cierre a la rama principal SIN pedirle nada a la persona (Mand. V.5, C158, 2026-10-17).
+#!/bin/sh
+''':'
+# Lanzador (metodo 0.86.0): Python de Windows trae «python» y «py», no «python3»; el «python3» de la Microsoft
+# Store sale con error si no hay Python instalado. Se usa el primero que de verdad es Python 3. Para Python esto es
+# un texto que no hace nada.
+for c in python3 python; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+    exec "$c" -I "$0" "$@"
+  fi
+done
+if command -v py >/dev/null 2>&1 && py -3 -c 'import sys' >/dev/null 2>&1; then exec py -3 -I "$0" "$@"; fi
+echo "Falta: Python 3 (en Windows, el de python.org con «Add python.exe to PATH») ✗" >&2
+exit 1
+'''
+__doc__ = """unir-pr — une un PR de cierre a la rama principal SIN pedirle nada a la persona (Mand. V.5, C158, 2026-10-17).
 
 Disparador: encadenado — el paso de unión de /cerrar (y /metodo:cerrar) lo corre cuando el repo no une solo
 (`cerrar-check` imprime «REPO SIN UNIÓN AUTOMÁTICA»). También a mano:  unir-pr [N] [--repo dueño/repo]
