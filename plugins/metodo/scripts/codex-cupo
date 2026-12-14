@@ -11,7 +11,7 @@ for _c in "python3" "python" "py -3"; do
   if $_c -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then read -r -a PYC <<< "$_c"; break; fi
 done
 [ ${#PYC[@]} -gt 0 ] || { echo "Codex: sin dato (falta Python 3)"; exit 0; }
-"${PYC[@]}" - <<'PY'
+"${PYC[@]}" -I - <<'PY'
 import glob, json, os, re, sys, time
 from datetime import datetime
 archivos = sorted(glob.glob(os.path.expanduser("~/.codex/sessions/*/*/*/*.jsonl")), key=os.path.getmtime, reverse=True)[:20]

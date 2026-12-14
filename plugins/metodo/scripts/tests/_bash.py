@@ -45,6 +45,12 @@ def escribir_ejecutable(ruta, texto):
     # (2026-12-14, /opt/anaconda3/bin/python3.12 quedó en «exit 9»). Si hay un enlace, se borra el enlace (no lo
     # apuntado) y el archivo se crea nuevo con O_EXCL: si aparece otro en el medio, falla en vez de pisar.
     ruta = Path(ruta)
+    # y solo dentro de la carpeta temporal: nunca borra ni reemplaza algo del sistema
+    import tempfile
+    base = Path(tempfile.gettempdir()).resolve()
+    padre = ruta.parent.resolve()
+    if padre != base and base not in padre.parents:
+        raise ValueError("fuera de la carpeta temporal: %s" % ruta)
     if ruta.is_symlink() or ruta.exists():
         if ruta.is_dir() and not ruta.is_symlink():
             raise IsADirectoryError(str(ruta))
@@ -53,7 +59,8 @@ def escribir_ejecutable(ruta, texto):
     fd = os.open(str(ruta), banderas, 0o755)
     with os.fdopen(fd, "wb") as f:
         f.write(texto.encode("utf-8"))
-    os.chmod(str(ruta), 0o755)
+        if hasattr(os, "fchmod"):
+            os.fchmod(f.fileno(), 0o755)
 
 
 def python3_de_prueba(carpeta):

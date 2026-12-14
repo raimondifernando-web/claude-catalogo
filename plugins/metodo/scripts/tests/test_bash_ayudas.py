@@ -43,6 +43,11 @@ class EscribirEjecutableTest(unittest.TestCase):
             escribir_ejecutable(self.d / "c", "x")
 
 
+    def test_fuera_de_la_carpeta_temporal_no_escribe(self):
+        with self.assertRaises(ValueError):
+            escribir_ejecutable(Path(__file__).resolve().parent / "no-deberia-existir", "x")
+        self.assertFalse((Path(__file__).resolve().parent / "no-deberia-existir").exists())
+
 class RutaBashTest(unittest.TestCase):
     def test_ruta(self):
         if os.name == "nt":
