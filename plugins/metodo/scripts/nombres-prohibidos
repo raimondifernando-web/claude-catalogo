@@ -1,5 +1,18 @@
-#!/usr/bin/env python3
-"""Frena la subida de nombres de clientes y personas a repositorios que ve otra gente.
+#!/bin/sh
+''':'
+# Lanzador (metodo 0.86.0): Python de Windows trae «python» y «py», no «python3»; el «python3» de la Microsoft
+# Store sale con error si no hay Python instalado. Se usa el primero que de verdad es Python 3. Para Python esto es
+# un texto que no hace nada.
+for c in python3 python; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -I -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+    exec "$c" "$0" "$@"
+  fi
+done
+if command -v py >/dev/null 2>&1 && py -3 -I -c 'import sys' >/dev/null 2>&1; then exec py -3 "$0" "$@"; fi
+echo "Falta: Python 3 (en Windows, el de python.org con «Add python.exe to PATH») ✗" >&2
+exit 1
+'''
+__doc__ = """Frena la subida de nombres de clientes y personas a repositorios que ve otra gente.
 
 Uso:
   nombres-prohibidos agregar  "<nombre>"   suma un nombre o frase a tu lista
@@ -199,12 +212,15 @@ if [ ! -f "$SCRIPT" ]; then
   SCRIPT=$(find "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/claude-catalogo/metodo" -name nombres-prohibidos 2>/dev/null | sort -V | tail -1)
 fi
 if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
-  exec python3 "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)"
+  case "$(head -n 1 "$SCRIPT")" in   # desde 0.86.0 empieza con un lanzador de sh; las versiones viejas son Python
+    "#!/bin/sh"*) exec sh "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)" ;;
+    *) exec python3 "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)" ;;
+  esac
 fi
 echo "Aviso: no encontré nombres-prohibidos; dejo pasar el push." >&2
 exit 0
 """
-    hook.write_text(contenido)
+    hook.write_bytes(contenido.encode("utf-8"))   # en bytes: en Windows, write_text pondría \r\n y «#!/bin/sh\r» no arranca
     hook.chmod(0o755)
     print(f"Todo al día ✓  (control instalado en {repo.name})")
     if not nombres():
