@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from _bash import BASH, SIN_BASH   # Windows: el bash de Git for Windows, no el de WSL
 
 SCRIPT = Path(__file__).resolve().parent.parent / "graphify-en-repo"
 
@@ -37,7 +38,7 @@ esac
 """
 
 
-@unittest.skipIf(os.name == "nt", "graphify-en-repo es un script de bash")
+@unittest.skipUnless(BASH, SIN_BASH)
 class GraphifyEnRepoTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -84,7 +85,7 @@ class GraphifyEnRepoTest(unittest.TestCase):
         self.env["FALSO_VERSION"] = version
 
     def correr(self, cwd=None):
-        r = subprocess.run(["bash", str(SCRIPT)], cwd=str(cwd or self.repo), env=self.env, text=True, encoding="utf-8", errors="replace",
+        r = subprocess.run([BASH, str(SCRIPT)], cwd=str(cwd or self.repo), env=self.env, text=True, encoding="utf-8", errors="replace",
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         return r.returncode, (r.stdout + r.stderr).strip().splitlines()
 
