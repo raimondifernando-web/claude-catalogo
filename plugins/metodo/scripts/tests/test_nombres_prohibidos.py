@@ -142,7 +142,8 @@ class TestNombresProhibidos(unittest.TestCase):
         self.assertIn("find", contenido)
         # 0.86.0: el hook llama al lanzador con sh (Windows no trae python3) y queda con fin de línea de Unix
         self.assertIn('exec sh "$SCRIPT" pre-push', contenido)
-        self.assertNotIn("exec python3", contenido)
+        self.assertIn('exec python3 "$SCRIPT" pre-push', contenido)   # solo para versiones viejas, que son Python puro
+        self.assertIn('"#!/bin/sh"*)', contenido)
         self.assertNotIn(b"\r", hook.read_bytes())
 
     def test_push_remoto_local_con_nombre_rechazado_y_sin_nombre_pasa(self):

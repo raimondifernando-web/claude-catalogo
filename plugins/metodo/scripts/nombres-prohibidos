@@ -4,11 +4,11 @@
 # Store sale con error si no hay Python instalado. Se usa el primero que de verdad es Python 3. Para Python esto es
 # un texto que no hace nada.
 for c in python3 python; do
-  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+  if command -v "$c" >/dev/null 2>&1 && "$c" -I -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
     exec "$c" "$0" "$@"
   fi
 done
-if command -v py >/dev/null 2>&1 && py -3 -c 'import sys' >/dev/null 2>&1; then exec py -3 "$0" "$@"; fi
+if command -v py >/dev/null 2>&1 && py -3 -I -c 'import sys' >/dev/null 2>&1; then exec py -3 "$0" "$@"; fi
 echo "Falta: Python 3 (en Windows, el de python.org con «Add python.exe to PATH») ✗" >&2
 exit 1
 '''
@@ -212,7 +212,10 @@ if [ ! -f "$SCRIPT" ]; then
   SCRIPT=$(find "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/claude-catalogo/metodo" -name nombres-prohibidos 2>/dev/null | sort -V | tail -1)
 fi
 if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
-  exec sh "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)"   # su lanzador elige python3, python o py -3
+  case "$(head -n 1 "$SCRIPT")" in   # desde 0.86.0 empieza con un lanzador de sh; las versiones viejas son Python
+    "#!/bin/sh"*) exec sh "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)" ;;
+    *) exec python3 "$SCRIPT" pre-push "$(git rev-parse --show-toplevel)" ;;
+  esac
 fi
 echo "Aviso: no encontré nombres-prohibidos; dejo pasar el push." >&2
 exit 0

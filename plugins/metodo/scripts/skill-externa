@@ -4,11 +4,11 @@
 # Store sale con error si no hay Python instalado. Se usa el primero que de verdad es Python 3. Para Python esto es
 # un texto que no hace nada.
 for c in python3 python; do
-  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
+  if command -v "$c" >/dev/null 2>&1 && "$c" -I -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
     exec "$c" "$0" "$@"
   fi
 done
-if command -v py >/dev/null 2>&1 && py -3 -c 'import sys' >/dev/null 2>&1; then exec py -3 "$0" "$@"; fi
+if command -v py >/dev/null 2>&1 && py -3 -I -c 'import sys' >/dev/null 2>&1; then exec py -3 "$0" "$@"; fi
 echo "Falta: Python 3 (en Windows, el de python.org con «Add python.exe to PATH») ✗" >&2
 exit 1
 '''
