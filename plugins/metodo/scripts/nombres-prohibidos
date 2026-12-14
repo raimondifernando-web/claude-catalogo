@@ -220,7 +220,7 @@ fi
 echo "Aviso: no encontré nombres-prohibidos; dejo pasar el push." >&2
 exit 0
 """
-    hook.write_text(contenido, newline="\n")   # en Windows, write_text pondría \r\n y «#!/bin/sh\r» no arranca
+    hook.write_bytes(contenido.encode("utf-8"))   # en bytes: en Windows, write_text pondría \r\n y «#!/bin/sh\r» no arranca
     hook.chmod(0o755)
     print(f"Todo al día ✓  (control instalado en {repo.name})")
     if not nombres():

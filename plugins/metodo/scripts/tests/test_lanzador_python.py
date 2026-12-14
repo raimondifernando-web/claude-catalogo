@@ -33,7 +33,7 @@ SH = _bash_de_git()
 
 
 def _ejecutable(p, texto):
-    p.write_text(texto, encoding="utf-8", newline="\n")
+    p.write_bytes(texto.encode("utf-8"))
     p.chmod(0o755)
 
 
