@@ -93,21 +93,53 @@ def archivos_ignorados(ruta):
     return resto
 
 
+def _en_uso_windows(ruta):
+    """En Windows no hay lsof: se pide cada carpeta y archivo en exclusiva un instante y se suelta. Si otro programa la
+    tiene abierta (una terminal parada ahí cuenta), Windows contesta que no. No cambia, no renombra y no escribe nada.
+    Ante cualquier duda (sin permiso, error raro, más de un minuto) responde que está en uso."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    invalido = wintypes.HANDLE(-1).value
+
+    def libre(camino):
+        largo = camino if camino.startswith("\\\\") else "\\\\?\\" + camino   # rutas de más de 260 letras
+        # DELETE, sin compartir, solo si existe; BACKUP_SEMANTICS abre carpetas y OPEN_REPARSE_POINT no sigue enlaces
+        h = k.CreateFileW(largo, 0x00010000, 0, None, 3, 0x02000000 | 0x00200000, None)
+        if h is None or h == invalido:
+            return False
+        k.CloseHandle(h)
+        return True
+
+    limite, pendientes = time.monotonic() + 60, [os.path.abspath(str(ruta))]
+    try:
+        while pendientes:
+            carpeta = pendientes.pop()
+            if not libre(carpeta):
+                return True
+            with os.scandir(carpeta) as entradas:
+                for e in entradas:
+                    if time.monotonic() > limite:
+                        return True
+                    s = e.stat(follow_symlinks=False)
+                    enlace = s.st_file_attributes & 0x400   # enlaces y junctions: no se entra
+                    if e.is_dir(follow_symlinks=False) and not enlace:
+                        pendientes.append(e.path)
+                    elif not libre(e.path):
+                        return True
+    except OSError:
+        return True
+    return False
+
+
 def en_uso(ruta):
     """¿Hay algún proceso con archivos abiertos adentro de esa carpeta? (otra sesión parada ahí)."""
-    if os.name == "nt":   # no hay lsof, pero Windows no deja renombrar una carpeta que alguien tiene abierta
-        prueba = Path(str(ruta) + ".en-uso-" + str(os.getpid()))
-        try:
-            os.rename(ruta, prueba)
-        except OSError:
-            return True
-        for _ in range(20):
-            try:
-                os.rename(prueba, ruta)
-                return False
-            except OSError:
-                time.sleep(0.25)
-        raise SystemExit(f"Falta: no pude devolverle el nombre a {prueba} (era {ruta}): renombrala a mano ✗")
+    if os.name == "nt":
+        return _en_uso_windows(ruta)
     try:
         r = subprocess.run(["lsof", "-t", "+D", str(ruta)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         return bool(r.stdout.strip())
@@ -188,8 +220,7 @@ def limpiar(a):
     hechas = 0
     for c in candidatas:
         ruta = Path(c["ruta"]).resolve()
-        if actual == ruta or ruta in actual.parents or repo.resolve() == ruta or (
-                (a.aplicar or os.name != "nt") and en_uso(ruta)):   # en Windows mirar implica renombrar: solo con --aplicar
+        if actual == ruta or ruta in actual.parents or repo.resolve() == ruta or  en_uso(ruta):
             print(f"  · {c['ruta']}: en uso (es esta copia o hay una sesión adentro); se limpia después de cerrar")
             continue
         if not a.aplicar:

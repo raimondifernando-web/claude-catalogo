@@ -7,6 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bash import BASH, ruta_bash
+
 SCRIPT = Path(__file__).resolve().parents[1] / "copias-de-trabajo"
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
@@ -103,6 +106,28 @@ class Copias(unittest.TestCase):
         copia = self.unir_con_trabajo_viejo("unida")
         rc, out = self.cdt("limpiar", "--aplicar", cwd=copia)
         self.assertTrue(copia.exists(), out)
+
+    def test_no_saca_una_copia_con_otro_programa_parado_adentro(self):
+        copia = self.unir_con_trabajo_viejo("unida")
+        py = [sys.executable, "-c", "import sys; print('listo', flush=True); sys.stdin.read()"]
+        casos = {"en la raíz": (py, copia), "en una subcarpeta": (py, copia / "proy")}
+        if BASH:   # una terminal de verdad: en Windows, la de Git for Windows
+            casos["terminal"] = ([BASH, "-c", 'cd "$1" && echo listo && read x', "_", ruta_bash(copia)], self.repo)
+        for nombre, (orden, donde) in casos.items():
+            with self.subTest(nombre):
+                otro = subprocess.Popen(orden, cwd=str(donde), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                try:
+                    self.assertEqual(otro.stdout.readline().strip(), b"listo")
+                    for modo in ((), ("--aplicar",)):
+                        rc, out = self.cdt("limpiar", *modo)
+                        self.assertIn("en uso", out)
+                        self.assertNotIn("se sacaría", out)
+                    self.assertTrue((copia / "proy" / "a.py").exists(), out)
+                    self.assertEqual([p.name for p in copia.parent.iterdir()], ["unida"])   # nadie le cambió el nombre
+                finally:
+                    otro.communicate(b"\n", timeout=30)
+        rc, out = self.cdt("limpiar", "--aplicar")   # cuando se van, se limpia
+        self.assertFalse(copia.exists(), out)
 
     def test_una_copia_con_cambios_sin_guardar_no_se_saca(self):
         self.cdt("nueva", "sucia")

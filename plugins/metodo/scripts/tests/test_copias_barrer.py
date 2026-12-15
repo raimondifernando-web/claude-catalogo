@@ -98,7 +98,7 @@ class Barrer(unittest.TestCase):
     def test_no_corre_fsmonitor_de_un_repo_ajeno(self):
         marca = self.tmp / "se-ejecuto"
         self.copia("lista", unir=True)
-        sh(self.proy, "config", "core.fsmonitor", f"touch {marca}; false")   # después de armar: el git de la prueba no la dispara
+        sh(self.proy, "config", "core.fsmonitor", f"touch '{marca.as_posix()}'; false")   # después de armar: el git de la prueba no la dispara
         self.correr("--aplicar")
         self.assertFalse(marca.exists(), "barrer no debe ejecutar programas configurados en el repo")
 

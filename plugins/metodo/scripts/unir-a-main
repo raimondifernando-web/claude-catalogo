@@ -53,7 +53,7 @@ Límite honesto: una sesión que puede correr cualquier comando como vos puede s
 """
 import sys
 
-if sys.platform == "win32":
+if sys.platform in ("win32", "cygwin", "msys"):   # también el Python que traen Cygwin y MSYS2
     # Acá no hay con qué encerrar las pruebas (sandbox) ni una ventana de contraseña que una sesión no pueda imitar:
     # unir directo sería aflojar el control. En Windows se une por PR, con los controles de GitHub.
     try:

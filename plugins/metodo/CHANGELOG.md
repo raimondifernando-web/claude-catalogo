@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.87.1 — 2026-12-15
+**Windows: las copias de trabajo y `ramas-que-pisan` funcionan de verdad, y `unir-a-main` dice qué hacer en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
+- **Corrección:** la 0.86.0 decía que `unir-a-main` ya arrancaba en Windows. No era cierto: encontraba Python y se caía enseguida, porque usa piezas que Windows no tiene. Ahora sale con una línea: subí la rama, abrí el PR y usá `unir-pr`. No une directo a propósito: en Windows no hay con qué encerrar las pruebas ni una ventana de contraseña que una sesión no pueda imitar.
+- **Qué cambia en Windows:** `copias-de-trabajo` y `ramas-que-pisan` escriben y leen en UTF-8 (podían caerse al mostrar «✓»). Limpiar copias ya unidas no sacaba ninguna, porque no podía saber si estaban en uso; ahora le pregunta a Windows si alguien tiene abierta la carpeta o algo de adentro, sin cambiar nada; ante la duda, no la saca. La imagen opcional de `darwin-skill` arma bien las rutas. En Mac y Linux todo sigue igual.
+- **Por qué:** un cliente lleva el método a un equipo con Windows. Pruebas: las de copias y ramas, que antes se salteaban en Windows, corren en la matriz Mac/Linux/Windows; `test_unir_a_main.py` suma la de la negativa en Windows. Prueba nueva en los tres sistemas: otro programa y una terminal parados adentro de la copia.
+
 ## 0.87.0 — 2026-12-15
 **Windows: el chequeo de seguridad mensual ahora también corre solo.** Llega solo con el paquete; no hay nada que hacer. Igual que en Mac, revisa solo los repositorios que anotaste y no cambia nada en ellos.
 - **Qué cambia:** antes salía sin hacer nada (pedía herramientas de Apple y una forma de pasar a segundo plano que el Python de Windows no tiene). Ahora lo lanza `seguridad-windows.py`: una vez por mes, sin ventanas, con tope de 15 minutos y una corrida a la vez. El control de permisos de los `.env` usa los permisos reales de Windows (`icacls`): marca el archivo si un grupo general («Todos», «Usuarios»…) puede entrar; si entra otra persona o no puede saberlo, dice «sin poder comprobar», nunca «bien». Si la computadora se apaga a mitad del chequeo, se reintenta al otro día.
