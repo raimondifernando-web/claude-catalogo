@@ -159,12 +159,21 @@ function barra(pct: number | undefined): string {
   return '━'.repeat(n) + '╌'.repeat(20 - n)
 }
 
+// La app trae `percent` sobre la ventana COMPLETA del modelo (1M). Lo que sirve es cuánto falta para que la sesión se
+// compacte sola, que es el número del chip de la app: si esa ventana es menor, el porcentaje va sobre ella.
+function porcentaje(tokens: number | undefined, compacta: number | undefined, delaApp: number | undefined): number | undefined {
+  return compacta !== undefined && tokens !== undefined ? Math.min(100, Math.round((tokens * 100) / compacta)) : delaApp
+}
+
 function armar(context: SessionContextUsage, rateLimits: SessionRateLimit[], previa: Medida | null): Medida {
   const limites: Limite[] = rateLimits.map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }))
+  const tokens = context.tokens ?? previa?.tokens
+  const compacta = previa?.compacta !== undefined && previa.compacta < context.window ? previa.compacta : undefined
   return {
-    tokens: context.tokens ?? previa?.tokens,
+    tokens,
     window: context.window,
-    percent: context.percent ?? previa?.percent,
+    compacta,
+    percent: porcentaje(tokens, compacta, context.percent ?? previa?.percent),
     // Antes de la primera respuesta los límites vienen vacíos: se mantiene la última lectura.
     limites: limites.length > 0 ? limites : (previa?.limites ?? []),
   }
@@ -444,6 +453,14 @@ const usoSessionMeasure: H = async ($, e, next) => {
       .filter(c => c.kind !== 'deferred')
       .map(c => ({ name: c.name, tokens: c.tokens, color: c.color, kind: c.kind as Categoria['kind'] }))
     if (cats.length > 0) await update($, categorias, () => cats)
+    // Ventana en la que la sesión se compacta sola (puede ser menor que la del modelo, y la app la va subiendo).
+    const b = u.context.breakdown
+    const compacta = b && b.isAutoCompactEnabled && b.rawMaxTokens > 0 && b.rawMaxTokens < u.context.window ? b.rawMaxTokens : undefined
+    await update($, medida, previa => {
+      if (previa === null) return previa
+      const tokens = u.context.tokens ?? previa.tokens
+      return { ...previa, tokens, compacta, percent: porcentaje(tokens, compacta, u.context.percent ?? previa.percent) }
+    })
   } catch {
     // Sin desglose se dibuja la línea simple.
   }
@@ -493,7 +510,7 @@ const registrarUso: Register = on => {
             <Box flexDirection="row" justifyContent="space-between">
               <Text bold>Contexto</Text>
               <Text dimColor>
-                {m.tokens === undefined ? abreviar(m.window) : `${abreviar(m.tokens)} de ${abreviar(m.window)}`}
+                {m.tokens === undefined ? abreviar(m.window) : `${abreviar(m.tokens)} de ${abreviar(m.window)}${m.compacta === undefined ? '' : ` · ${Math.round((m.tokens * 100) / m.window)} % del total`}`}
               </Text>
             </Box>
             <Svg source={lineaContexto(enLinea, m.percent)} alt={`Contexto ${m.percent ?? '—'} %`} />
@@ -506,7 +523,7 @@ const registrarUso: Register = on => {
                 alt={usadas.map(c => `${CATEGORIAS[c.name] ?? c.name} ${abreviar(c.tokens)}`).join(', ')}
               />
             ) : null}
-            <Text dimColor>{m.percent === undefined ? '' : `${m.percent} % usado`}</Text>
+            <Text dimColor>{m.percent === undefined ? '' : m.compacta === undefined || m.tokens === undefined ? `${m.percent} % usado` : `${m.percent} % hacia compactar · faltan ${abreviar(Math.max(0, m.compacta - m.tokens))}`}</Text>
           </Box>
 
           <Svg source={SEPARACION} alt="" />
@@ -595,7 +612,7 @@ const registrarUso: Register = on => {
       <Box flexDirection="column">
         <Text>
           <Text bold>Contexto </Text>
-          <Text dimColor>{m.percent === undefined ? '—' : `${m.percent} %`}</Text>
+          <Text dimColor>{m.percent === undefined ? '—' : `${m.percent} %${m.compacta === undefined ? '' : ' hacia compactar'}`}</Text>
         </Text>
         <Text color={COLOR_CATEGORIA.Messages}>{barra(m.percent)}</Text>
         {m.limites.map(l => (

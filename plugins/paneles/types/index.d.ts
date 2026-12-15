@@ -6,6 +6,8 @@ export type Categoria = { name: string; tokens: number; color: string; kind: 'us
 export type Medida = {
   tokens?: number
   window: number
+  /** Tokens en que la sesión se compacta sola (si es menor que `window`); `percent` va sobre esto. */
+  compacta?: number
   percent?: number
   limites: Limite[]
 }
