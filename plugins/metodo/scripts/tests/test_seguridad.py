@@ -1,6 +1,8 @@
 """Pruebas de seguridad.py y seguridad-auto.sh. Todo bajo carpetas temporales (CLAUDE_CONFIG_DIR y HOME):
 nunca toca la configuración real. `gh` queda fuera del PATH, así que GitHub nunca se consulta."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -11,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
@@ -20,6 +23,13 @@ SCRIPT = AQUI.parent / "seguridad.py"
 AUTO = AQUI.parent / "seguridad-auto.sh"
 VALOR = "valor-super-secreto-que-nunca-debe-aparecer-123"
 URL_CON_CLAVE = "https://usuario:otro-secreto-de-la-url@github.com/alguien/mi-repo.git"
+
+
+def cargar(ruta):
+    spec = importlib.util.spec_from_file_location(ruta.stem.replace("-", "_") + "_prueba", str(ruta))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 class Base(unittest.TestCase):
@@ -94,6 +104,10 @@ class Base(unittest.TestCase):
     def lista(self, repos):
         (self.metodo / "seguridad.json").write_text(json.dumps({"repos": repos}), encoding="utf-8")
 
+    def estados(self):
+        resumen = next((self.metodo / "seguridad").glob("*/resumen.json"))
+        return {i["id"]: i["estado"] for i in json.loads(resumen.read_text(encoding="utf-8"))["repos"][0]["items"]}
+
 
 class SeguridadPyTest(Base):
     def test_sin_lista_no_hace_nada_y_lo_dice(self):
@@ -110,6 +124,38 @@ class SeguridadPyTest(Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("todo bien ✓", out)
         self.assertTrue((self.metodo / "seguridad.resultado").read_text(encoding="utf-8").startswith("ok "))
+        estados = self.estados()
+        for cid in ("REPO-001", "ENV-001", "ENV-002", "GIT-001", "GIT-002"):
+            self.assertEqual(estados[cid], "PASS", cid)
+
+    def test_lo_que_no_se_pudo_mirar_no_da_ok_ni_tapa_lo_demas(self):
+        self.repo_sucio("otro-repo")
+        self.lista([{"ruta": "~/otro-repo"}])
+        m = cargar(SCRIPT)
+
+        def se_cae(*_):
+            raise PermissionError("no se puede leer")
+        m.permisos_env = se_cae
+        cfg, salida, res = self.metodo / "seguridad.json", self.metodo / "seguridad", self.metodo / "seguridad.resultado"
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()):
+            m.correr(cfg, salida)
+            con_fallas = res.read_text(encoding="utf-8")
+            for control in ("gitignore_env", "guardados_sensibles", "github", "flujos"):
+                setattr(m, control, lambda *_: m.item("X", "PASS", ""))
+            m.correr(cfg, salida)
+            solo_duda = res.read_text(encoding="utf-8")
+        self.assertRegex(con_fallas, r"^\d+ ✗ \(otro-repo: ")      # lo que encontraron los otros controles sigue
+        self.assertIn("1 sin poder comprobar (otro-repo: ENV-001)", con_fallas)
+        self.assertTrue(solo_duda.startswith("1 sin poder comprobar"), solo_duda)
+
+    @unittest.skipUnless(os.name == "nt", "las junctions son de Windows")
+    def test_no_sale_del_repo_por_una_junction(self):
+        r = self.repo_limpio("mi-repo")
+        afuera = self.home / "afuera"
+        afuera.mkdir()
+        (afuera / ".env").write_text("X=1\n")
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(r / "enlace"), str(afuera)], check=True, stdout=subprocess.DEVNULL)
+        self.assertEqual([p.parent.name for p in cargar(SCRIPT).archivos_env(r)], ["mi-repo"])
 
     def test_repo_con_problemas_los_marca_sin_mostrar_valores(self):
         self.repo_sucio("otro-repo")
@@ -191,26 +237,50 @@ class SeguridadPyTest(Base):
 
 class PermisosWindowsTest(unittest.TestCase):
     """La lectura de los permisos de Windows (SDDL); corre en todos los sistemas."""
-    def setUp(self):
-        spec = importlib.util.spec_from_file_location("seguridad_prueba", str(SCRIPT))
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+    YO = "S-1-5-21-1-2-3-1001"
+
+    def abierto(self, sddl, usuario=YO):
+        return cargar(SCRIPT).sddl_abierto(sddl, usuario)
 
     def test_solo_el_usuario_sistema_y_administradores_es_cerrado(self):
-        yo = "S-1-5-21-1-2-3-1001"
-        for d in ("D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;%s)" % yo, "D:P(A;;FA;;;OW)", "D:P",
-                  "D:(D;;FA;;;WD)(A;;FA;;;SY)"):   # negarle a «Todos» no abre nada
-            self.assertIs(self.m.sddl_abierto(d), False, d)
+        for d in ("D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;%s)" % self.YO, "D:P(A;;FA;;;OW)",
+                  "D:(D;;FA;;;WD)(A;;FA;;;SY)", "D:(A;;FA;;;SY)S:AI"):   # negarle a «Todos» no abre nada
+            self.assertIs(self.abierto(d), False, d)
 
     def test_un_grupo_general_es_abierto(self):
-        for quien in ("WD", "AU", "BU", "BG", "S-1-1-0", "S-1-5-21-1-2-3-513"):
-            self.assertIs(self.m.sddl_abierto("D:AI(A;ID;FA;;;SY)(A;ID;0x1200a9;;;%s)" % quien), True, quien)
-        self.assertIs(self.m.sddl_abierto('D:(XA;;FR;;;WD;(@User.x == "a"))'), True)
-        self.assertIs(self.m.sddl_abierto("D:NO_ACCESS_CONTROL"), True)
+        for quien in ("WD", "AU", "BU", "BG", "LG", "PU", "S-1-1-0", "S-1-5-113", "S-1-5-21-1-2-3-513", "S-1-5-21-1-2-3-501"):
+            self.assertIs(self.abierto("D:AI(A;ID;FA;;;SY)(A;ID;0x1200a9;;;%s)" % quien), True, quien)
+        self.assertIs(self.abierto('D:(XA;;FR;;;WD;(@User.x == "a"))'), True)
+        self.assertIs(self.abierto("D:(XA;;FR;;;SY;((@User.a == 1) && (@User.b == 2)))(A;;FA;;;WD)"), True)
+        self.assertIs(self.abierto("D:NO_ACCESS_CONTROL"), True)
 
-    def test_lo_que_no_se_entiende_no_cuenta_como_cerrado(self):
-        for d in ("", "O:SYG:SY", "cualquier cosa"):
-            self.assertIsNone(self.m.sddl_abierto(d), d)
+    def test_otra_persona_o_lo_que_no_se_entiende_no_cuenta_como_cerrado(self):
+        for d in ("", "O:SYG:SY", "cualquier cosa", "D:", "D:P", "D:(A;;FA;;;SY", "D:(A;;FA;;;SY)basura",
+                  "D:(??;;FA;;;SY)", "D:(A;;FA;;;SY)(A;;FA;;;S-1-5-21-1-2-3-1002)"):
+            self.assertIsNone(self.abierto(d), d)
+        self.assertIsNone(self.abierto("D:(A;;FA;;;%s)" % self.YO, None))   # sin saber quién es el usuario actual
+
+
+class SupervisorWindowsTest(unittest.TestCase):
+    def test_al_vencer_el_tope_corta_tambien_lo_que_lanzo(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "metodo"
+            d.mkdir()
+            (d / "seguridad.corriendo").mkdir()
+            marca, listo = d / "sigo-vivo", d / "listo"
+            nieto = ("import pathlib, time; pathlib.Path({!r}).touch(); time.sleep(8); pathlib.Path({!r}).touch()"
+                     .format(str(listo), str(marca)))
+            (Path(t) / "seguridad.py").write_text(
+                "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {!r}])\ntime.sleep(60)\n".format(nieto),
+                encoding="utf-8")
+            m = cargar(AQUI.parent / "seguridad-windows.py")
+            m.AQUI, m.TOPE = Path(t), 5
+            m.supervisar(d)
+            self.assertTrue(listo.exists(), "el proceso de prueba no llegó a arrancar")
+            self.assertIn("no terminó ✗", (d / "seguridad.resultado").read_text(encoding="utf-8"))
+            self.assertFalse((d / "seguridad.corriendo").exists())
+            time.sleep(8)
+            self.assertFalse(marca.exists())
 
 
 @unittest.skipUnless(BASH, SIN_BASH)
@@ -241,6 +311,9 @@ class SeguridadAutoTest(Base):
 
     @unittest.skipUnless(sys.platform == "darwin" or os.name == "nt", "el lanzador es para Mac y Windows")
     def test_corre_en_segundo_plano_y_avisa_una_sola_vez(self):
+        self.segundo_plano()
+
+    def segundo_plano(self):
         self.repo_sucio("otro-repo")
         self.lista([{"ruta": "~/otro-repo"}])
         self.assertEqual(self.auto(), [])           # lanza y no espera: no dice nada
@@ -300,8 +373,9 @@ class SeguridadWindowsTest(SeguridadAutoTest):
     def termino(self):
         return (self.metodo / "seguridad.resultado").exists() and not self.candado.exists()
 
-    test_corre_en_segundo_plano_y_avisa_una_sola_vez = (
-        SeguridadAutoTest.__dict__["test_corre_en_segundo_plano_y_avisa_una_sola_vez"])
+    def test_corre_en_segundo_plano_y_avisa_una_sola_vez(self):   # sin skip: simulada, corre también en Linux
+        self.segundo_plano()
+
     test_candado_de_un_proceso_muerto_se_libera = None   # acá el candado se libera por antigüedad (prueba de abajo)
 
     def test_candado_viejo_se_libera_y_el_nuevo_no(self):
@@ -315,6 +389,24 @@ class SeguridadWindowsTest(SeguridadAutoTest):
         self.auto()
         self.assertTrue(self.esperar(self.termino))
         self.assertTrue((self.metodo / "seguridad.resultado").read_text(encoding="utf-8").startswith("ok "))
+
+    def test_corrida_cortada_se_reintenta_al_otro_dia_y_no_espera_el_mes(self):
+        self.repo_limpio("mi-repo")
+        self.lista([{"ruta": "~/mi-repo"}])
+        ultimo, res = self.metodo / "seguridad.ultimo", self.metodo / "seguridad.resultado"
+
+        def hace(horas):
+            for p in (self.candado, ultimo):
+                os.utime(str(p), (time.time() - horas * 3600,) * 2)
+        self.candado.mkdir()
+        ultimo.write_text("")
+        hace(2)
+        self.auto()
+        self.assertTrue(self.candado.exists())       # hoy ya se probó: espera a mañana
+        self.assertFalse(res.exists())
+        hace(25)
+        self.auto()
+        self.assertTrue(self.esperar(lambda: self.termino() and res.read_text(encoding="utf-8").startswith("ok ")))
 
     def test_si_el_chequeo_se_cae_queda_un_aviso(self):
         self.repo_limpio("mi-repo")
@@ -330,8 +422,8 @@ class SeguridadWindowsTest(SeguridadAutoTest):
         self.lista([{"ruta": "~/mi-repo"}])
         proyecto = Path(self.tmp.name) / "proyecto"
         proyecto.mkdir()
-        (proyecto / "subprocess.py").write_text("raise SystemExit(9)\n")
-        (proyecto / "git.exe").write_bytes(b"no es un programa")
+        if os.name == "nt":   # un programa válido que no es git: si lo usara, REPO-001 no daría PASS
+            shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe"), str(proyecto / "git.exe"))
         antes = os.getcwd()
         os.chdir(str(proyecto))
         try:
@@ -339,6 +431,7 @@ class SeguridadWindowsTest(SeguridadAutoTest):
         finally:
             os.chdir(antes)
         self.assertTrue(self.esperar(self.termino))
+        self.assertEqual(self.estados()["REPO-001"], "PASS")
         self.assertTrue((self.metodo / "seguridad.resultado").read_text(encoding="utf-8").startswith("ok "))
 
 

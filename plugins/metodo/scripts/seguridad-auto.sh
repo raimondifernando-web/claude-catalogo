@@ -14,7 +14,8 @@ fi
 # Windows: sin herramientas de Apple ni os.fork; el mes, el candado y el segundo plano los maneja seguridad-windows.py.
 case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
   MINGW*|MSYS*|CYGWIN*)
-    [ -z "$(find "$D/seguridad.ultimo" -mmin -43200 2>/dev/null)" ] || exit 0   # no arranca Python si ya corrió este mes
+    # ya corrió este mes y no quedó nada a medias: ni siquiera arranca Python
+    [ ! -d "$L" ] && [ -n "$(find "$D/seguridad.ultimo" -mmin -43200 2>/dev/null)" ] && exit 0
     AQUI="$(cd "$(dirname "$0")" && pwd)"
     . "$AQUI/_python-windows.sh" 2>/dev/null || exit 0
     elegir_python_windows && "${PYC[@]}" -I "$AQUI/seguridad-windows.py" lanzar "$D" </dev/null >/dev/null 2>&1

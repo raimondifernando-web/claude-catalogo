@@ -11,6 +11,7 @@ El candado se libera por antigüedad y no mirando si el proceso vive: en Windows
 """
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from pathlib import Path
 MES = 30 * 24 * 3600
 TOPE = 900                  # 15 minutos, igual que en Mac
 CANDADO_VIEJO = TOPE + 300  # ninguna corrida sana dura tanto
+REINTENTO = 24 * 3600       # una corrida cortada se reintenta como mucho una vez por día
 AQUI = Path(__file__).resolve().parent
 
 
@@ -32,6 +34,14 @@ def edad(ruta):
     return e if e > -60 else float("inf")
 
 
+def anotar(d, texto):
+    """Deja la línea que seguridad-auto.sh muestra una vez al abrir."""
+    fd, tmp = tempfile.mkstemp(dir=str(d), prefix=".seguridad-")
+    with os.fdopen(fd, "wb") as f:
+        f.write((texto + "\n").encode("utf-8"))
+    os.replace(tmp, str(d / "seguridad.resultado"))
+
+
 def argumentos_de_fondo():
     if os.name != "nt":   # solo para las pruebas en Mac y Linux
         return [{"start_new_session": True}]
@@ -42,20 +52,23 @@ def argumentos_de_fondo():
 
 
 def lanzar(d):
-    e = edad(d / "seguridad.ultimo")
-    if e is not None and e < MES:
-        return 0
-    candado = d / "seguridad.corriendo"
+    ultimo, candado = edad(d / "seguridad.ultimo"), d / "seguridad.corriendo"
     e = edad(candado)
-    if e is not None and e > CANDADO_VIEJO:
+    if e is not None:   # se mira ANTES que el mes: uno viejo es una corrida que se cortó (PC apagada, Claude cerrado)
+        if e <= CANDADO_VIEJO or (ultimo is not None and ultimo < REINTENTO):
+            return 0    # sigue corriendo, o ya se probó hoy: el candado queda y mañana se reintenta
         viejo = d / "seguridad.corriendo.viejo.{}".format(os.getpid())
         try:
-            os.replace(str(candado), str(viejo))   # mover y después borrar: nunca se borra uno recién tomado
+            os.replace(str(candado), str(viejo))
         except OSError:
             return 0
         shutil.rmtree(str(viejo), ignore_errors=True)
+        # Se ve solo si el reintento también se corta: si termina, deja su propio resultado encima.
+        anotar(d, "el chequeo se cortó antes de terminar ✗ (se reintenta solo, una vez por día)")
+    elif ultimo is not None and ultimo < MES:
+        return 0
     try:
-        candado.mkdir()
+        candado.mkdir()   # dos aperturas a la vez: gana una. En el peor caso corren dos, y las dos solo leen
     except OSError:
         return 0
     (d / "seguridad.ultimo").touch()
@@ -69,7 +82,23 @@ def lanzar(d):
         except OSError:
             continue
     shutil.rmtree(str(candado), ignore_errors=True)
+    anotar(d, "el chequeo no pudo arrancar ✗")
     return 1
+
+
+def cortar(proceso):
+    """Corta el chequeo y lo que haya lanzado (un git trabado en un disco de red seguiría vivo)."""
+    try:
+        if os.name == "nt":
+            taskkill = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "taskkill.exe")
+            subprocess.run([taskkill, "/T", "/F", "/PID", str(proceso.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+        else:
+            os.killpg(proceso.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    proceso.kill()
+    proceso.wait(timeout=30)
 
 
 def supervisar(d):
@@ -80,8 +109,12 @@ def supervisar(d):
         banderas = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
         with os.fdopen(os.open(str(registro), banderas, 0o600), "wb") as log:
             entorno = dict(os.environ, CLAUDE_CONFIG_DIR=str(d.parent), NoDefaultCurrentDirectoryInExePath="1")
-            codigo = subprocess.run([sys.executable, "-I", str(AQUI / "seguridad.py"), "correr"], cwd=str(d), env=entorno,
-                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, timeout=TOPE, check=False).returncode
+            p = subprocess.Popen([sys.executable, "-I", str(AQUI / "seguridad.py"), "correr"], cwd=str(d), env=entorno,
+                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=os.name != "nt")
+            try:
+                codigo = p.wait(timeout=TOPE)
+            except subprocess.TimeoutExpired:
+                cortar(p)
     except (OSError, subprocess.TimeoutExpired):
         pass
     try:
@@ -90,10 +123,7 @@ def supervisar(d):
         hecho = False
     try:
         if codigo != 0 and not hecho:   # se cortó o falló sin dejar resultado: que se vea al abrir
-            fd, tmp = tempfile.mkstemp(dir=str(d), prefix=".seguridad-")
-            with os.fdopen(fd, "wb") as f:
-                f.write("el chequeo no terminó ✗ (detalle en {})\n".format(registro).encode("utf-8"))
-            os.replace(tmp, str(resultado))
+            anotar(d, "el chequeo no terminó ✗ (detalle en {})".format(registro))
     finally:
         shutil.rmtree(str(candado), ignore_errors=True)
     return 0
