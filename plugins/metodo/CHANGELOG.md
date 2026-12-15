@@ -1,5 +1,19 @@
 # metodo — qué cambia para vos
 
+## 0.88.0 — 2026-12-15
+**Tus reglas y las del método dejan de contradecirse.** Llega solo con el paquete; no hay nada que instalar. Ninguna regla tuya se toca sin tu sí.
+- **Una excepción tuya va en la misma línea de la regla.** Si una regla del método no te sirve como está, pedila como excepción: queda «18. … **Salvo, en tu caso:** …». Antes quedaban dos textos opuestos en lugares distintos y Claude podía seguir cualquiera. Al crearla te muestra qué regla vieja tuya dice lo mismo, para sacarla (con copia y tu sí). La misma excepción la leen el radar, la guía de modelos, el recordatorio de forma y las reglas que llegan al actuar.
+- **Aviso al escribir.** Si una sesión agrega a tu ficha global o a tus `rules/` una regla sobre un tema que el método ya cubre, frena una vez y ofrece tres salidas: ya existe, es una excepción tuya o es un pedido para el catálogo. Al reintentar, pasa.
+- **Aviso al actualizar.** Si el método cambia una regla que tiene una excepción tuya, te avisa una vez para que la releas. Si ese número pasa a ser otra regla, la excepción no se aplica y te lo dice.
+- **Lo que ya tenías escrito** aparece en un solo hallazgo del circuito de mejora («N reglas tuyas tocan un tema que el método ya cubre»), solo en la sesión que cuida tu ecosistema. No se mueve ni se borra nada solo.
+- **Seguridad.** Las reglas 2 (claves) y 3 (confirmar lo irreversible) no admiten excepción, y se rechaza un texto que nombre claves, datos de personas, comandos que pisan trabajo ajeno o saltear un OK. Esto es texto que Claude lee, no un candado: los frenos que sí son programa no leen excepciones.
+- **Cerrar una sesión espera a las hijas.** `/metodo:cerrar` soltaba una sesión hija que seguía trabajando, contra la regla 7. Ahora espera a que termine. La sesión nueva que reemplaza a la que se cierra sí se suelta, como antes; las que vos ya habías soltado no se tocan.
+- **El registro de IA con «no entrenar»** (`metodo/no-entrena.txt`, regla 18) se crea solo, vacío y explicado. Antes la regla citaba un archivo que podía no existir. Lo completás vos; ningún programa agrega una IA.
+- **Corrección:** si la ficha cambiaba dos veces en el mismo segundo, el segundo cambio se perdía sin aviso.
+- **Límite:** el aviso al escribir busca palabras, no entiende significados. Con 60 reglas inventadas que no había visto, acertó la regla exacta en 17 de 30, frenó en 21 de 30 y avisó de más en 1 de 30. Después se ajustó con esos mismos textos, así que esa es la cifra honesta. No mira las fichas de cada proyecto ni lo que se escribe por la terminal.
+- **Cómo volver atrás:** `mejora-reglas.py quitar-excepcion <N>`, o la variable `METODO_EXCEPCIONES=0` para apagar todas.
+- **Por qué:** un cliente sumó decenas de reglas propias y algunas chocaban con las del método. Pruebas: `test_excepciones.py`, `test_registro_no_entrena.py` y `test_cierre_mudanza.py` en la matriz Mac/Linux/Windows, más 10 pedidos reales a Sonnet con excepciones puestas: 5 de 5 la siguieron y 5 de 5 no aflojaron seguridad. Esos 10 le pasaron la ficha directo al modelo, no dentro de Claude Code.
+
 ## 0.87.1 — 2026-12-15
 **Windows: las copias de trabajo y `ramas-que-pisan` funcionan de verdad, y `unir-a-main` dice qué hacer en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
 - **Corrección:** la 0.86.0 decía que `unir-a-main` ya arrancaba en Windows. No era cierto: encontraba Python y se caía enseguida, porque usa piezas que Windows no tiene. Ahora sale con una línea: subí la rama, abrí el PR y usá `unir-pr`. No une directo a propósito: en Windows no hay con qué encerrar las pruebas ni una ventana de contraseña que una sesión no pueda imitar.
