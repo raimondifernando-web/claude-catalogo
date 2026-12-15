@@ -82,7 +82,7 @@ def get_git_info(project_path: str) -> dict:
 
     # Get modified files (unstaged)
     success, modified = run_cmd(
-        ["git", "diff", "--name-only"],
+        ["git", "-c", "core.quotepath=false", "diff", "--name-only"],
         cwd=project_path
     )
     if success and modified:
@@ -90,7 +90,7 @@ def get_git_info(project_path: str) -> dict:
 
     # Get staged files
     success, staged = run_cmd(
-        ["git", "diff", "--name-only", "--cached"],
+        ["git", "-c", "core.quotepath=false", "diff", "--name-only", "--cached"],
         cwd=project_path
     )
     if success and staged:
