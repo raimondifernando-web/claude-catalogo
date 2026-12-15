@@ -2,6 +2,7 @@
 Disparador: encadenado — python3 -m unittest discover -s scripts/tests."""
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,10 +12,9 @@ ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COM
 
 
 def git(cwd, *a):
-    return subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, check=True, env=ENV)
+    return subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, encoding="utf-8", check=True, env=ENV)
 
 
-@unittest.skipIf(os.name == "nt", "herramienta de Mac/Linux (git, rutas y bash propios); en Windows no se usa")
 class Copias(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory()
@@ -31,8 +31,8 @@ class Copias(unittest.TestCase):
         self.t.cleanup()
 
     def cdt(self, *args, cwd=None):
-        r = subprocess.run(["python3", str(SCRIPT), "--repo", str(cwd or self.repo / "proy"), *args], capture_output=True,
-                           text=True, env=ENV, cwd=cwd or self.repo)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(cwd or self.repo / "proy"), *args], capture_output=True,
+                           text=True, encoding="utf-8", env=ENV, cwd=cwd or self.repo)
         return r.returncode, r.stdout + r.stderr
 
     def test_nueva_vive_dentro_del_proyecto_y_git_la_ignora(self):

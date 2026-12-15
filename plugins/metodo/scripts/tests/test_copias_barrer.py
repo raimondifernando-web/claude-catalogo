@@ -15,10 +15,9 @@ VIEJO = str(int(time.time()) - 2 * 86400)   # commits de hace 2 días: pasan el 
 def sh(cwd, *args):
     env = dict(os.environ, GIT_AUTHOR_DATE=VIEJO, GIT_COMMITTER_DATE=VIEJO,
                GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True, env=env)
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, encoding="utf-8", check=True, env=env)
 
 
-@unittest.skipIf(os.name == "nt", "herramienta de Mac/Linux (git, rutas y bash propios); en Windows no se usa")
 class Barrer(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="test-copias-"))
@@ -46,7 +45,7 @@ class Barrer(unittest.TestCase):
 
     def correr(self, *extra):
         return subprocess.run([sys.executable, str(SCRIPT), "barrer", "--raiz", str(self.tmp / "Proyectos"), *extra],
-                              capture_output=True, text=True, cwd=str(self.tmp))
+                              capture_output=True, text=True, encoding="utf-8", cwd=str(self.tmp))
 
     def test_saca_unida_y_deja_la_que_tiene_trabajo(self):
         unida = self.copia("lista", unir=True)
@@ -93,7 +92,7 @@ class Barrer(unittest.TestCase):
         self.assertTrue(trabada.exists(), r.stdout)
         self.assertIn("0 copias sacadas", r.stdout)
         solo = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.proy), "limpiar", "--aplicar"],
-                              capture_output=True, text=True, cwd=str(self.tmp))
+                              capture_output=True, text=True, encoding="utf-8", cwd=str(self.tmp))
         self.assertIn("candado puesto a mano", solo.stdout)
 
     def test_no_corre_fsmonitor_de_un_repo_ajeno(self):
