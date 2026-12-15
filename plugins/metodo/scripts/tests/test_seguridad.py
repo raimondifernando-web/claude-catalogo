@@ -275,6 +275,7 @@ class SupervisorWindowsTest(unittest.TestCase):
                 encoding="utf-8")
             m = cargar(AQUI.parent / "seguridad-windows.py")
             m.AQUI, m.TOPE = Path(t), 5
+            self.addCleanup(os.chdir, os.getcwd())   # supervisar sale de la carpeta donde está parado
             m.supervisar(d)
             self.assertTrue(listo.exists(), "el proceso de prueba no llegó a arrancar")
             self.assertIn("no terminó ✗", (d / "seguridad.resultado").read_text(encoding="utf-8"))

@@ -23,6 +23,15 @@ ENTORNO_ORIGINAL = dict(os.environ)
 VERDE = {"veredicto": "verde", "frase": "cambio común", "quien": "revisor de prueba"}
 
 
+@unittest.skipUnless(os.name == "nt", "solo en Windows")
+class EnWindows(unittest.TestCase):
+    def test_dice_que_se_usa_el_pr_y_no_une_nada(self):
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT)], capture_output=True, encoding="utf-8", errors="replace")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("unir-pr ✗", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+
 def cargar():
     loader = importlib.machinery.SourceFileLoader("unir_a_main", str(SCRIPT))
     spec = importlib.util.spec_from_loader("unir_a_main", loader)
@@ -35,7 +44,7 @@ def sh(*cmd, cwd=None):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
 
 
-@unittest.skipIf(os.name == "nt", "unir-a-main es una herramienta de Mac/Linux (rutas, git y bash propios); en Windows no se usa")
+@unittest.skipIf(os.name == "nt", "unir-a-main es una herramienta de Mac/Linux (encierro y ventana de contraseña); en Windows se une por PR")
 class UnirAMain(unittest.TestCase):
     def setUp(self):
         self.m = cargar()

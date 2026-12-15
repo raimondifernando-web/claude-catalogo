@@ -2,6 +2,7 @@
 Disparador: encadenado — python3 -m unittest discover -s scripts/tests."""
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,10 +12,9 @@ ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COM
 
 
 def git(cwd, *a):
-    return subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, check=True, env=ENV)
+    return subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, encoding="utf-8", check=True, env=ENV)
 
 
-@unittest.skipIf(os.name == "nt", "herramienta de Mac/Linux (git, rutas y bash propios); en Windows no se usa")
 class Pisan(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory()
@@ -38,8 +38,8 @@ class Pisan(unittest.TestCase):
         git(self.repo, "checkout", "-q", "main")
 
     def correr(self, *args, tope="3"):
-        r = subprocess.run(["python3", str(SCRIPT), "--repo", str(self.repo), "--max", tope, *args],
-                           capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo), "--max", tope, *args],
+                           capture_output=True, text=True, encoding="utf-8")
         return r.returncode, r.stdout + r.stderr
 
     def test_otra_rama_sobre_un_archivo_grande_frena(self):
@@ -71,8 +71,8 @@ class Pisan(unittest.TestCase):
     def test_sin_tope_fijo_muchas_ramas_cortas_no_frenan(self):
         for i in range(5):
             self.rama(f"r{i}", f"f{i}.py", "z\n")
-        rc, out = subprocess.run(["python3", str(SCRIPT), "--repo", str(self.repo), "otro.py"], capture_output=True,
-                                 text=True).returncode, ""
+        rc, out = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo), "otro.py"], capture_output=True,
+                                 text=True, encoding="utf-8").returncode, ""
         self.assertEqual(rc, 0)
 
     def test_una_rama_larga_se_avisa_sin_frenar(self):
