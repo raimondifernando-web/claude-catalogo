@@ -5,6 +5,7 @@ Disparador: automático — corre en la matriz Mac/Linux/Windows de controles.ym
 """
 import importlib.util
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -60,6 +61,7 @@ class Auditor(unittest.TestCase):
 
     def test_borra_la_copia_temporal_aunque_git_la_deje_de_solo_lectura(self):
         t = Path(tempfile.mkdtemp(prefix="auditor-prueba-"))
+        self.addCleanup(shutil.rmtree, str(t), True)
         objeto = t / ".git" / "objects" / "ab" / "cd"
         objeto.parent.mkdir(parents=True)
         objeto.write_bytes(b"x")

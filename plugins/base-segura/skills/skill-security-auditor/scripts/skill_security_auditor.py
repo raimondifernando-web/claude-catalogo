@@ -966,6 +966,8 @@ def scan_skill(skill_path: Path) -> AuditReport:
 def borrar_temporal(carpeta):
     """Borra la copia temporal. En Windows git deja sus archivos de solo lectura y sin esto quedaban para siempre."""
     def sacar_solo_lectura(funcion, ruta, _error):
+        if os.path.islink(ruta):   # chmod seguiría el enlace y tocaría un archivo de afuera
+            return
         try:
             os.chmod(ruta, stat.S_IWRITE)
             funcion(ruta)
