@@ -198,10 +198,17 @@ def main(argv):
             return 0  # otra sesión está escribiendo: ella se encarga
         linea = sincronizar(plantilla, ficha)
         guia = "" if "✗" in linea else sincronizar_guia(ficha.parent, ficha)   # ficha con marcas rotas: no se toca nada
+        try:   # el registro de IA con «no entrenar»: nace vacío y explicado; si no se puede, la sesión arranca igual
+            import registro_no_entrena
+            registro = registro_no_entrena.asegurar(base)
+        except Exception:
+            registro = ""
     if guia:
         print(guia)
     if linea:
         print(linea)
+    if registro:
+        print(registro)
     nombre = aviso_nombre(ficha)
     if nombre:
         print(nombre)
