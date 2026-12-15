@@ -7,7 +7,7 @@ elegir_python_windows() {
   PYC=()
   local c
   for c in "python3" "python" "py -3"; do
-    if $c -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
+    if $c -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1 </dev/null; then   # </dev/null: la entrada es el pedido que espera el freno
       read -r -a PYC <<< "$c"
       return 0
     fi

@@ -148,6 +148,49 @@ class SeguridadPyTest(Base):
         self.assertIn("1 sin poder comprobar (otro-repo: ENV-001)", con_fallas)
         self.assertTrue(solo_duda.startswith("1 sin poder comprobar"), solo_duda)
 
+    def test_una_carpeta_que_no_se_puede_leer_no_da_ok(self):
+        self.repo_limpio("mi-repo")
+        m = cargar(SCRIPT)
+        real = os.walk
+
+        def con_una_cerrada(raiz, onerror=None, **kw):
+            if onerror:
+                onerror(PermissionError(13, "cerrada", str(Path(raiz) / "fotos" / "cerrada")))
+            return real(raiz, onerror=onerror, **kw)
+        spec = {"ruta": "~/mi-repo", "claves": ["NO_ESTA"], "distribucion": True}
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(m.os, "walk", con_una_cerrada):
+            items = m.revisar_repo(spec)["items"]
+        estados = {i["id"]: i["estado"] for i in items}
+        self.assertIn("cerrada", next(i for i in items if i["id"] == "ENV-001")["evidencia"])   # dice cuál, para poder arreglarla
+        self.assertEqual((estados["ENV-001"], estados["ENV-002"]), ("REVISAR", "REVISAR"))
+        self.assertEqual(estados["DIST-001"], "FLAG")   # lo encontrado vale aunque falte mirar una carpeta
+        sin = m.con_carpetas_sin_leer(m.item("DIST-001", "PASS", "0 archivo(s) .env"), [OSError("x")])
+        self.assertEqual(sin["estado"], "REVISAR")
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "permisos de Mac y Linux, sin ser root")
+    def test_carpeta_cerrada_de_verdad(self):
+        r = self.repo_limpio("mi-repo")
+        cerrada = r / "cerrada"
+        cerrada.mkdir()
+        cerrada.chmod(0)
+        sin_leer = []
+        try:
+            cargar(SCRIPT).archivos_env(r, sin_leer=sin_leer)
+        finally:
+            cerrada.chmod(0o700)
+        self.assertEqual(len(sin_leer), 1)
+
+    def test_a_mano_tampoco_usa_un_git_de_la_carpeta_actual(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+            cargar(SCRIPT)
+            self.assertEqual(os.environ.get("NoDefaultCurrentDirectoryInExePath"), "1")
+
+    def test_se_corta_solo_si_nadie_lo_corta(self):
+        codigo = "import importlib.util as u, time; s = u.spec_from_file_location('s', {!r}); m = u.module_from_spec(s); " \
+                 "s.loader.exec_module(m); m.tope_propio(0.5); time.sleep(60)".format(str(SCRIPT))
+        self.assertEqual(subprocess.run([sys.executable, "-c", codigo], timeout=40).returncode, 3)
+
     @unittest.skipUnless(os.name == "nt", "las junctions son de Windows")
     def test_no_sale_del_repo_por_una_junction(self):
         r = self.repo_limpio("mi-repo")
@@ -408,6 +451,31 @@ class SeguridadWindowsTest(SeguridadAutoTest):
         hace(25)
         self.auto()
         self.assertTrue(self.esperar(lambda: self.termino() and res.read_text(encoding="utf-8").startswith("ok ")))
+
+    def test_un_contador_que_no_se_puede_escribir_no_lo_frena(self):
+        m = cargar(AQUI.parent / "seguridad-windows.py")
+        (self.metodo / "seguridad.cortes").mkdir()
+        self.assertEqual(m.cortes_seguidos(self.metodo), 1)
+
+    def test_tras_tres_cortes_seguidos_espera_al_mes(self):
+        m = cargar(AQUI.parent / "seguridad-windows.py")
+        ultimo, res = self.metodo / "seguridad.ultimo", self.metodo / "seguridad.resultado"
+        lanzados = []
+        with mock.patch.object(m.subprocess, "Popen", lambda *a, **k: lanzados.append(a)):   # nunca llega a correr: se corta
+            for _ in range(4):
+                m.lanzar(self.metodo)
+                for p in (self.candado, ultimo):
+                    if p.exists():
+                        os.utime(str(p), (time.time() - 25 * 3600,) * 2)
+        self.assertEqual(len(lanzados), 3)
+        self.assertFalse(self.candado.exists())
+        self.assertIn("3 veces seguidas", res.read_text(encoding="utf-8"))
+        with mock.patch.object(m.subprocess, "Popen", lambda *a, **k: lanzados.append(a)):
+            m.lanzar(self.metodo)
+            self.assertEqual(len(lanzados), 3)
+            os.utime(str(ultimo), (time.time() - 31 * 24 * 3600,) * 2)
+            m.lanzar(self.metodo)
+        self.assertEqual(len(lanzados), 4)
 
     def test_si_el_reintento_tambien_falla_lo_dice(self):
         self.lista([{"ruta": "~/no-importa"}])
