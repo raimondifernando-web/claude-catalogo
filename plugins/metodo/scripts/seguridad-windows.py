@@ -34,6 +34,15 @@ def edad(ruta):
     return e if e > -60 else float("inf")
 
 
+def marca_de(ruta):
+    """Identifica esta versión del archivo (cambia cada vez que se reemplaza), o None si no existe."""
+    try:
+        s = ruta.stat()
+    except OSError:
+        return None
+    return s.st_mtime_ns, s.st_ino
+
+
 def anotar(d, texto):
     """Deja la línea que seguridad-auto.sh muestra una vez al abrir."""
     fd, tmp = tempfile.mkstemp(dir=str(d), prefix=".seguridad-")
@@ -103,7 +112,7 @@ def cortar(proceso):
 
 def supervisar(d):
     candado, resultado, registro = d / "seguridad.corriendo", d / "seguridad.resultado", d / "seguridad.log"
-    inicio = time.time()
+    antes = marca_de(resultado)   # lanzar pudo dejar recién su propio aviso: ese no cuenta como resultado del chequeo
     codigo = 1
     try:
         banderas = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
@@ -118,11 +127,7 @@ def supervisar(d):
     except (OSError, subprocess.TimeoutExpired):
         pass
     try:
-        hecho = resultado.stat().st_mtime >= inicio - 1
-    except OSError:
-        hecho = False
-    try:
-        if codigo != 0 and not hecho:   # se cortó o falló sin dejar resultado: que se vea al abrir
+        if codigo != 0 and marca_de(resultado) in (None, antes):   # se cortó o falló sin dejar resultado: que se vea al abrir
             anotar(d, "el chequeo no terminó ✗ (detalle en {})".format(registro))
     finally:
         shutil.rmtree(str(candado), ignore_errors=True)

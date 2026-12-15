@@ -408,6 +408,17 @@ class SeguridadWindowsTest(SeguridadAutoTest):
         self.auto()
         self.assertTrue(self.esperar(lambda: self.termino() and res.read_text(encoding="utf-8").startswith("ok ")))
 
+    def test_si_el_reintento_tambien_falla_lo_dice(self):
+        self.lista([{"ruta": "~/no-importa"}])
+        (self.metodo / "seguridad").write_text("")   # no puede escribir los informes
+        self.candado.mkdir()
+        (self.metodo / "seguridad.ultimo").write_text("")
+        for p in (self.candado, self.metodo / "seguridad.ultimo"):
+            os.utime(str(p), (time.time() - 25 * 3600,) * 2)
+        self.auto()
+        self.assertTrue(self.esperar(self.termino))
+        self.assertIn("no terminó ✗", (self.metodo / "seguridad.resultado").read_text(encoding="utf-8"))
+
     def test_si_el_chequeo_se_cae_queda_un_aviso(self):
         self.repo_limpio("mi-repo")
         self.lista([{"ruta": "~/mi-repo"}])

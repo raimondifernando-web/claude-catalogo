@@ -234,7 +234,7 @@ def guardados_sensibles(raiz):
         return item("GIT-002", "REVISAR", "no pude consultar git")
     rutas = [x for x in r.stdout.decode("utf-8", "replace").split("\0") if x]
     def sensible(ruta):
-        n = Path(ruta).name
+        n = Path(ruta).name.lower()
         return (es_archivo_de_claves(n) or n.endswith((".key", ".pem", ".p12", ".pfx", ".jks")) or
                 n.startswith(("id_rsa", "id_ed25519", "id_ecdsa")) or n == "credentials.json")
     n = sum(sensible(x) for x in rutas)
