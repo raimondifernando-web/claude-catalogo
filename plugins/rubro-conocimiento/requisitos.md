@@ -13,3 +13,15 @@
 Ninguna pide claves en archivos ni en el chat.
 
 **En Windows** nada de esto depende de la Mac: las notas son archivos y las herramientas corren con Node.js (`winget install --id OpenJS.NodeJS.LTS -e`). Sin probar todavía en una computadora con Windows.
+
+### Dejar la sincronización de Obsidian prendida en Windows
+Solo si usás `obsidian-headless` **sin** la app de Obsidian: las dos sincronizando la misma bóveda en la misma computadora chocan.
+1. Hacé una copia de la bóveda y probá una vez a mano: `ob sync --path "C:\Users\<vos>\Notas"`.
+2. Tecla Windows + R, escribí `shell:startup` y Enter: se abre la carpeta de lo que arranca con tu sesión.
+3. Creá ahí un archivo `obsidian-sync.cmd` con esta línea (cambiá la ruta):
+   ```
+   start "Obsidian Sync" /min cmd /c ob sync --path "C:\Users\<vos>\Notas" --continuous
+   ```
+4. Doble clic para prenderlo ahora. Queda una ventana minimizada: cerrarla lo apaga. Para que no arranque más, borrá el archivo.
+
+Claude te lo puede armar, siempre con tu «sí»: es algo que arranca solo en tu computadora. No necesita permisos de administrador.

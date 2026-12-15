@@ -1,0 +1,13 @@
+--- a/scripts/design_token_generator.py
++++ b/scripts/design_token_generator.py
+@@ -61,9 +61,7 @@
+                 },
+                 'warning': {
+                     'base': '#F59E0B',
+-                    'light': '#FBB
+-
+-D24',
++                    'light': '#FBBF24',
+                     'dark': '#D97706',
+                     'contrast': '#FFFFFF'
+                 },

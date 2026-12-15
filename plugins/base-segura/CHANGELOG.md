@@ -1,8 +1,11 @@
 # base-segura
 
-## 0.14.10 — 2026-12-15
+## 0.14.13 — 2026-12-15
 **`markitdown`, `excel-analysis` y el auditor saben qué hacer en Windows.** Si falta un programa, Claude propone el comando de Windows y lo corre con tu «sí», en vez de mandarte a las herramientas de Apple.
 - **Corregido también para Mac:** los requisitos decían instalar `markitdown` con `pip`, que trae una versión vieja que no sirve. Lo instala «Poner todo al día».
+
+## 0.14.10 — 2026-12-15
+**`session-handoff` muestra bien los nombres de archivo con acentos, eñes o espacios.** Llega solo con el paquete; no hay nada que hacer.
 
 ## 0.14.9 — 2026-12-15
 **Windows: los traspasos de sesión con acentos y el auditor de skills funcionan igual que en Mac.** Llega solo con el paquete; no hay nada que hacer.

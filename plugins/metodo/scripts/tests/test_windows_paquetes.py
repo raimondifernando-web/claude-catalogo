@@ -4,6 +4,7 @@ Disparador: automático — corre en la matriz Mac/Linux/Windows de controles.ym
 única carpeta de pruebas que corre en la matriz.
 """
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -164,6 +165,37 @@ class ChequeoDelEquipo(unittest.TestCase):
         bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
         self.assertTrue(bash.exists(), bash)
         self.revisar(str(bash), dict(os.environ))
+
+
+class ProgramasDeOtrosAutores(unittest.TestCase):
+    """No se tocan uno por uno: andan con el ajuste PYTHONUTF8=1 que pone metodo (ajustes-windows.py)."""
+    def con_el_ajuste(self, script, *args, cwd):
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONIOENCODING"}
+        r = subprocess.run([sys.executable, str(script), *args], cwd=str(cwd), env=dict(env, PYTHONUTF8="1"),
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_todos_los_programas_de_python_compilan(self):
+        for f in sorted(PLUGINS.glob("*/skills/**/*.py")):
+            with self.subTest(str(f.relative_to(PLUGINS))):
+                compile(f.read_bytes(), str(f), "exec", dont_inherit=True)
+
+    def test_el_generador_de_colores_corre(self):
+        with tempfile.TemporaryDirectory() as t:
+            guion = PLUGINS / "escala-diseno-video" / "skills" / "ui-design-system" / "scripts" / "design_token_generator.py"
+            self.assertIn("#FBBF24", self.con_el_ajuste(guion, "#0066CC", "modern", "json", cwd=t))
+
+    def test_el_analisis_de_campanas_lee_nombres_con_acentos(self):
+        skill = MARKETING / "campaign-analytics"
+        datos = json.loads((skill / "assets" / "sample_campaign_data.json").read_text(encoding="utf-8"))
+        datos["campaigns"][0]["name"] = "Campaña de otoño ✓"
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "campañas.json").write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+            for nombre in ("attribution_analyzer", "funnel_analyzer", "campaign_roi_calculator"):
+                with self.subTest(nombre):
+                    salida = self.con_el_ajuste(skill / "scripts" / (nombre + ".py"), "campañas.json", cwd=t)
+            self.assertIn("Campaña de otoño ✓", salida)
 
 
 class Marketing(unittest.TestCase):

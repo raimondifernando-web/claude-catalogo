@@ -19,7 +19,7 @@ def git(cwd, *args):
 
 
 def correr(cwd):
-    return subprocess.run([sys.executable, SCRIPT, cwd], capture_output=True, text=True)
+    return subprocess.run([sys.executable, SCRIPT, cwd], capture_output=True, encoding="utf-8")
 
 
 class ClavesEnHistorial(unittest.TestCase):

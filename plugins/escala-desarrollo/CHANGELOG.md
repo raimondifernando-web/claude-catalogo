@@ -1,10 +1,14 @@
 # escala-desarrollo
 
-## 0.16.1 — 2026-12-15
-**Probar tu app y buscar claves viejas, también en Windows.** Llega solo con el paquete.
+## 0.16.2 — 2026-12-15
+**Probar tu app, también en Windows.** Llega solo con el paquete.
 - `webapp-testing`: al terminar, en Windows el servidor de prueba quedaba prendido y ocupaba el puerto. Ahora se corta entero.
-- `revision-seguridad`, **también en Mac**: la búsqueda de claves salteaba, sin avisar, los archivos con acentos o ñ en el nombre («contraseñas.txt»). Corregido. Si la usaste antes en un proyecto con nombres así, volvé a correrla.
-- `revision-seguridad`: la búsqueda de claves en el historial se caía en Windows con acentos o emojis.
+- `requisitos.md` nuevo: qué necesita cada skill, en Mac y en Windows, y qué falta probar.
+
+## 0.16.1 — 2026-12-15
+**`revision-seguridad`: la revisión del historial es más completa y avisa si no pudo terminar.** Llega solo con el paquete.
+- **Qué conviene hacer:** si ya revisaste un proyecto, pedí la revisión de nuevo con esta versión.
+- **Qué cambia:** si la revisión no pudo mirar todo el historial (git falla, la copia es parcial o hay más de 2000 cambios), ahora dice «INCOMPLETO» en vez de dar un resumen. En Windows los acentos salen bien.
 
 ## 0.16.0 — 2026-12-07
 **El investigador de papers científicos busca mejor.** `scientific-literature-researcher` ahora busca primero en el índice de papers de Firecrawl (PubMed, bioRxiv, medRxiv y arXiv), después en PubMed si tenés instalado el paquete oficial de salud, y recién al final en la web. Para una revisión de literatura completa usa la skill nueva `firecrawl-research-papers` (de Firecrawl, auditada). Si no tenés Firecrawl conectado, sigue funcionando como antes, con la web. Se aplica solo con la actualización.

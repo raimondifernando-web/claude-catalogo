@@ -44,6 +44,15 @@ class Copias(unittest.TestCase):
         self.assertTrue((self.repo / "proy" / ".worktrees" / "tema1" / "proy" / "a.py").exists())
         self.assertEqual(git(self.repo, "status", "--porcelain").stdout.strip(), "")   # no ensucia el repo
 
+    def test_el_tema_no_puede_sacar_la_copia_de_su_carpeta(self):
+        antes = sorted(p.name for p in self.repo.parent.iterdir())
+        for tema in ("..\\x", "a\\b", "a/b", "..", "C:x", "CON", "nul", "com1", "aux.txt", "obra."):
+            with self.subTest(tema=tema):
+                rc, out = self.cdt("nueva", tema)
+                self.assertNotEqual(rc, 0)
+                self.assertIn("Falta: el tema", out)
+        self.assertEqual(sorted(p.name for p in self.repo.parent.iterdir()), antes)
+
     def test_listar_marca_las_sueltas_y_el_trabajo_sin_unir(self):
         self.cdt("nueva", "tema1")
         suelta = self.repo.parent / "suelta"

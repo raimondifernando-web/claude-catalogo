@@ -38,8 +38,7 @@ concurrency:
 
 jobs:
   cambios:
-    # Decide si el PR toca el plugin `metodo`, sus controles o los programas de otros paquetes con prueba en Windows
-    # (test_windows_paquetes.py). Ante CUALQUIER duda o error manda correr todo.
+    # Decide si el PR toca el plugin `metodo` (o sus controles). Ante CUALQUIER duda o error manda correr todo.
     name: cambios
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -56,7 +55,7 @@ jobs:
           EVENTO: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           CABEZA: ${{ github.event.pull_request.head.sha }}
-          PATRON: '^(plugins/metodo/|plugins/(base-segura|escala-desarrollo|escala-diseno-video|rubro-marketing)/skills/.+/scripts/|scripts/chequeo\.sh$|scripts/radar-fuentes\.py$|scripts/estable-avanzar\.py$|scripts/controles\.sh$|\.github/workflows/(vigia-tests|estable|controles)\.yml$|\.github/rulesets/)'
+          PATRON: '^(plugins/metodo/|scripts/radar-fuentes\.py$|scripts/estable-avanzar\.py$|scripts/controles\.sh$|\.github/workflows/(vigia-tests|estable|controles)\.yml$|\.github/rulesets/)'
         run: |
           set +e   # GitHub corre `bash -e`: un «grep no encontró» (código 1) no puede cortar el script, se mira abajo
           corre=true   # por defecto, correr todo: solo un «no toca nada de esto» comprobado lo apaga

@@ -38,11 +38,16 @@ for _flujo in (sys.stdin, sys.stdout, sys.stderr):
     except Exception:
         pass
 import tempfile
+import threading
 from pathlib import Path
+
+# Windows busca programas primero en la carpeta actual: un «git» dejado en un proyecto ajeno no se tiene que ejecutar
+os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 ESTADOS = ("PASS", "FLAG", "REVISAR", "NA")
 SALTEAR = {".git", "node_modules", ".venv", "venv", "__pycache__", "graphify-out", ".next", "dist", "build"}
 EJEMPLOS = {".env.example", ".env.sample", ".env.template", ".env.dist"}
+TOPE_PROPIO = 1200   # 20 minutos: más que los 15 de quien lo lanza, que es quien avisa
 QUE_ES = {
     "REPO-001": "no encontré la carpeta o no es un repositorio",
     "ENV-001": "archivos de claves con permisos abiertos",
@@ -86,9 +91,11 @@ def es_union_de_windows(ruta):
         return False
 
 
-def archivos_env(raiz, saltear=SALTEAR):
+def archivos_env(raiz, saltear=SALTEAR, sin_leer=None):
+    """Los archivos de claves del repo. `sin_leer`: lista donde se anota cada carpeta que no se pudo abrir (os.walk la saltea callado)."""
     hallados = []
-    for carpeta, subcarpetas, archivos in os.walk(str(raiz), followlinks=False):
+    for carpeta, subcarpetas, archivos in os.walk(str(raiz), followlinks=False,
+                                                onerror=None if sin_leer is None else sin_leer.append):
         subcarpetas[:] = [d for d in subcarpetas
                           if d not in saltear and not es_union_de_windows(os.path.join(carpeta, d))]
         for a in archivos:
@@ -292,6 +299,16 @@ def probar(ids, control, *args):
         return [item(c, "REVISAR", "no pude comprobarlo (permisos o archivos raros)") for c in ids]
 
 
+def con_carpetas_sin_leer(it, sin_leer):
+    """Con carpetas sin abrir no se puede decir «está bien», «no hay» ni «falta»; un problema encontrado sí vale igual."""
+    if not sin_leer or (it["estado"] == "FLAG" and it["id"] != "ENV-002") or (it["estado"] == "PASS" and it["id"] == "ENV-002"):
+        return it
+    cual = os.path.basename(getattr(sin_leer[0], "filename", None) or "")
+    cual = "".join(c if c.isprintable() else " " for c in cual)[:60]   # el nombre es ajeno y se muestra al abrir
+    return item(it["id"], "REVISAR", "{}; {} carpeta(s) no se pudieron leer{}".format(
+        it["evidencia"], len(sin_leer), " (por ejemplo «{}»)".format(cual) if cual else ""))
+
+
 def revisar_repo(spec):
     raiz = Path(os.path.expanduser(str(spec.get("ruta", "")))).resolve()
     nombre = str(spec.get("nombre") or raiz.name)
@@ -300,12 +317,17 @@ def revisar_repo(spec):
     claves = [str(c) for c in spec.get("claves", []) if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(c))]
 
     def para_repartir():
-        todos = archivos_env(raiz, saltear={".git", "node_modules"})   # dist/ y build/ son justo lo que se reparte
-        return item("DIST-001", "FLAG" if todos else "PASS", "{} archivo(s) .env".format(len(todos)))
+        sin_leer = []
+        todos = archivos_env(raiz, {".git", "node_modules"}, sin_leer)   # dist/ y build/ son justo lo que se reparte
+        return con_carpetas_sin_leer(item("DIST-001", "FLAG" if todos else "PASS", "{} archivo(s) .env".format(len(todos))), sin_leer)
+
+    def de_los_env(control, *args):
+        sin_leer = []
+        return con_carpetas_sin_leer(control(archivos_env(raiz, sin_leer=sin_leer), *args), sin_leer)
 
     items = [item("REPO-001", "PASS", "repositorio encontrado")]
-    items += probar(["ENV-001"], lambda: permisos_env(archivos_env(raiz)))
-    items += probar(["ENV-002"], lambda: claves_por_nombre(archivos_env(raiz) if claves else [], claves))
+    items += probar(["ENV-001"], de_los_env, permisos_env)
+    items += probar(["ENV-002"], de_los_env, claves_por_nombre, claves) if claves else [claves_por_nombre([], [])]
     items += probar(["GIT-001"], gitignore_env, raiz)
     items += probar(["GIT-002"], guardados_sensibles, raiz)
     items += probar(["GH-001"], github, raiz, bool(spec.get("publico")))
@@ -423,12 +445,20 @@ def agregar(cfg, ruta, claves, publico, distribucion):
     return 0
 
 
+def tope_propio(segundos):
+    """Se corta solo: si quien lo lanzó ya no está para cortarlo (Claude cerrado, sesión terminada), no queda colgado."""
+    t = threading.Timer(segundos, os._exit, (3,))
+    t.daemon = True
+    t.start()
+
+
 def main(argv):
     if not argv or argv[0] not in ("correr", "agregar"):
         print(__doc__); return 2
     base = base_config()
     cfg = base / "seguridad.json"
     if argv[0] == "correr":
+        tope_propio(TOPE_PROPIO)
         return correr(cfg, base / "seguridad")
     args = argv[1:]
     if not args or args[0].startswith("--"):
