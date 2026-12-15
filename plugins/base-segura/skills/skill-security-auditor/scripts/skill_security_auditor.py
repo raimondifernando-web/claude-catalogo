@@ -721,7 +721,7 @@ def scan_dependencies(skill_path: Path, report: AuditReport):
     req_file = skill_path / "requirements.txt"
     if req_file.exists():
         try:
-            lines = req_file.read_text().split("\n")
+            lines = req_file.read_text(encoding="utf-8", errors="replace").split("\n")
         except Exception:
             return
 
@@ -963,6 +963,23 @@ def scan_skill(skill_path: Path) -> AuditReport:
     return report
 
 
+def borrar_temporal(carpeta):
+    """Borra la copia temporal. En Windows git deja sus archivos de solo lectura y sin esto quedaban para siempre."""
+    def sacar_solo_lectura(funcion, ruta, _error):
+        if os.path.islink(ruta):   # chmod seguiría el enlace y tocaría un archivo de afuera
+            return
+        try:
+            os.chmod(ruta, stat.S_IWRITE)
+            funcion(ruta)
+        except OSError:
+            pass
+
+    if os.name == "nt":
+        shutil.rmtree(carpeta, onerror=sacar_solo_lectura)  # noqa: SEC-AUDITOR
+    else:
+        shutil.rmtree(carpeta, ignore_errors=True)  # noqa: SEC-AUDITOR
+
+
 def clone_repo(url: str, skill_name: Optional[str] = None, cleanup: bool = False):
     """Clone a git repo to a temp directory and return the skill path."""
     tmp_dir = tempfile.mkdtemp(prefix="skill-audit-")
@@ -972,10 +989,12 @@ def clone_repo(url: str, skill_name: Optional[str] = None, cleanup: bool = False
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
     except subprocess.CalledProcessError as e:
         print(f"Error cloning {url}: {e.stderr}", file=sys.stderr)
-        shutil.rmtree(tmp_dir, ignore_errors=True)  # noqa: SEC-AUDITOR
+        borrar_temporal(tmp_dir)
         sys.exit(1)
 
     if skill_name:
@@ -987,7 +1006,7 @@ def clone_repo(url: str, skill_name: Optional[str] = None, cleanup: bool = False
                 skill_path = matches[0]
             else:
                 print(f"Skill '{skill_name}' not found in repo", file=sys.stderr)
-                shutil.rmtree(tmp_dir, ignore_errors=True)  # noqa: SEC-AUDITOR
+                borrar_temporal(tmp_dir)
                 sys.exit(1)
     else:
         skill_path = Path(tmp_dir)
@@ -1103,7 +1122,7 @@ def main():
 
     finally:
         if cleanup_dir:
-            shutil.rmtree(cleanup_dir, ignore_errors=True)  # noqa: SEC-AUDITOR
+            borrar_temporal(cleanup_dir)
 
 
 if __name__ == "__main__":

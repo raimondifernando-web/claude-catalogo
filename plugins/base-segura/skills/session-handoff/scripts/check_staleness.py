@@ -14,12 +14,21 @@ Usage:
     python check_staleness.py .claude/handoffs/2024-01-15-143022-auth.md
 """
 
+from __future__ import annotations   # anda también con el Python 3.9 de Apple
+
 import os
 import re
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+
+
+for _f in (sys.stdout, sys.stderr):  # Windows: la consola cp1252 no tiene todos los acentos ni emojis y el programa se caía
+    try:
+        _f.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 
 def run_cmd(cmd: list[str], cwd: str = None) -> tuple[bool, str]:
@@ -29,6 +38,8 @@ def run_cmd(cmd: list[str], cwd: str = None) -> tuple[bool, str]:
             cmd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             cwd=cwd,
             timeout=10
         )
@@ -39,7 +50,7 @@ def run_cmd(cmd: list[str], cwd: str = None) -> tuple[bool, str]:
 
 def parse_handoff_metadata(filepath: str) -> dict:
     """Extract metadata from a handoff file."""
-    content = Path(filepath).read_text()
+    content = Path(filepath).read_text(encoding="utf-8", errors="replace")
     metadata = {
         "created": None,
         "branch": None,

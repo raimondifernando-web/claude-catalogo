@@ -19,6 +19,13 @@ import re
 import sys
 from pathlib import Path
 
+
+for _f in (sys.stdout, sys.stderr):  # Windows: la consola cp1252 no tiene todos los acentos ni emojis y el programa se caía
+    try:
+        _f.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # Secret detection patterns
 SECRET_PATTERNS = [
     (r'["\']?[a-zA-Z_]*api[_-]?key["\']?\s*[:=]\s*["\'][^"\']{10,}["\']', "API key"),
@@ -202,7 +209,7 @@ def validate_handoff(filepath: str) -> dict:
     if not path.exists():
         return {"error": f"File not found: {filepath}"}
 
-    content = path.read_text()
+    content = path.read_text(encoding="utf-8", errors="replace")
     base_path = path.parent.parent.parent  # Go up from .claude/handoffs/
 
     # Run checks
