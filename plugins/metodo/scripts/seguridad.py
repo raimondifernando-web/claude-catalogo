@@ -3,7 +3,7 @@
 
 Qué mira en cada repositorio de tu lista (nunca muestra el valor de una clave: solo nombres, conteos y estados):
   REPO-001  la carpeta existe y es un repositorio git
-  ENV-001   los archivos de claves (.env y parecidos) tienen permisos solo para vos (600)
+  ENV-001   los archivos de claves (.env y parecidos) tienen permisos solo para vos (600; en Windows, cerrados a otras cuentas)
   ENV-002   las claves que anotaste están (se cuentan por NOMBRE; el valor no se lee)
   GIT-001   el .gitignore deja afuera los archivos .env
   GIT-002   no hay archivos de claves guardados en el repositorio (.env, .pem, .key, id_rsa, credentials.json…)
@@ -72,25 +72,123 @@ def git(raiz, *args):
 
 
 def es_archivo_de_claves(nombre):
+    nombre = nombre.lower()   # en Windows y Mac las mayúsculas no distinguen archivos
     if nombre in EJEMPLOS:
         return False
     return nombre == ".env" or nombre.startswith(".env.") or nombre.endswith(".env")
 
 
+def es_union_de_windows(ruta):
+    """Una «junction» de Windows lleva a otra carpeta, quizás fuera del repo; antes de Python 3.12 os.walk entra igual."""
+    try:
+        return getattr(os.lstat(ruta), "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+    except OSError:
+        return False
+
+
 def archivos_env(raiz, saltear=SALTEAR):
     hallados = []
     for carpeta, subcarpetas, archivos in os.walk(str(raiz), followlinks=False):
-        subcarpetas[:] = [d for d in subcarpetas if d not in saltear]
+        subcarpetas[:] = [d for d in subcarpetas
+                          if d not in saltear and not es_union_de_windows(os.path.join(carpeta, d))]
         for a in archivos:
             p = Path(carpeta) / a
-            if es_archivo_de_claves(a) and p.is_file() and not p.is_symlink():
+            if es_archivo_de_claves(a) and not p.is_symlink() and p.is_file():
                 hallados.append(p)
     return hallados
+
+
+# Windows no tiene permisos 600: cada archivo lleva una lista de quién entra (formato SDDL).
+# Pueden entrar sin problema: el sistema, los administradores (también los del dominio) y el dueño; más el usuario actual.
+CUENTAS_PROPIAS = {"SY", "BA", "LA", "DA", "EA", "OW", "CO", "S-1-5-18", "S-1-5-32-544"}
+# Grupos «cualquiera»: Todos, Usuarios (autenticados, avanzados, del dominio), Invitados, Anónimo, Interactivo, Red.
+GRUPOS_ABIERTOS = {"WD", "AU", "BU", "BG", "LG", "PU", "AN", "IU", "NU", "DU", "DG", "S-1-1-0", "S-1-5-11", "S-1-5-7",
+                   "S-1-5-4", "S-1-5-2", "S-1-5-113", "S-1-5-32-545", "S-1-5-32-546", "S-1-5-32-547"}
+
+
+def entradas_sddl(sddl):
+    """Las entradas de «D:…(…)(…)», o None si algo no se lee completo (nunca se adivina)."""
+    m = re.match(r"D:[A-Z_]*", sddl)
+    if not m:
+        return None
+    resto, entradas = sddl[m.end():], []
+    while resto.startswith("("):
+        nivel = fin = 0
+        for n, c in enumerate(resto):
+            nivel += (c == "(") - (c == ")")
+            if nivel == 0:
+                fin = n
+                break
+        if not fin:
+            return None
+        entradas.append(resto[1:fin])
+        resto = resto[fin + 1:]
+    return entradas if entradas and (not resto or resto.startswith("S:")) else None
+
+
+def sddl_abierto(sddl, usuario):
+    """True: entra un grupo general. False: solo el usuario, el sistema y los administradores. None: no se sabe."""
+    if sddl.startswith("D:") and "NO_ACCESS_CONTROL" in sddl.split("(", 1)[0]:
+        return True
+    entradas = entradas_sddl(sddl)
+    if entradas is None:
+        return None
+    duda = False
+    for entrada in entradas:
+        campos = entrada.split(";")
+        if len(campos) >= 6 and campos[0] in ("D", "OD", "XD", "ZD"):   # negar no abre nada
+            continue
+        if len(campos) < 6 or campos[0] not in ("A", "OA", "XA", "ZA"):
+            duda = True
+            continue
+        quien = campos[5]
+        if quien in GRUPOS_ABIERTOS or re.fullmatch(r"S-1-5-21-[0-9-]+-(501|513|514)", quien):
+            return True
+        if quien not in CUENTAS_PROPIAS and quien != usuario:   # otra persona u otro grupo: que lo mire alguien
+            duda = True
+    return None if duda else False
+
+
+def de_windows(programa):
+    """Ruta completa de un programa de Windows: nunca se busca por nombre."""
+    return os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", programa)
+
+
+def usuario_windows():
+    """El identificador (SID) del usuario actual, o None."""
+    try:
+        r = subprocess.run([de_windows("whoami.exe"), "/user", "/fo", "csv", "/nh"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(rb'"(S-1-[0-9-]+)"\s*$', r.stdout)
+    return m.group(1).decode("ascii") if m and r.returncode == 0 else None
+
+
+def abierto_en_windows(ruta, usuario):
+    """Le pregunta a icacls de Windows quién puede entrar al archivo. No lee el contenido. None = no se pudo saber."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="seguridad-") as t:
+            salida = os.path.join(t, "acl")
+            r = subprocess.run([de_windows("icacls.exe"), str(ruta), "/save", salida, "/q"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+            with open(salida, "rb") as f:
+                texto = f.read().decode("utf-16-le", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lineas = [x.strip() for x in texto.splitlines() if x.strip()]   # una con el nombre y una con los permisos
+    return sddl_abierto(lineas[1], usuario) if r.returncode == 0 and len(lineas) == 2 else None
 
 
 def permisos_env(archivos):
     if not archivos:
         return item("ENV-001", "NA", "sin archivos de claves")
+    if os.name == "nt":
+        usuario = usuario_windows()
+        estados = [abierto_en_windows(p, usuario) for p in archivos]
+        evidencia = "{}/{} archivo(s) de claves cerrados a otras cuentas de la computadora".format(
+            estados.count(False), len(archivos))
+        return item("ENV-001", "FLAG" if True in estados else "REVISAR" if None in estados else "PASS", evidencia)
     bien = sum(stat.S_IMODE(p.stat().st_mode) & 0o077 == 0 for p in archivos)
     return item("ENV-001", "PASS" if bien == len(archivos) else "FLAG",
                 "{}/{} archivo(s) de claves solo para vos".format(bien, len(archivos)))
@@ -136,7 +234,7 @@ def guardados_sensibles(raiz):
         return item("GIT-002", "REVISAR", "no pude consultar git")
     rutas = [x for x in r.stdout.decode("utf-8", "replace").split("\0") if x]
     def sensible(ruta):
-        n = Path(ruta).name
+        n = Path(ruta).name.lower()
         return (es_archivo_de_claves(n) or n.endswith((".key", ".pem", ".p12", ".pfx", ".jks")) or
                 n.startswith(("id_rsa", "id_ed25519", "id_ecdsa")) or n == "credentials.json")
     n = sum(sensible(x) for x in rutas)
@@ -175,7 +273,7 @@ def flujos(raiz):
         return [item(c, "NA", "sin flujos de GitHub") for c in ("ACT-001", "ACT-002", "ACT-003")]
     sin_fijar = sin_permisos = con_target = 0
     for p in archivos:
-        t = p.read_text(errors="ignore")
+        t = p.read_text(encoding="utf-8", errors="ignore")
         sin_fijar += len(re.findall(r"(?m)^\s*(?:-\s*)?uses:\s*['\"]?(?!\./)[^@\s'\"]+@(?![0-9a-fA-F]{40}\b)\S+", t))
         sin_permisos += not re.search(r"(?m)^permissions\s*:", t)
         con_target += bool(re.search(r"(?m)^[^#\n]*\bpull_request_target\b", t))
@@ -185,18 +283,35 @@ def flujos(raiz):
             item("ACT-003", "FLAG" if con_target else "PASS", "{} flujo(s) con pull_request_target".format(con_target))]
 
 
+def probar(ids, control, *args):
+    """Si un control se cae, ese queda «a revisar» y los demás siguen: nunca se pierde lo que otro ya encontró."""
+    try:
+        r = control(*args)
+        return r if isinstance(r, list) else [r]
+    except Exception:
+        return [item(c, "REVISAR", "no pude comprobarlo (permisos o archivos raros)") for c in ids]
+
+
 def revisar_repo(spec):
     raiz = Path(os.path.expanduser(str(spec.get("ruta", "")))).resolve()
     nombre = str(spec.get("nombre") or raiz.name)
     if not raiz.is_dir() or git(raiz, "rev-parse", "--git-dir").returncode:
         return {"nombre": nombre, "items": [item("REPO-001", "FLAG", "no encontré la carpeta o no es un repositorio")]}
-    env = archivos_env(raiz)
     claves = [str(c) for c in spec.get("claves", []) if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(c))]
-    items = [item("REPO-001", "PASS", "repositorio encontrado"), permisos_env(env), claves_por_nombre(env, claves),
-             gitignore_env(raiz), guardados_sensibles(raiz), github(raiz, bool(spec.get("publico"))), *flujos(raiz)]
-    if spec.get("distribucion"):
+
+    def para_repartir():
         todos = archivos_env(raiz, saltear={".git", "node_modules"})   # dist/ y build/ son justo lo que se reparte
-        items.append(item("DIST-001", "FLAG" if todos else "PASS", "{} archivo(s) .env".format(len(todos))))
+        return item("DIST-001", "FLAG" if todos else "PASS", "{} archivo(s) .env".format(len(todos)))
+
+    items = [item("REPO-001", "PASS", "repositorio encontrado")]
+    items += probar(["ENV-001"], lambda: permisos_env(archivos_env(raiz)))
+    items += probar(["ENV-002"], lambda: claves_por_nombre(archivos_env(raiz) if claves else [], claves))
+    items += probar(["GIT-001"], gitignore_env, raiz)
+    items += probar(["GIT-002"], guardados_sensibles, raiz)
+    items += probar(["GH-001"], github, raiz, bool(spec.get("publico")))
+    items += probar(["ACT-001", "ACT-002", "ACT-003"], flujos, raiz)
+    if spec.get("distribucion"):
+        items += probar(["DIST-001"], para_repartir)
     return {"nombre": nombre, "items": items}
 
 
@@ -262,14 +377,21 @@ def correr(cfg, salida):
         revisados.append(r)
     escribir(carpeta / "resumen.json", json.dumps({"fecha": fecha, "repos": revisados}, ensure_ascii=False, indent=2) + "\n")
     fallas = [(r["nombre"], i["id"]) for r in revisados for i in r["items"] if i["estado"] == "FLAG"]
-    if fallas:
+    # «No pude mirar» no es «está bien». Única excepción: GH-001, porque gh es opcional (queda escrito en el informe).
+    dudas = [(r["nombre"], i["id"]) for r in revisados for i in r["items"]
+             if i["estado"] == "REVISAR" and i["id"] != "GH-001"]
+    if fallas or dudas:
         detalle = "; ".join("{}: {}".format(nombre_seguro(n)[:40], QUE_ES.get(cid, cid)) for n, cid in fallas[:3])
         mas = " y {} más".format(len(fallas) - 3) if len(fallas) > 3 else ""
-        linea = "{} ✗ ({}{}). Informe: {}".format(len(fallas), detalle, mas, carpeta)
+        partes = ["{} ✗ ({}{})".format(len(fallas), detalle, mas)] if fallas else []
+        if dudas:
+            partes.append("{} sin poder comprobar ({})".format(
+                len(dudas), "; ".join("{}: {}".format(nombre_seguro(n)[:40], cid) for n, cid in dudas[:3])))
+        linea = "{}. Informe: {}".format(" · ".join(partes), carpeta)
     else:
         linea = "ok {}".format(fecha)
     escribir(resultado, linea + "\n")
-    print("Chequeo de seguridad: " + (linea if fallas else "{} repositorio(s), todo bien ✓".format(len(revisados))))
+    print("Chequeo de seguridad: " + (linea if fallas or dudas else "{} repositorio(s), todo bien ✓".format(len(revisados))))
     return 0
 
 
@@ -288,7 +410,8 @@ def agregar(cfg, ruta, claves, publico, distribucion):
             print("Falta: la lista {} tiene un error; no la toqué ✗".format(cfg)); return 1
     casa = str(Path.home().resolve())
     texto = str(raiz)
-    texto = "~" + texto[len(casa):] if texto == casa or texto.startswith(casa + os.sep) else texto
+    if texto == casa or texto.startswith(casa + os.sep):
+        texto = "~" + texto[len(casa):].replace(os.sep, "/")
     nuevo = {"ruta": texto}
     if claves: nuevo["claves"] = claves
     if publico: nuevo["publico"] = True
