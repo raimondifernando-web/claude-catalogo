@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.87.3 — 2026-12-15
+**El chequeo de seguridad mensual dice cuando no pudo mirar todo, y en Windows los frenos reciben siempre el pedido completo.** Llega solo con el paquete; no hay nada que hacer.
+- **Chequeo mensual:** si hay una carpeta que no puede leer, la marca «sin poder comprobar» en vez de dar «ok». Si queda colgado, se corta solo a los 20 minutos. En Windows, después de 3 corridas cortadas seguidas avisa y espera al mes siguiente.
+- **Windows, frenos:** la prueba que busca Python ya no puede quedarse con el pedido que el freno tiene que revisar.
+- Pruebas: `test_seguridad.py` y `test_lanzadores_windows.py`.
+
 ## 0.87.2 — 2026-12-15
 **Los programas leen mejor los nombres de archivo con acentos, eñes o espacios.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `nombres-prohibidos`, el aviso del buzón, la revisión de estructura y el mapa leen esos nombres igual que cualquier otro, en Mac, Linux y Windows.
