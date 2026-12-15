@@ -3,7 +3,7 @@
 
 Qué mira en cada repositorio de tu lista (nunca muestra el valor de una clave: solo nombres, conteos y estados):
   REPO-001  la carpeta existe y es un repositorio git
-  ENV-001   los archivos de claves (.env y parecidos) tienen permisos solo para vos (600)
+  ENV-001   los archivos de claves (.env y parecidos) tienen permisos solo para vos (600; en Windows, cerrados a otras cuentas)
   ENV-002   las claves que anotaste están (se cuentan por NOMBRE; el valor no se lee)
   GIT-001   el .gitignore deja afuera los archivos .env
   GIT-002   no hay archivos de claves guardados en el repositorio (.env, .pem, .key, id_rsa, credentials.json…)
@@ -88,9 +88,55 @@ def archivos_env(raiz, saltear=SALTEAR):
     return hallados
 
 
+# Windows no tiene permisos 600: cada archivo lleva una lista de quién entra. Estos son los grupos «cualquiera»:
+# Todos, Usuarios autenticados, Usuarios, Invitados, Anónimo, Interactivo, Red, Usuarios e Invitados del dominio.
+GRUPOS_ABIERTOS = {"WD", "AU", "BU", "BG", "AN", "IU", "NU", "DU", "DG", "S-1-1-0", "S-1-5-11", "S-1-5-32-545",
+                   "S-1-5-32-546", "S-1-5-7", "S-1-5-4", "S-1-5-2"}
+
+
+def sddl_abierto(sddl):
+    """True si la lista de acceso de Windows (formato SDDL) deja entrar a un grupo general; None si no se entiende."""
+    m = re.search(r"D:([A-Z_]*)((?:\([^()]*(?:\([^()]*\)[^()]*)*\))*)", sddl)
+    if not m:
+        return None
+    if "NO_ACCESS_CONTROL" in m.group(1):
+        return True
+    for ace in re.findall(r"\(([^()]*)", m.group(2)):
+        campos = ace.split(";")
+        if len(campos) < 6 or campos[0] not in ("A", "OA", "XA", "ZA"):   # solo las que permiten
+            continue
+        quien = campos[5]
+        if quien in GRUPOS_ABIERTOS or re.fullmatch(r"S-1-5-21-[0-9-]+-51[34]", quien):
+            return True
+    return False
+
+
+def abierto_en_windows(ruta):
+    """Le pregunta a icacls de Windows quién puede entrar al archivo. No lee el contenido. None = no se pudo saber."""
+    icacls = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "icacls.exe")
+    with tempfile.TemporaryDirectory(prefix="seguridad-") as t:
+        salida = os.path.join(t, "acl")
+        try:
+            r = subprocess.run([icacls, str(ruta), "/save", salida, "/q"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+            with open(salida, "rb") as f:
+                texto = f.read().decode("utf-16-le", "replace")
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    if r.returncode:
+        return None
+    lineas = [x for x in texto.splitlines() if x.strip()]   # una con el nombre y una con los permisos
+    return sddl_abierto(lineas[-1]) if len(lineas) >= 2 else None
+
+
 def permisos_env(archivos):
     if not archivos:
         return item("ENV-001", "NA", "sin archivos de claves")
+    if os.name == "nt":
+        estados = [abierto_en_windows(p) for p in archivos]
+        evidencia = "{}/{} archivo(s) de claves cerrados a otras cuentas de la computadora".format(
+            estados.count(False), len(archivos))
+        return item("ENV-001", "FLAG" if True in estados else "REVISAR" if None in estados else "PASS", evidencia)
     bien = sum(stat.S_IMODE(p.stat().st_mode) & 0o077 == 0 for p in archivos)
     return item("ENV-001", "PASS" if bien == len(archivos) else "FLAG",
                 "{}/{} archivo(s) de claves solo para vos".format(bien, len(archivos)))
@@ -175,7 +221,7 @@ def flujos(raiz):
         return [item(c, "NA", "sin flujos de GitHub") for c in ("ACT-001", "ACT-002", "ACT-003")]
     sin_fijar = sin_permisos = con_target = 0
     for p in archivos:
-        t = p.read_text(errors="ignore")
+        t = p.read_text(encoding="utf-8", errors="ignore")
         sin_fijar += len(re.findall(r"(?m)^\s*(?:-\s*)?uses:\s*['\"]?(?!\./)[^@\s'\"]+@(?![0-9a-fA-F]{40}\b)\S+", t))
         sin_permisos += not re.search(r"(?m)^permissions\s*:", t)
         con_target += bool(re.search(r"(?m)^[^#\n]*\bpull_request_target\b", t))
@@ -288,7 +334,8 @@ def agregar(cfg, ruta, claves, publico, distribucion):
             print("Falta: la lista {} tiene un error; no la toqué ✗".format(cfg)); return 1
     casa = str(Path.home().resolve())
     texto = str(raiz)
-    texto = "~" + texto[len(casa):] if texto == casa or texto.startswith(casa + os.sep) else texto
+    if texto == casa or texto.startswith(casa + os.sep):
+        texto = "~" + texto[len(casa):].replace(os.sep, "/")
     nuevo = {"ruta": texto}
     if claves: nuevo["claves"] = claves
     if publico: nuevo["publico"] = True

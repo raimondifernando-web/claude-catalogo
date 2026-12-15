@@ -1,7 +1,9 @@
 """Pruebas de seguridad.py y seguridad-auto.sh. Todo bajo carpetas temporales (CLAUDE_CONFIG_DIR y HOME):
 nunca toca la configuración real. `gh` queda fuera del PATH, así que GitHub nunca se consulta."""
+import importlib.util
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -11,13 +13,15 @@ import unittest
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI))
+from _bash import BASH, SIN_BASH, escribir_ejecutable  # noqa: E402
+
 SCRIPT = AQUI.parent / "seguridad.py"
 AUTO = AQUI.parent / "seguridad-auto.sh"
 VALOR = "valor-super-secreto-que-nunca-debe-aparecer-123"
 URL_CON_CLAVE = "https://usuario:otro-secreto-de-la-url@github.com/alguien/mi-repo.git"
 
 
-@unittest.skipIf(os.name == "nt", "el chequeo de seguridad lo lanza el aviso de Mac")
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -33,6 +37,13 @@ class Base(unittest.TestCase):
                     "GIT_CONFIG_GLOBAL": str(self.gitcfg), "GIT_CONFIG_NOSYSTEM": "1", "LANG": "en_US.UTF-8",
                     "GIT_AUTHOR_NAME": "P", "GIT_AUTHOR_EMAIL": "p@example.com",
                     "GIT_COMMITTER_NAME": "P", "GIT_COMMITTER_EMAIL": "p@example.com"}
+        if os.name == "nt":   # sin gh: solo las herramientas de Windows, git y el Python que corre las pruebas
+            raiz = os.environ["SystemRoot"]
+            self.env.update({k: os.environ[k] for k in ("SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "COMSPEC")
+                             if k in os.environ})
+            self.env["USERPROFILE"] = str(self.home)
+            self.env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), str(Path(shutil.which("git")).parent),
+                                                os.path.join(raiz, "System32"), raiz])
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -67,6 +78,8 @@ class Base(unittest.TestCase):
         e = r / ".env"
         e.write_text("export API_KEY={}\nOTRA=1\n".format(VALOR))
         e.chmod(0o644)
+        if os.name == "nt":   # el equivalente de 644: «Todos» puede leerlo
+            subprocess.run(["icacls", str(e), "/grant", "*S-1-1-0:R"], check=True, stdout=subprocess.DEVNULL)
         wf = r / ".github" / "workflows"
         wf.mkdir(parents=True)
         (wf / "ci.yml").write_text("on: [pull_request_target]\njobs:\n  a:\n    steps:\n"
@@ -79,7 +92,7 @@ class Base(unittest.TestCase):
         return r
 
     def lista(self, repos):
-        (self.metodo / "seguridad.json").write_text(json.dumps({"repos": repos}))
+        (self.metodo / "seguridad.json").write_text(json.dumps({"repos": repos}), encoding="utf-8")
 
 
 class SeguridadPyTest(Base):
@@ -96,28 +109,28 @@ class SeguridadPyTest(Base):
         rc, out = self.py("correr")
         self.assertEqual(rc, 0, out)
         self.assertIn("todo bien ✓", out)
-        self.assertTrue((self.metodo / "seguridad.resultado").read_text().startswith("ok "))
+        self.assertTrue((self.metodo / "seguridad.resultado").read_text(encoding="utf-8").startswith("ok "))
 
     def test_repo_con_problemas_los_marca_sin_mostrar_valores(self):
         self.repo_sucio("otro-repo")
         self.lista([{"ruta": "~/otro-repo", "claves": ["API_KEY", "FALTANTE"], "distribucion": True}])
         rc, out = self.py("correr")
         self.assertEqual(rc, 0, out)
-        res = (self.metodo / "seguridad.resultado").read_text()
+        res = (self.metodo / "seguridad.resultado").read_text(encoding="utf-8")
         self.assertRegex(res, r"^\d+ ✗ \(otro-repo: ")
         resumen = next((self.metodo / "seguridad").glob("*/resumen.json"))
-        estados = {i["id"]: i["estado"] for i in json.loads(resumen.read_text())["repos"][0]["items"]}
+        estados = {i["id"]: i["estado"] for i in json.loads(resumen.read_text(encoding="utf-8"))["repos"][0]["items"]}
         for cid in ("ENV-001", "ENV-002", "GIT-001", "GIT-002", "GH-001", "ACT-001", "ACT-002", "ACT-003", "DIST-001"):
             self.assertEqual(estados[cid], "FLAG", cid)
-        evid = {i["id"]: i["evidencia"] for i in json.loads(resumen.read_text())["repos"][0]["items"]}
+        evid = {i["id"]: i["evidencia"] for i in json.loads(resumen.read_text(encoding="utf-8"))["repos"][0]["items"]}
         self.assertIn("están 1/2", evid["ENV-002"])          # export API_KEY= cuenta; FALTANTE no
         self.assertIn("1 acción(es) sin fijar", evid["ACT-001"])  # la fijada y la local no cuentan
         # ni el valor de la clave ni la dirección con clave aparecen en ningún lado
-        todo = out + res + "".join(p.read_text() for p in (self.metodo / "seguridad").rglob("*") if p.is_file())
+        todo = out + res + "".join(p.read_text(encoding="utf-8") for p in (self.metodo / "seguridad").rglob("*") if p.is_file())
         self.assertNotIn(VALOR, todo)
         self.assertNotIn("otro-secreto-de-la-url", todo)
         # informes solo para el usuario
-        for p in (self.metodo / "seguridad").rglob("*"):
+        for p in (self.metodo / "seguridad").rglob("*") if os.name != "nt" else ():   # Windows: los hereda del perfil
             modo = stat.S_IMODE(p.stat().st_mode)
             self.assertEqual(modo & 0o077, 0, p)
 
@@ -138,7 +151,7 @@ class SeguridadPyTest(Base):
         self.lista([{"ruta": "~/no-existe"}, {"ruta": "~/mi-repo"}])
         rc, out = self.py("correr")
         self.assertEqual(rc, 0, out)
-        res = (self.metodo / "seguridad.resultado").read_text()
+        res = (self.metodo / "seguridad.resultado").read_text(encoding="utf-8")
         self.assertIn("1 ✗ (no-existe: no encontré la carpeta", res)
 
     def test_negacion_en_gitignore_y_env_dentro_de_dist(self):
@@ -149,7 +162,7 @@ class SeguridadPyTest(Base):
         self.lista([{"ruta": "~/mi-repo", "distribucion": True}])
         self.py("correr")
         resumen = next((self.metodo / "seguridad").glob("*/resumen.json"))
-        estados = {i["id"]: i["estado"] for i in json.loads(resumen.read_text())["repos"][0]["items"]}
+        estados = {i["id"]: i["estado"] for i in json.loads(resumen.read_text(encoding="utf-8"))["repos"][0]["items"]}
         self.assertEqual(estados["GIT-001"], "FLAG")
         self.assertEqual(estados["DIST-001"], "FLAG")
 
@@ -157,17 +170,17 @@ class SeguridadPyTest(Base):
         (self.metodo / "seguridad.json").write_text("{ esto no es json")
         rc, out = self.py("correr")
         self.assertEqual(rc, 1)
-        self.assertIn("tiene un error ✗", (self.metodo / "seguridad.resultado").read_text())
+        self.assertIn("tiene un error ✗", (self.metodo / "seguridad.resultado").read_text(encoding="utf-8"))
 
     def test_agregar_arma_y_actualiza_la_lista(self):
         self.repo_limpio("mi-repo")
         rc, out = self.py("agregar", str(self.home / "mi-repo"), "--claves", "API_KEY")
         self.assertEqual(rc, 0, out)
         self.assertIn("Listo ✓", out)
-        d = json.loads((self.metodo / "seguridad.json").read_text())
+        d = json.loads((self.metodo / "seguridad.json").read_text(encoding="utf-8"))
         self.assertEqual(d["repos"], [{"ruta": "~/mi-repo", "claves": ["API_KEY"]}])
         rc, out = self.py("agregar", "~/mi-repo", "--publico")   # el mismo repo no se duplica
-        d = json.loads((self.metodo / "seguridad.json").read_text())
+        d = json.loads((self.metodo / "seguridad.json").read_text(encoding="utf-8"))
         self.assertEqual(d["repos"], [{"ruta": "~/mi-repo", "publico": True}])
         rc, out = self.py("agregar", "~/mi-repo", "--claves", "API_KEY=algo")
         self.assertEqual(rc, 1)
@@ -176,9 +189,34 @@ class SeguridadPyTest(Base):
         self.assertEqual(rc, 1)
 
 
+class PermisosWindowsTest(unittest.TestCase):
+    """La lectura de los permisos de Windows (SDDL); corre en todos los sistemas."""
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("seguridad_prueba", str(SCRIPT))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+
+    def test_solo_el_usuario_sistema_y_administradores_es_cerrado(self):
+        yo = "S-1-5-21-1-2-3-1001"
+        for d in ("D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;%s)" % yo, "D:P(A;;FA;;;OW)", "D:P",
+                  "D:(D;;FA;;;WD)(A;;FA;;;SY)"):   # negarle a «Todos» no abre nada
+            self.assertIs(self.m.sddl_abierto(d), False, d)
+
+    def test_un_grupo_general_es_abierto(self):
+        for quien in ("WD", "AU", "BU", "BG", "S-1-1-0", "S-1-5-21-1-2-3-513"):
+            self.assertIs(self.m.sddl_abierto("D:AI(A;ID;FA;;;SY)(A;ID;0x1200a9;;;%s)" % quien), True, quien)
+        self.assertIs(self.m.sddl_abierto('D:(XA;;FR;;;WD;(@User.x == "a"))'), True)
+        self.assertIs(self.m.sddl_abierto("D:NO_ACCESS_CONTROL"), True)
+
+    def test_lo_que_no_se_entiende_no_cuenta_como_cerrado(self):
+        for d in ("", "O:SYG:SY", "cualquier cosa"):
+            self.assertIsNone(self.m.sddl_abierto(d), d)
+
+
+@unittest.skipUnless(BASH, SIN_BASH)
 class SeguridadAutoTest(Base):
-    def auto(self):
-        r = subprocess.run(["bash", str(AUTO)], env=self.env, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE,
+    def auto(self, **extra):
+        r = subprocess.run([BASH, str(AUTO)], env=dict(self.env, **extra), text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, timeout=20)
         return r.stdout.strip().splitlines()
 
@@ -201,7 +239,7 @@ class SeguridadAutoTest(Base):
         self.assertEqual(self.auto(), [])
         self.assertFalse((self.metodo / "seguridad.ultimo").exists())
 
-    @unittest.skipUnless(sys.platform == "darwin", "el lanzador es para Mac")
+    @unittest.skipUnless(sys.platform == "darwin" or os.name == "nt", "el lanzador es para Mac y Windows")
     def test_corre_en_segundo_plano_y_avisa_una_sola_vez(self):
         self.repo_sucio("otro-repo")
         self.lista([{"ruta": "~/otro-repo"}])
@@ -226,7 +264,7 @@ class SeguridadAutoTest(Base):
         (self.metodo / "seguridad.resultado").write_text("ok 2026-10-03\n")
         self.assertEqual(self.auto(), [])
 
-    @unittest.skipUnless(sys.platform == "darwin", "sin xcode-select el lanzador no corre")
+    @unittest.skipUnless(sys.platform == "darwin", "el candado con número de proceso es el de Mac")
     def test_candado_de_un_proceso_muerto_se_libera(self):
         self.repo_limpio("mi-repo")
         self.lista([{"ruta": "~/mi-repo"}])
@@ -243,6 +281,65 @@ class SeguridadAutoTest(Base):
         (self.metodo / "seguridad.corriendo" / "pid").write_text(str(os.getpid()))
         self.auto()
         self.assertFalse((self.metodo / "seguridad.ultimo").exists())
+
+
+class SeguridadWindowsTest(SeguridadAutoTest):
+    """La rama de Windows. En la matriz corre en Windows de verdad; en Mac y Linux, simulada con METODO_SO_PRUEBA."""
+    def auto(self, **extra):
+        return super().auto(**dict({"METODO_SO_PRUEBA": "MINGW64_NT-10.0",
+                                    "PATH": self.env["PATH"] if os.name == "nt" else self.bin + ":/usr/bin:/bin"}, **extra))
+
+    def setUp(self):
+        super().setUp()
+        self.bin = str(Path(self.tmp.name) / "bin")
+        os.mkdir(self.bin)
+        if os.name != "nt":
+            escribir_ejecutable(Path(self.bin) / "python3", '#!/bin/sh\nexec "%s" "$@"\n' % sys.executable)
+        self.candado = self.metodo / "seguridad.corriendo"
+
+    def termino(self):
+        return (self.metodo / "seguridad.resultado").exists() and not self.candado.exists()
+
+    test_corre_en_segundo_plano_y_avisa_una_sola_vez = (
+        SeguridadAutoTest.__dict__["test_corre_en_segundo_plano_y_avisa_una_sola_vez"])
+    test_candado_de_un_proceso_muerto_se_libera = None   # acá el candado se libera por antigüedad (prueba de abajo)
+
+    def test_candado_viejo_se_libera_y_el_nuevo_no(self):
+        self.repo_limpio("mi-repo")
+        self.lista([{"ruta": "~/mi-repo"}])
+        self.candado.mkdir()
+        self.auto()
+        self.assertFalse((self.metodo / "seguridad.ultimo").exists())
+        hace = time.time() - 3600
+        os.utime(str(self.candado), (hace, hace))
+        self.auto()
+        self.assertTrue(self.esperar(self.termino))
+        self.assertTrue((self.metodo / "seguridad.resultado").read_text(encoding="utf-8").startswith("ok "))
+
+    def test_si_el_chequeo_se_cae_queda_un_aviso(self):
+        self.repo_limpio("mi-repo")
+        self.lista([{"ruta": "~/mi-repo"}])
+        (self.metodo / "seguridad").write_text("")   # un archivo donde va la carpeta de informes: no puede escribir
+        self.auto()
+        self.assertTrue(self.esperar(self.termino))
+        self.assertEqual(len([x for x in self.auto() if "no terminó ✗" in x]), 1)
+        self.assertEqual(self.auto(), [])
+
+    def test_no_usa_un_git_plantado_en_la_carpeta_del_proyecto(self):
+        self.repo_limpio("mi-repo")
+        self.lista([{"ruta": "~/mi-repo"}])
+        proyecto = Path(self.tmp.name) / "proyecto"
+        proyecto.mkdir()
+        (proyecto / "subprocess.py").write_text("raise SystemExit(9)\n")
+        (proyecto / "git.exe").write_bytes(b"no es un programa")
+        antes = os.getcwd()
+        os.chdir(str(proyecto))
+        try:
+            self.auto()
+        finally:
+            os.chdir(antes)
+        self.assertTrue(self.esperar(self.termino))
+        self.assertTrue((self.metodo / "seguridad.resultado").read_text(encoding="utf-8").startswith("ok "))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""seguridad-windows.py — en Windows, lanza el chequeo de seguridad mensual (seguridad.py correr) en segundo plano.
+
+Es el par de lo que seguridad-auto.sh hace en Mac con os.fork, que el Python de Windows no tiene. Solo biblioteca estándar.
+Disparador: automático, desde seguridad-auto.sh (hook SessionStart) y solo en Windows.
+
+  seguridad-windows.py lanzar <config de Claude>/metodo      vuelve enseguida: deja el supervisor corriendo aparte
+  seguridad-windows.py supervisar <config de Claude>/metodo  uso interno: corre el chequeo con tope de 15 minutos
+
+El candado se libera por antigüedad y no mirando si el proceso vive: en Windows, os.kill(pid, 0) no pregunta, MANDA Ctrl+C.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+MES = 30 * 24 * 3600
+TOPE = 900                  # 15 minutos, igual que en Mac
+CANDADO_VIEJO = TOPE + 300  # ninguna corrida sana dura tanto
+AQUI = Path(__file__).resolve().parent
+
+
+def edad(ruta):
+    """Segundos desde el último cambio, o None si no existe. Una fecha en el futuro cuenta como vieja."""
+    try:
+        e = time.time() - ruta.stat().st_mtime
+    except OSError:
+        return None
+    return e if e > -60 else float("inf")
+
+
+def argumentos_de_fondo():
+    if os.name != "nt":   # solo para las pruebas en Mac y Linux
+        return [{"start_new_session": True}]
+    # Consola propia y oculta: la heredan git y gh, así no aparece ninguna ventana negra. Se intenta además salir del
+    # grupo de procesos de Claude Code (si no, cerrarlo cortaría el chequeo); si Windows no deja, se lanza igual.
+    base = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    return [{"creationflags": base | subprocess.CREATE_BREAKAWAY_FROM_JOB}, {"creationflags": base}]
+
+
+def lanzar(d):
+    e = edad(d / "seguridad.ultimo")
+    if e is not None and e < MES:
+        return 0
+    candado = d / "seguridad.corriendo"
+    e = edad(candado)
+    if e is not None and e > CANDADO_VIEJO:
+        viejo = d / "seguridad.corriendo.viejo.{}".format(os.getpid())
+        try:
+            os.replace(str(candado), str(viejo))   # mover y después borrar: nunca se borra uno recién tomado
+        except OSError:
+            return 0
+        shutil.rmtree(str(viejo), ignore_errors=True)
+    try:
+        candado.mkdir()
+    except OSError:
+        return 0
+    (d / "seguridad.ultimo").touch()
+    for extra in argumentos_de_fondo():
+        try:
+            # cwd = la carpeta del método: Windows busca «git» primero en la carpeta actual, y la del proyecto es ajena
+            subprocess.Popen([sys.executable, "-I", str(AQUI / "seguridad-windows.py"), "supervisar", str(d)],
+                             cwd=str(d), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, close_fds=True, **extra)
+            return 0
+        except OSError:
+            continue
+    shutil.rmtree(str(candado), ignore_errors=True)
+    return 1
+
+
+def supervisar(d):
+    candado, resultado, registro = d / "seguridad.corriendo", d / "seguridad.resultado", d / "seguridad.log"
+    inicio = time.time()
+    codigo = 1
+    try:
+        banderas = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(str(registro), banderas, 0o600), "wb") as log:
+            entorno = dict(os.environ, CLAUDE_CONFIG_DIR=str(d.parent), NoDefaultCurrentDirectoryInExePath="1")
+            codigo = subprocess.run([sys.executable, "-I", str(AQUI / "seguridad.py"), "correr"], cwd=str(d), env=entorno,
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, timeout=TOPE, check=False).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        hecho = resultado.stat().st_mtime >= inicio - 1
+    except OSError:
+        hecho = False
+    try:
+        if codigo != 0 and not hecho:   # se cortó o falló sin dejar resultado: que se vea al abrir
+            fd, tmp = tempfile.mkstemp(dir=str(d), prefix=".seguridad-")
+            with os.fdopen(fd, "wb") as f:
+                f.write("el chequeo no terminó ✗ (detalle en {})\n".format(registro).encode("utf-8"))
+            os.replace(tmp, str(resultado))
+    finally:
+        shutil.rmtree(str(candado), ignore_errors=True)
+    return 0
+
+
+def main(argv):
+    if len(argv) != 2 or argv[0] not in ("lanzar", "supervisar"):
+        return 2
+    d = Path(argv[1]).resolve()
+    if not (d / "seguridad.json").is_file() or (d / "seguridad.apagado").exists():
+        return 0
+    return lanzar(d) if argv[0] == "lanzar" else supervisar(d)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
