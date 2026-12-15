@@ -22,6 +22,7 @@ MES = 30 * 24 * 3600
 TOPE = 900                  # 15 minutos, igual que en Mac
 CANDADO_VIEJO = TOPE + 300  # ninguna corrida sana dura tanto
 REINTENTO = 24 * 3600       # una corrida cortada se reintenta como mucho una vez por día
+INTENTOS = 3                # cortes seguidos; después espera al mes siguiente en vez de insistir todos los días
 AQUI = Path(__file__).resolve().parent
 
 
@@ -51,6 +52,17 @@ def anotar(d, texto):
     os.replace(tmp, str(d / "seguridad.resultado"))
 
 
+def cortes_seguidos(d):
+    """Cuántas corridas seguidas se cortaron, contando esta. Si el contador no se puede leer, empieza de nuevo."""
+    ruta = d / "seguridad.cortes"
+    try:
+        n = int(ruta.read_text(encoding="ascii")) + 1
+    except (OSError, ValueError):
+        n = 1
+    ruta.write_text(str(n), encoding="ascii")
+    return n
+
+
 def argumentos_de_fondo():
     if os.name != "nt":   # solo para las pruebas en Mac y Linux
         return [{"start_new_session": True}]
@@ -72,6 +84,11 @@ def lanzar(d):
         except OSError:
             return 0
         shutil.rmtree(str(viejo), ignore_errors=True)
+        if cortes_seguidos(d) >= INTENTOS:
+            (d / "seguridad.cortes").unlink()
+            (d / "seguridad.ultimo").touch()
+            anotar(d, "el chequeo se cortó {} veces seguidas ✗ (no insiste: vuelve a probar en un mes)".format(INTENTOS))
+            return 0
         # Se ve solo si el reintento también se corta: si termina, deja su propio resultado encima.
         anotar(d, "el chequeo se cortó antes de terminar ✗ (se reintenta solo, una vez por día)")
     elif ultimo is not None and ultimo < MES:
@@ -111,6 +128,7 @@ def cortar(proceso):
 
 
 def supervisar(d):
+    # Llegar hasta el final, bien o mal, corta la serie de corridas interrumpidas.
     candado, resultado, registro = d / "seguridad.corriendo", d / "seguridad.resultado", d / "seguridad.log"
     antes = marca_de(resultado)   # lanzar pudo dejar recién su propio aviso: ese no cuenta como resultado del chequeo
     codigo = 1
@@ -129,6 +147,9 @@ def supervisar(d):
     try:
         if codigo != 0 and marca_de(resultado) in (None, antes):   # se cortó o falló sin dejar resultado: que se vea al abrir
             anotar(d, "el chequeo no terminó ✗ (detalle en {})".format(registro))
+        (d / "seguridad.cortes").unlink()
+    except FileNotFoundError:
+        pass
     finally:
         # Primero salir de la carpeta y después sacar el candado: en Windows, la carpeta donde está parado un programa
         # queda tomada, y «sin candado» tiene que querer decir que ya no la usa nadie.
