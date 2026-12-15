@@ -15,6 +15,7 @@ import { createRequire } from 'module';
 import { execSync } from 'child_process';
 import { existsSync } from 'fs';
 import path from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
 
 // 健壮解析 playwright / playwright-core：跨机器、跨平台，不硬编码任何用户路径
@@ -41,8 +42,8 @@ function loadPlaywright() {
 }
 const pw = loadPlaywright();
 
-const htmlPath = process.argv[2] || new URL('../templates/result-card.html', import.meta.url).pathname;
-const outputPath = process.argv[3] || new URL('../templates/result-card.png', import.meta.url).pathname;
+const htmlPath = process.argv[2] || fileURLToPath(new URL('../templates/result-card.html', import.meta.url));
+const outputPath = process.argv[3] || fileURLToPath(new URL('../templates/result-card.png', import.meta.url));
 
 async function screenshot() {
   const browser = await pw.chromium.launch();
@@ -55,7 +56,7 @@ async function screenshot() {
 
     const page = await context.newPage();
 
-    await page.goto(`file://${htmlPath.replace(/\\/g,'/')}`, { waitUntil: 'networkidle' });
+    await page.goto(pathToFileURL(htmlPath).href, { waitUntil: 'networkidle' });
 
     // 等待字体加载
     await page.evaluate(() => document.fonts.ready);

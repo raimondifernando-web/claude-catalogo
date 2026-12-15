@@ -31,11 +31,17 @@ import subprocess
 import sys
 import time
 
+for _f in (sys.stdout, sys.stderr):  # Windows: la consola cp1252 no tiene «✓» y el programa se caía al imprimirlo
+    try:
+        _f.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 GRANDE = 60_000   # bytes: a partir de acá un archivo lo reescriben muchas sesiones y se pisan
 
 
 def git(repo, *args):
-    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, errors="replace")
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return r.stdout if r.returncode == 0 else ""
 
 

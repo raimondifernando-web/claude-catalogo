@@ -34,6 +34,12 @@ import sys
 import time
 from pathlib import Path
 
+for _f in (sys.stdout, sys.stderr):  # Windows: la consola cp1252 no tiene «✓» y el programa se caía al imprimirlo
+    try:
+        _f.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 DIR = ".worktrees"
 
 
@@ -43,7 +49,7 @@ GIT = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
 
 def git(cwd, *args, ok=(0,)):
     try:
-        r = subprocess.run([*GIT, "-C", str(cwd), *args], capture_output=True, text=True, errors="replace", timeout=120)
+        r = subprocess.run([*GIT, "-C", str(cwd), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     except subprocess.TimeoutExpired:
         raise SystemExit(f"Falta: git {' '.join(args)} no respondió en 2 minutos ✗")
     if r.returncode not in ok:
@@ -87,10 +93,57 @@ def archivos_ignorados(ruta):
     return resto
 
 
+def _en_uso_windows(ruta):
+    """En Windows no hay lsof: se pide cada carpeta y archivo en exclusiva un instante y se suelta. Si otro programa la
+    tiene abierta (una terminal parada ahí cuenta), Windows contesta que no. No cambia, no renombra y no escribe nada.
+    Ante cualquier duda (sin permiso, error raro, más de un minuto) responde que está en uso."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    invalido = wintypes.HANDLE(-1).value
+
+    def libre(camino):
+        largo = camino if camino.startswith("\\\\") else "\\\\?\\" + camino   # rutas de más de 260 letras
+        # DELETE, sin compartir, solo si existe; BACKUP_SEMANTICS abre carpetas y OPEN_REPARSE_POINT no sigue enlaces
+        h = k.CreateFileW(largo, 0x00010000, 0, None, 3, 0x02000000 | 0x00200000, None)
+        if h is None or h == invalido:
+            return False
+        k.CloseHandle(h)
+        return True
+
+    limite, pendientes = time.monotonic() + 60, [os.path.abspath(str(ruta))]
+    try:
+        while pendientes:
+            carpeta = pendientes.pop()
+            if not libre(carpeta):
+                return True
+            with os.scandir(carpeta) as entradas:
+                for e in entradas:
+                    if time.monotonic() > limite:
+                        return True
+                    s = e.stat(follow_symlinks=False)
+                    enlace = s.st_reparse_tag in (0xA000000C, 0xA0000003)   # enlaces y junctions: no se entra
+                    if s.st_file_attributes & 0x400 and not enlace:
+                        return True   # otra marca (carpetas de nube como OneDrive): no se sabe qué hay adentro
+                    if s.st_file_attributes & 0x10 and not enlace:
+                        pendientes.append(e.path)
+                    elif not libre(e.path):
+                        return True
+    except OSError:
+        return True
+    return False
+
+
 def en_uso(ruta):
     """¿Hay algún proceso con archivos abiertos adentro de esa carpeta? (otra sesión parada ahí)."""
+    if os.name == "nt":
+        return _en_uso_windows(ruta)
     try:
-        r = subprocess.run(["lsof", "-t", "+D", str(ruta)], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["lsof", "-t", "+D", str(ruta)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         return bool(r.stdout.strip())
     except (OSError, subprocess.TimeoutExpired):
         return True   # sin poder mirar, se supone que hay alguien: nunca se saca a ciegas
@@ -166,29 +219,30 @@ def limpiar(a):
     actual = Path(os.getcwd()).resolve()
     candidatas = [c for c in copias(repo) if c["dentro"] and c["existe"] and c["unida"] and not c["sucias"]
                   and not c["ignorados"] and (c["edad"] is None or c["edad"] >= 0.25)]
-    hechas = 0
+    hechas = posibles = 0
     for c in candidatas:
         ruta = Path(c["ruta"]).resolve()
         if actual == ruta or ruta in actual.parents or repo.resolve() == ruta or en_uso(ruta):
             print(f"  · {c['ruta']}: en uso (es esta copia o hay una sesión adentro); se limpia después de cerrar")
             continue
         if not a.aplicar:
+            posibles += 1
             print(f"  · se sacaría {c['ruta']} (rama {c['rama']}, {estado(c)})")
             continue
         if c.get("candado") is not None and not c["candado"].startswith("copias-de-trabajo:"):
             print(f"  · {c['ruta']}: tiene un candado puesto a mano; no se toca")
             continue
-        subprocess.run([*GIT, "-C", str(repo), "worktree", "unlock", c["ruta"]], capture_output=True, text=True, timeout=120)  # ya validada como unida y limpia
-        r = subprocess.run([*GIT, "-C", str(repo), "worktree", "remove", c["ruta"]], capture_output=True, text=True, timeout=120)
+        subprocess.run([*GIT, "-C", str(repo), "worktree", "unlock", c["ruta"]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)  # ya validada como unida y limpia
+        r = subprocess.run([*GIT, "-C", str(repo), "worktree", "remove", c["ruta"]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         if r.returncode:
             subprocess.run([*GIT, "-C", str(repo), "worktree", "lock", "--reason", "copias-de-trabajo: remove falló",
-                            c["ruta"]], capture_output=True, text=True, timeout=120)   # vuelve a quedar con candado
+                            c["ruta"]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)   # vuelve a quedar con candado
             print(f"  · no se pudo sacar {c['ruta']}: {r.stderr.strip()[:200]}")
         else:
             hechas += 1
             print(f"  · sacada {c['ruta']} (la rama {c['rama']} queda)")
     git(repo, "worktree", "prune", ok=(0, 1))
-    print(f"Todo al día ✓ ({hechas} sacadas)" if a.aplicar else f"Todo al día ✓ ({len(candidatas)} se podrían sacar; usá --aplicar)")
+    print(f"Todo al día ✓ ({hechas} sacadas)" if a.aplicar else f"Todo al día ✓ ({posibles} se podrían sacar; usá --aplicar)")
     return 0
 
 
@@ -207,8 +261,8 @@ def nueva(a):
     info = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()) / "info"
     info.mkdir(exist_ok=True)
     excl = info / "exclude"
-    if f"{DIR}/" not in (excl.read_text() if excl.exists() else ""):
-        with open(excl, "a") as f:
+    if f"{DIR}/" not in (excl.read_text(encoding="utf-8", errors="replace") if excl.exists() else ""):
+        with open(excl, "a", encoding="utf-8", newline="\n") as f:
             f.write(f"\n{DIR}/\n")
     git(repo, "worktree", "add", "-q", "-b", rama, str(destino), "origin/main")
     # bloqueada: git se niega a sacarla (ni con --force) hasta que `limpiar` la desbloquee (C250, 2026-11-09)
@@ -241,7 +295,7 @@ def barrer(a):
     for repo in repos_propios(raices):
         try:
             r = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--repo", str(repo), "limpiar"]
-                               + (["--aplicar"] if a.aplicar else []), capture_output=True, text=True, timeout=300,
+                               + (["--aplicar"] if a.aplicar else []), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
                                env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
         except (subprocess.TimeoutExpired, OSError) as e:
             errores.append(f"{repo}: {type(e).__name__}")

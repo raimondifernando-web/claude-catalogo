@@ -130,6 +130,12 @@ def supervisar(d):
         if codigo != 0 and marca_de(resultado) in (None, antes):   # se cortó o falló sin dejar resultado: que se vea al abrir
             anotar(d, "el chequeo no terminó ✗ (detalle en {})".format(registro))
     finally:
+        # Primero salir de la carpeta y después sacar el candado: en Windows, la carpeta donde está parado un programa
+        # queda tomada, y «sin candado» tiene que querer decir que ya no la usa nadie.
+        try:
+            os.chdir(d.anchor)
+        except OSError:
+            pass
         shutil.rmtree(str(candado), ignore_errors=True)
     return 0
 
