@@ -13,6 +13,13 @@ import re
 import subprocess
 import sys
 
+# Windows: sin esto la consola y las salidas de git van en cp1252 y un acento tira el programa
+for _flujo in (sys.stdout, sys.stderr):
+    try:
+        _flujo.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 MAX_COMMITS = 2000      # tope para repos enormes; el resumen avisa si se alcanzó
 MAX_HALLAZGOS = 60      # tope de líneas de salida
 
@@ -33,7 +40,7 @@ def enmascarar(valor):
 
 
 def git(cwd, *args):
-    return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
+    return subprocess.run(["git", "-C", cwd, *args], capture_output=True, encoding="utf-8", errors="replace")
 
 
 def sigue_en_head(cwd, valor):
@@ -48,7 +55,7 @@ def main():
         return 2
     cmd = ["git", "-C", carpeta, "log", "--all", "--no-color", "-p", "-U0", "--reverse",
            f"--max-count={MAX_COMMITS}", "--format=@@C %h %ad", "--date=short"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace")
     commit = fecha = archivo = None
     linea = 0
     vistos = {}          # (archivo, huella) -> índice en hallazgos

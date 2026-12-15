@@ -54,4 +54,3 @@ Criterio de orden, de mayor a menor peso: monto estimado, cercanía a cerrar (et
 
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v0 hasta reevaluar). Fuentes: diseño propio; Decreto 1558/2001 art. 27 (verificado 2026-10-29). Lo no verificado se marca «no verificado».
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/pm-ventas.md

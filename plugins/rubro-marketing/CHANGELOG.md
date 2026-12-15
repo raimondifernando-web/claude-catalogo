@@ -1,5 +1,9 @@
 # rubro-marketing
 
+## 0.5.1 — 2026-12-15
+**`revisar-perfiles` y `achicar-datos-grandes`, preparadas para Windows.** Se instalan con el Python de tu computadora, verificando cada archivo. Falta la prueba completa en una Windows de verdad.
+- Los agentes ya no nombran una carpeta que solo existe en la computadora de tu consultor.
+
 ## 0.5.0 — 2026-12-07
 - Nueva skill `revisar-perfiles`: dice en qué sitios existe un nombre de usuario (de tu marca, una empresa o un proveedor) y verifica cuenta por cuenta si es de quien se busca (confirmada, posible, de otro), con el porqué. Usa Maigret (MIT) instalado aparte y con versión fija la primera vez que se usa; los resultados quedan en tu computadora y no van a otra IA. Antes de buscar a una persona avisa qué pide la Ley 25.326. No sirve para evaluar candidatos laborales.
 

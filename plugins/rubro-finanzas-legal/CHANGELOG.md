@@ -1,5 +1,8 @@
 # rubro-finanzas-legal
 
+## 0.5.1 — 2026-12-15
+**Qué hace falta en Windows, escrito.** `requisitos.md` dice cómo instalar cada cosa ahí y qué falta probar. Nada que hacer en Mac.
+
 ## 0.5.0 — 2026-11-25
 **7 skills nuevas de análisis de mercado, educativas y de solo lectura** (MIT, versión fijada de `himself65/finance-skills`, leídas enteras antes de entrar). Se aplican solas con la actualización; las llamás pidiendo algo del tema.
 - `earnings-preview` (qué espera el mercado antes de un balance) y `earnings-recap` (cómo salió el resultado y qué cambió), `estimate-analysis` (estimaciones de analistas y sus revisiones), `stock-liquidity` (qué tan fácil es entrar y salir de una acción), `stock-correlation` (qué acciones se mueven juntas), `sepa-strategy` (método Minervini: te dice si una acción «cumple o no los criterios») y `options-payoff` (cómo paga una estrategia de opciones, con gráfico).

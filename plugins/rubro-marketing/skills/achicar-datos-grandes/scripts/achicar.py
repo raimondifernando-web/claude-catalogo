@@ -9,7 +9,13 @@ Si Headroom no está instalado, corre scripts/instalar.sh primero.
 """
 import os, sys, json, argparse, subprocess
 
-VENV_PY = os.path.expanduser("~/.cache/headroom/venv/bin/python")
+VENV_PY = os.path.expanduser("~/.cache/headroom/venv/" + ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+
+for _flujo in (sys.stdout, sys.stderr):   # Windows: la consola va en cp1252 y un acento o un emoji la tira
+    try:
+        _flujo.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 def main():
     ap = argparse.ArgumentParser()

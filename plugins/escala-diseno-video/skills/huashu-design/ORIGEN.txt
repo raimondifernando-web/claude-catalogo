@@ -7,3 +7,4 @@ quitado:
 - el archivo local de claves de la instalación original (queda solo el ejemplo, sin valores).
 medios: la música (assets/bgm-*.mp3) y los efectos (assets/sfx/) van tal cual los publica el autor, bajo la MIT del repo.
 nube: la revisión de video con IA y el TTS (scripts/cloud/) no funcionan hasta que cargues una clave propia del servicio. Además piden confirmación (--yes o HUASHU_CLOUD_OK=1). Suben el video o el texto a un tercero: no usar con material confidencial.
+parche local 2026-12-15 (Windows): scripts/html2pptx.js, scripts/verify-video.sh, scripts/sfx-cues.sh, scripts/design-gate-hook.sh — re-aplicar desde parches-locales/ al actualizar

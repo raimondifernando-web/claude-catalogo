@@ -35,7 +35,7 @@ bash ~/.claude/plugins/marketplaces/claude-catalogo/scripts/chequeo.sh
 El detalle de qué skill necesita qué está en `plugins/<plugin>/requisitos.md`.
 
 ## Windows
-Próximamente. Mientras tanto, tu consultor te pasa los pasos.
+Es el mismo comando, en **Git Bash** (viene con Git for Windows). Lo que falte aparece con el comando de Windows. También se lo podés pedir a Claude: «corré el chequeo del catálogo».
 
 ---
 

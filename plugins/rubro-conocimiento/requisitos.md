@@ -11,3 +11,5 @@
 | `notion-knowledge-capture`, `notion-meeting-intelligence`, `notion-research-documentation` | El **conector oficial de Notion** en claude.ai (Ajustes → Conectores) | Te arma el contenido en markdown para pegarlo a mano |
 
 Ninguna pide claves en archivos ni en el chat.
+
+**En Windows** nada de esto depende de la Mac: las notas son archivos y las herramientas corren con Node.js (`winget install --id OpenJS.NodeJS.LTS -e`). Sin probar todavía en una computadora con Windows.

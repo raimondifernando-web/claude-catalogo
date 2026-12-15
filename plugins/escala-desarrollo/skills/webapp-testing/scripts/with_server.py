@@ -14,6 +14,8 @@ Usage:
       -- python test.py
 """
 
+import os
+import shutil
 import subprocess
 import socket
 import time
@@ -30,6 +32,19 @@ def is_server_ready(port, timeout=30):
         except (socket.error, ConnectionRefusedError):
             time.sleep(0.5)
     return False
+
+
+def stop_server(process):
+    """Stop a server. On Windows `process` is cmd.exe: terminate() would leave the real server running and its port taken."""
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/F', '/T', '/PID', str(process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def main():
@@ -85,6 +100,9 @@ def main():
 
         # Run the command
         print(f"Running: {' '.join(args.command)}\n")
+        # On Windows npm/npx are .cmd files: they need their full path
+        if os.name == 'nt':
+            args.command[0] = shutil.which(args.command[0]) or args.command[0]
         result = subprocess.run(args.command)
         sys.exit(result.returncode)
 
@@ -92,12 +110,7 @@ def main():
         # Clean up all servers
         print(f"\nStopping {len(server_processes)} server(s)...")
         for i, process in enumerate(server_processes):
-            try:
-                process.terminate()
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            stop_server(process)
             print(f"Server {i+1} stopped")
         print("All servers stopped")
 

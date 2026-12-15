@@ -1,0 +1,22 @@
+diff --git a/scripts/html2pptx.js b/scripts/html2pptx.js
+index f794cf1..d10d678 100644
+--- a/scripts/html2pptx.js
++++ b/scripts/html2pptx.js
+@@ -10,6 +10,7 @@
+ 'use strict';
+ 
+ const path = require('path');
++const { fileURLToPath } = require('url');
+ const { chromium } = require('playwright');
+ 
+ // ---- 单位换算常量 ----
+@@ -804,7 +805,8 @@ function extractPageDataInBrowser() {
+ // ============================================================================
+ 
+ function stripFileProtocol(p) {
+-  return p.replace(/^file:\/\//, '');
++  // fileURLToPath: 'file:///C:/Mis%20cosas/a.png' → la ruta real (letra de unidad, espacios y acentos)
++  return /^file:\/\//.test(p) ? fileURLToPath(p) : p;
+ }
+ 
+ function previewTextOf(el) {

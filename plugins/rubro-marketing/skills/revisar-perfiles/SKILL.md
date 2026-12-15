@@ -37,6 +37,7 @@ Si el pedido es eso, decilo y no corras nada.
 python3 ${CLAUDE_SKILL_DIR}/scripts/revisar.py <usuario> --marca "Nombre de la marca"
 python3 ${CLAUDE_SKILL_DIR}/scripts/revisar.py <usuario> --nombre "Nombre Apellido"
 ```
+- En Windows, `py -3` en vez de `python3`.
 - La primera vez instala Maigret 0.6.7 solo (`scripts/instalar.sh`: entorno aislado en
   `~/.cache/revisar-perfiles`, hashes verificados). Si falta `uv`, el script lo dice; no hay más pasos.
 - Corre con `env -i` (sin claves ni variables), sin actualizar la lista de sitios desde internet

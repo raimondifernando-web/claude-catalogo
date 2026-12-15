@@ -1,5 +1,9 @@
 # base-segura
 
+## 0.14.10 — 2026-12-15
+**`markitdown`, `excel-analysis` y el auditor saben qué hacer en Windows.** Si falta un programa, Claude propone el comando de Windows y lo corre con tu «sí», en vez de mandarte a las herramientas de Apple.
+- **Corregido también para Mac:** los requisitos decían instalar `markitdown` con `pip`, que trae una versión vieja que no sirve. Lo instala «Poner todo al día».
+
 ## 0.14.9 — 2026-12-15
 **Windows: los traspasos de sesión con acentos y el auditor de skills funcionan igual que en Mac.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `session-handoff` leía y escribía con la codificación de Windows: las eñes y los acentos salían rotos y un emoji podía cortar el programa. Ahora usa UTF-8 siempre. Además, en cualquier sistema, la lista de traspasos no arrancaba con Python 3.9, el que trae la Mac: ahora sí. `skill-security-auditor` borra la copia temporal de los repositorios que audita: en Windows quedaba en el disco, porque git deja archivos de solo lectura.

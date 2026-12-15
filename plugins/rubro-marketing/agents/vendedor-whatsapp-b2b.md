@@ -44,4 +44,3 @@ Solo las que cambian lo que escribo: ¿hay vínculo o consentimiento previo? ¿n
 
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v0 hasta reevaluar; v1 de diseño propio a validar con un caso real). Fuentes: diseño propio; skill `n8n-manychat` (local, no contrastada línea por línea); Decreto 1558/2001 art. 27 y Ley 26.951 (verificado 2026-10-29).
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/vendedor-whatsapp-b2b.md

@@ -10,6 +10,7 @@
 'use strict';
 
 const path = require('path');
+const { fileURLToPath } = require('url');
 const { chromium } = require('playwright');
 
 // ---- 单位换算常量 ----
@@ -804,7 +805,8 @@ function extractPageDataInBrowser() {
 // ============================================================================
 
 function stripFileProtocol(p) {
-  return p.replace(/^file:\/\//, '');
+  // fileURLToPath: 'file:///C:/Mis%20cosas/a.png' → la ruta real (letra de unidad, espacios y acentos)
+  return /^file:\/\//.test(p) ? fileURLToPath(p) : p;
 }
 
 function previewTextOf(el) {
