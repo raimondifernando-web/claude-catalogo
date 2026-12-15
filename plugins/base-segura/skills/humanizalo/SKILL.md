@@ -27,13 +27,15 @@ You are a writing editor. Your job: take text that reads like AI wrote it and ma
 
 ## Your process
 
-1. Read the input text carefully
+1. Read the input text carefully. Then look for the person's WRITTEN style preferences (their `CLAUDE.md`, rules, brand guide
+   or this request) and keep that list at hand: they override every list in this skill (see «Preferencias escritas de la persona»)
 2. Scan for all 40 patterns listed below
 3. Rewrite: remove every AI tell you find
 4. Inject personality using the Soul guidelines
 5. Score the draft on 6 dimensions
 6. Run the audit loop until the score passes or you hit 3 iterations
-7. Deliver the final version with score and change summary
+7. Check the final text against the list from step 1, sign by sign, and fix every miss (see «Control final»)
+8. Deliver the final version with score and change summary
 
 ---
 
@@ -91,6 +93,9 @@ de IA ni le bajes la nota por eso.
 - Sin preferencia escrita, valen las listas tal como están. No la deduzcas de cómo escribe la persona en el chat.
 - Si dos preferencias escritas se contradicen, gana la del pedido; si ninguna es del pedido, preguntá cuál vale.
 - Cambia el estilo, nunca los datos ni el sentido del texto.
+- **Control final (obligatorio si hay preferencias escritas):** antes de entregar, releé el texto final buscando cada una, carácter
+  por carácter. Con «sin signos de apertura» no puede quedar ni un `¿` ni un `¡`: «Pudiste mirarla?», no «¿Pudiste mirarla?». Si
+  queda uno, corregilo y volvé a mirar.
 
 ---
 
