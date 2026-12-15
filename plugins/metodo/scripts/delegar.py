@@ -94,7 +94,7 @@ import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
-EN_WINDOWS = os.name == "nt"
+EN_WINDOWS = os.name == "nt" or sys.platform in ("cygwin", "msys")
 if str(AQUI) not in sys.path:
     sys.path.insert(0, str(AQUI))
 

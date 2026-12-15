@@ -157,6 +157,14 @@ class ReglasDenyEnWindows(unittest.TestCase):
         self.assertIn("✗", r.stdout)
         self.assertFalse((self.cfg / "settings.json.antes-arneses").exists())
 
+    def test_un_settings_guardado_con_el_bloc_de_notas_tambien_queda_protegido(self):
+        (self.cfg / "settings.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"model": "sonnet"}).encode())
+        r = self.aplicar()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = json.loads((self.cfg / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(d["model"], "sonnet")
+        self.assertIn("Read(~/.ssh/**)", d["permissions"]["deny"])
+
     def leer_env(self):
         return json.loads((self.cfg / "settings.json").read_text(encoding="utf-8"))["env"]
 

@@ -43,7 +43,7 @@ def main(argv):
     ruta = os.path.join(base, "settings.json")
     try:
         if os.path.exists(ruta):
-            with open(ruta, encoding="utf-8") as f:
+            with open(ruta, encoding="utf-8-sig") as f:   # el Bloc de notas y PowerShell agregan una marca al principio
                 datos = json.load(f)
         else:
             datos = {}
