@@ -41,6 +41,9 @@ import tempfile
 import threading
 from pathlib import Path
 
+# Windows busca programas primero en la carpeta actual: un «git» dejado en un proyecto ajeno no se tiene que ejecutar
+os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+
 ESTADOS = ("PASS", "FLAG", "REVISAR", "NA")
 SALTEAR = {".git", "node_modules", ".venv", "venv", "__pycache__", "graphify-out", ".next", "dist", "build"}
 EJEMPLOS = {".env.example", ".env.sample", ".env.template", ".env.dist"}
@@ -300,7 +303,9 @@ def con_carpetas_sin_leer(it, sin_leer):
     """Con carpetas sin abrir no se puede decir «está bien», «no hay» ni «falta»; un problema encontrado sí vale igual."""
     if not sin_leer or (it["estado"] == "FLAG" and it["id"] != "ENV-002") or (it["estado"] == "PASS" and it["id"] == "ENV-002"):
         return it
-    return item(it["id"], "REVISAR", "{}; {} carpeta(s) no se pudieron leer".format(it["evidencia"], len(sin_leer)))
+    cual = os.path.basename(getattr(sin_leer[0], "filename", None) or "")
+    return item(it["id"], "REVISAR", "{}; {} carpeta(s) no se pudieron leer{}".format(
+        it["evidencia"], len(sin_leer), " (por ejemplo «{}»)".format(cual) if cual else ""))
 
 
 def revisar_repo(spec):
