@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.87.2 — 2026-12-15
+**Los programas leen mejor los nombres de archivo con acentos, eñes o espacios.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `nombres-prohibidos`, el aviso del buzón, la revisión de estructura y el mapa leen esos nombres igual que cualquier otro, en Mac, Linux y Windows.
+- Pruebas: `test_nombres_de_git.py`, en los tres sistemas.
+
 ## 0.87.1 — 2026-12-15
 **Windows: las copias de trabajo y `ramas-que-pisan` funcionan de verdad, y `unir-a-main` dice qué hacer en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
 - **Corrección:** la 0.86.0 decía que `unir-a-main` ya arrancaba en Windows. No era cierto: encontraba Python y se caía enseguida, porque usa piezas que Windows no tiene. Ahora sale con una línea: subí la rama, abrí el PR y usá `unir-pr`. No une directo a propósito: en Windows no hay con qué encerrar las pruebas ni una ventana de contraseña que una sesión no pueda imitar.

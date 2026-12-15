@@ -1,5 +1,10 @@
 # escala-desarrollo
 
+## 0.16.1 — 2026-12-15
+**`revision-seguridad`: la revisión del historial es más completa y avisa si no pudo terminar.** Llega solo con el paquete.
+- **Qué conviene hacer:** si ya revisaste un proyecto, pedí la revisión de nuevo con esta versión.
+- **Qué cambia:** si git no puede leer todo el historial, ahora dice «INCOMPLETO» en vez de dar un resumen. En Windows los acentos salen bien.
+
 ## 0.16.0 — 2026-12-07
 **El investigador de papers científicos busca mejor.** `scientific-literature-researcher` ahora busca primero en el índice de papers de Firecrawl (PubMed, bioRxiv, medRxiv y arXiv), después en PubMed si tenés instalado el paquete oficial de salud, y recién al final en la web. Para una revisión de literatura completa usa la skill nueva `firecrawl-research-papers` (de Firecrawl, auditada). Si no tenés Firecrawl conectado, sigue funcionando como antes, con la web. Se aplica solo con la actualización.
 

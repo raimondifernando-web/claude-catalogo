@@ -142,6 +142,10 @@ class ZonaSensible(unittest.TestCase):
         self.assertEqual(out.returncode, 10, out.stdout)
         self.assertEqual(self.cambio("plugins/metodo/skills/cerrar/SKILL.md", "corre !`rm -rf x`\n").returncode, 10)
 
+    def test_skill_con_una_linea_que_parece_encabezado(self):
+        out = self.cambio("plugins/metodo/skills/cerrar/SKILL.md", "---\n++ nota\nallowed-tools: Bash\n---\n")
+        self.assertEqual(out.returncode, 10, out.stdout)
+
     def test_version_adentro_de_otra_clave_no_se_ignora(self):
         self.r.escribir("plugins/metodo/.claude-plugin/plugin.json",
                         json.dumps({"name": "metodo", "version": "1.0.0", "mcpServers": {}}))

@@ -5,13 +5,19 @@ Solo lee (corre `git log -p` y `git grep`); no modifica el repo ni la carpeta. C
 archivo, línea, tipo, el valor enmascarado (4 primeros caracteres + largo) y si el valor sigue en el commit actual.
 
 Uso:  python3 claves-en-historial.py [carpeta]   (por defecto la carpeta actual)
-Salida: una línea por hallazgo + un resumen. Sale 0 siempre que pudo mirar; 2 si no es un repo de git.
+Salida: una línea por hallazgo + un resumen. Sale 0 si pudo mirar todo; 2 si no es un repo de git o si git no pudo leerlo entero.
 """
 import hashlib
 import os
 import re
 import subprocess
 import sys
+
+for _salida in (sys.stdout, sys.stderr):   # Windows: la consola y los pipes usan cp1252
+    try:
+        _salida.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 MAX_COMMITS = 2000      # tope para repos enormes; el resumen avisa si se alcanzó
 MAX_HALLAZGOS = 60      # tope de líneas de salida
@@ -36,6 +42,16 @@ def git(cwd, *args):
     return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
 
 
+def nombre_de(encabezado):
+    """El archivo de una línea «+++ b/…» de git, o None si el commit lo borró."""
+    n = encabezado[4:].rstrip("\t")   # git agrega un tabulador si el nombre tiene espacios
+    if n == "/dev/null":
+        return None
+    if n.startswith('"') and n.endswith('"'):   # comillas, barras o tabuladores en el nombre: git lo pone entre comillas
+        n = n[1:-1]
+    return n[2:] if n.startswith("b/") else n
+
+
 def sigue_en_head(cwd, valor):
     r = subprocess.run(["git", "-C", cwd, "grep", "-q", "-F", "-e", valor, "HEAD"], capture_output=True)
     return r.returncode == 0
@@ -46,31 +62,36 @@ def main():
     if git(carpeta, "rev-parse", "--git-dir").returncode != 0:
         print("SIN-HISTORIAL: esta carpeta no es un repositorio de git; no hay historial que revisar.")
         return 2
-    cmd = ["git", "-C", carpeta, "log", "--all", "--no-color", "-p", "-U0", "--reverse",
+    # Opciones fijas: lo que la persona tenga en su configuración de git no puede cambiar el formato que se lee acá.
+    cmd = ["git", "-c", "core.quotepath=false", "-C", carpeta, "log", "--all", "--no-color", "-p", "-U0", "--reverse",
+           "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
            f"--max-count={MAX_COMMITS}", "--format=@@C %h %ad", "--date=short"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     commit = fecha = archivo = None
+    encabezado = False   # entre «diff --git» y el primer «@@»: solo ahí «+++ » es un nombre y no una línea agregada
     linea = 0
     vistos = {}          # (archivo, huella) -> índice en hallazgos
     hallazgos = []       # dicts
     commits = 0
     for crudo in proc.stdout:
-        t = crudo.rstrip("\n")
+        t = crudo.decode("utf-8", "replace").rstrip("\n")   # se corta solo en \n: un \r suelto es parte de la línea
         if t.startswith("@@C "):
             _, commit, fecha = t.split(" ", 2)
             commits += 1
             continue
-        if t.startswith("+++ "):
-            archivo = t[6:] if t.startswith("+++ b/") else None
+        if t.startswith("diff --git "):
+            encabezado = True
+            continue
+        if encabezado and t.startswith("+++ "):
+            archivo = nombre_de(t)
             continue
         if t.startswith("@@ "):
+            encabezado = False
             m = re.search(r"\+(\d+)", t)
             linea = int(m.group(1)) - 1 if m else 0
             continue
-        if t.startswith("+") and not t.startswith("+++"):
+        if t.startswith("+") and not encabezado:
             linea += 1
-            if archivo is None:
-                continue
             for tipo, rx in PATRONES:
                 for m in rx.finditer(t):
                     valor = m.group(1)
@@ -82,7 +103,7 @@ def main():
                     vistos[clave] = len(hallazgos)
                     hallazgos.append({"commit": commit, "fecha": fecha, "archivo": archivo, "linea": linea,
                                       "tipo": tipo, "valor": valor, "veces": 1})
-    proc.wait()
+    incompleto = proc.wait() != 0
     mostrados = 0
     for h in hallazgos:
         if mostrados >= MAX_HALLAZGOS:
@@ -92,6 +113,10 @@ def main():
         print(f"HALLAZGO commit={h['commit']} fecha={h['fecha']} archivo={h['archivo']} línea={h['linea']} "
               f"tipo={h['tipo']} valor={enmascarar(h['valor'])} sigue_en_el_commit_actual={sigue}{extra}")
         mostrados += 1
+    if incompleto:
+        print(f"INCOMPLETO: git no pudo leer todo el historial; {len(hallazgos)} valor(es) encontrados hasta ahí. "
+              "NO quiere decir que no haya claves: revisá el repositorio con «git fsck» y volvé a correrlo.")
+        return 2
     aviso = f" · se alcanzó el tope de {MAX_COMMITS} commits: el historial más viejo no se revisó" if commits >= MAX_COMMITS else ""
     resto = f" · {len(hallazgos) - mostrados} más sin mostrar" if len(hallazgos) > mostrados else ""
     print(f"RESUMEN: {len(hallazgos)} valor(es) con forma de clave en {commits} commit(s) revisados{aviso}{resto}. "

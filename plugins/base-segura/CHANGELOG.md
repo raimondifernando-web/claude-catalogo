@@ -1,5 +1,8 @@
 # base-segura
 
+## 0.14.10 — 2026-12-15
+**`session-handoff` muestra bien los nombres de archivo con acentos, eñes o espacios.** Llega solo con el paquete; no hay nada que hacer.
+
 ## 0.14.9 — 2026-12-15
 **Windows: los traspasos de sesión con acentos y el auditor de skills funcionan igual que en Mac.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `session-handoff` leía y escribía con la codificación de Windows: las eñes y los acentos salían rotos y un emoji podía cortar el programa. Ahora usa UTF-8 siempre. Además, en cualquier sistema, la lista de traspasos no arrancaba con Python 3.9, el que trae la Mac: ahora sí. `skill-security-auditor` borra la copia temporal de los repositorios que audita: en Windows quedaba en el disco, porque git deja archivos de solo lectura.

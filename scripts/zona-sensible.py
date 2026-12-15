@@ -229,11 +229,15 @@ def con_poderes(base, head):
     """Skills, comandos o agentes cuyas líneas AGREGADAS les dan hooks, servidores, permisos o ejecución al cargar."""
     out = {}
     diff = git("diff", "--no-ext-diff", "-U0", "--no-renames", "--no-color", f"{base}...{head}", "--", *CARPETAS_CON_PODERES).stdout
-    actual = None
+    actual, encabezado = None, False
     for linea in diff.splitlines():
-        if linea.startswith("+++ "):
-            actual = linea[6:] if linea.startswith("+++ b/") else None
-        elif actual and PODERES.match(linea):
+        if linea.startswith("diff --git "):
+            actual, encabezado = None, True
+        elif encabezado and linea.startswith("+++ "):
+            actual = linea[6:].rstrip("\t") if linea.startswith("+++ b/") else None
+        elif linea.startswith("@@ "):
+            encabezado = False
+        elif actual and not encabezado and PODERES.match(linea):
             out[actual] = "una skill, comando o agente que se da hooks, servidores, permisos o ejecuta algo al cargarse"
     return out
 

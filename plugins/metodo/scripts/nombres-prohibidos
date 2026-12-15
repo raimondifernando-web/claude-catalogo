@@ -81,7 +81,8 @@ def patron_git(lista):
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    # quotepath=false: si no, git escribe «\303\261» en vez de «ñ» en los nombres de archivo y el patrón no calza
+    return subprocess.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="replace")
 
 
 def git_ok(repo, *args):
@@ -99,7 +100,7 @@ LISTA_ACTUAL = []
 def revisar_arbol(repo, sha, rx):
     """Nombres de archivo y contenido de todos los archivos de texto en ese commit."""
     hallazgos = []
-    for ruta in git_ok(repo, "ls-tree", "-r", "--name-only", sha).splitlines():
+    for ruta in filter(None, git_ok(repo, "ls-tree", "-r", "-z", "--name-only", sha).split("\0")):
         m = rx.search(ruta)
         if m:
             hallazgos.append(f"nombre de archivo {ruta} → «{m.group(1)}»")
@@ -111,7 +112,7 @@ def revisar_arbol(repo, sha, rx):
     r = git(repo, "grep", "-I", "-n", "-i", "-E", "-e", p_git, sha, "--")
     if r.returncode not in (0, 1):
         git_ok(repo, "grep", "-I", "-n", "-i", "-E", "-e", p_git, sha, "--")
-    for linea in r.stdout.splitlines():
+    for linea in r.stdout.split("\n"):
         # formato: <sha>:<archivo>:<n>:<texto>
         _, archivo, n, texto = (linea.split(":", 3) + ["", "", ""])[:4]
         m = rx.search(texto)
@@ -136,7 +137,7 @@ def revisar_cambios(repo, rango, rx):
     salida = git_ok(repo, "log", "-p", "--no-color", "--no-ext-diff", "--diff-merges=first-parent",
                     "--format=@@commit %h", *rango)
     hallazgos, commit, archivo, encabezado = [], "?", "?", False
-    for linea in salida.splitlines():
+    for linea in salida.split("\n"):   # no splitlines: un \r suelto es parte de la línea agregada
         if linea.startswith("@@commit "):
             commit, encabezado = linea.split()[1], False
         elif linea.startswith("diff --git "):
