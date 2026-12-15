@@ -86,6 +86,9 @@ IMPORT = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", re.M)
 # Una skill, comando o agente que se da hooks, servidores, permisos o ejecuta algo al cargarse.
 PODERES = re.compile(r"""^\+\s*["']?(hooks|mcpServers|allowed-tools|allowedTools|permissionMode|disallowedTools)["']?\s*:"""
                      r"|^\+.*!`|^\+\s*(`{3,}|~{3,})\s*!")
+# Imágenes, letras, audio y parecidos: Claude no los carga como instrucciones y en sus bytes «!`» aparece por azar.
+BINARIOS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".ttf", ".otf", ".woff", ".woff2", ".mp3", ".wav", ".mp4", ".webm",
+            ".pdf", ".gz", ".zip")
 CARPETAS_CON_PODERES = ("plugins/*/skills/*", "plugins/*/commands/*", "plugins/*/agents/*")
 
 
@@ -243,6 +246,8 @@ def con_poderes(base, head):
             actual = linea[6:].rstrip("\t") if linea.startswith("+++ b/") else None
         elif linea.startswith("@@ "):
             encabezado = False
+            if actual and actual.lower().endswith(BINARIOS):
+                actual = None
         elif actual and not encabezado and linea.startswith("+") and any(PODERES.match("+" + p) for p in linea[1:].replace("\0", "").splitlines()):
             out[actual] = "una skill, comando o agente que se da hooks, servidores, permisos o ejecuta algo al cargarse"
     return out

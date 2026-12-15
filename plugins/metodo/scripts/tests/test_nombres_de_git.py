@@ -140,6 +140,7 @@ class NombresProhibidos(ConRepo):
         mod = cargar("nombres_prohibidos", METODO / "nombres-prohibidos")
         self.guardar(("a.md", "hola\racme corp\n"))
         self.git("config", "color.ui", "always")
+        self.git("config", "color.grep", "always")
         mod.LISTA_ACTUAL[:] = ["acme"]
         rx = mod.patron(["acme"])
         self.assertTrue(mod.revisar_arbol(self.repo, "HEAD", rx))

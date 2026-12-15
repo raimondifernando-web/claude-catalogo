@@ -112,9 +112,9 @@ def revisar_arbol(repo, sha, rx):
     p_git = patron_git(LISTA_ACTUAL)
     if not p_git:
         return hallazgos
-    r = git(repo, "grep", "-I", "-n", "-i", "-E", "-e", p_git, sha, "--")
+    r = git(repo, "grep", "--no-color", "-I", "-n", "-i", "-E", "-e", p_git, sha, "--")
     if r.returncode not in (0, 1):
-        git_ok(repo, "grep", "-I", "-n", "-i", "-E", "-e", p_git, sha, "--")
+        git_ok(repo, "grep", "--no-color", "-I", "-n", "-i", "-E", "-e", p_git, sha, "--")
     for linea in r.stdout.split("\n"):
         # formato: <sha>:<archivo>:<n>:<texto>
         _, archivo, n, texto = (linea.split(":", 3) + ["", "", ""])[:4]

@@ -156,6 +156,12 @@ class ZonaSensible(unittest.TestCase):
             out = self.r.zona(self.base, self.r.commit())
             self.assertIn(f"rara{n}/", out.stdout, texto)
 
+    def test_una_imagen_no_pide_el_ok_por_casualidad(self):
+        p = self.r.d / "plugins/metodo/skills/cerrar/foto.PNG"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"\x89PNG\0\n!`\n")
+        self.assertEqual(self.r.zona(self.base, self.r.commit()).returncode, 0)
+
     def test_con_otra_configuracion_de_git_mira_igual(self):
         correr(["git", "config", "diff.noprefix", "true"], self.r.d)
         self.assertEqual(self.cambio("plugins/metodo/skills/cerrar/SKILL.md", "allowed-tools: Bash\n").returncode, 10)
