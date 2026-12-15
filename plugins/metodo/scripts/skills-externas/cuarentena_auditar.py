@@ -56,7 +56,7 @@ URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
 
 
 def sh(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True).stdout
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace").stdout
 
 
 # --- SkillSpector (NVIDIA, Apache-2.0): SEGUNDO escáner, opcional. Suma una opinión; nunca baja un hallazgo del auditor.
@@ -76,7 +76,7 @@ def skillspector():
     if os.environ.get("METODO_SKILLSPECTOR") == "0" or (CFG / "metodo" / "cuarentena-skillspector.apagado").exists():
         return None, "apagado a propósito"
     if os.name == "nt" or sys.platform.startswith(("win", "cygwin", "msys")):
-        return None, "no se usa en Windows (la cuarentena y su aislamiento solo están probados en Mac y Linux)"
+        return None, "no se usa en Windows (solo está probado en Mac y Linux)"
     exe, src = SS_DIR / "src/.venv/bin/skillspector", SS_DIR / "src"
     if not ((SS_DIR / "ORIGEN.txt").is_file() and exe.is_file()):
         return None, "no instalado"
@@ -322,9 +322,11 @@ def auditar(skill_dir, lock, rep, piezas):
     if sec:
         leer.append("pide/menciona credenciales (por nombre): " + ", ".join(sec[:6]))
     # 3) auditor oficial nuestro (lee cada hallazgo contra el propósito: acá solo se listan)
-    salida = re.sub(r"\x1b\[[0-9;]*m", "", sh(["python3", "-I", str(AUDITOR), str(skill_dir)])) if AUDITOR else ""
+    salida = re.sub(r"\x1b\[[0-9;]*m", "", sh([sys.executable if os.name == "nt" else "python3", "-I", str(AUDITOR), str(skill_dir)])) if AUDITOR else ""
     veredicto = re.search(r"Verdict:\s*(\S+\s*\S*)", salida)
     hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (\S+?)(?::(\d+))?\s*$", salida, re.M)
+    if os.name == "nt" and not (AUDITOR and veredicto):   # falla cerrado: sin el auditor, nada sale como «limpia»
+        leer.append("el auditor de seguridad no dio su veredicto: leela entera antes de decidir")
     hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + l if l else ''}" for sev, cat, f, l in hall]
     # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
     exe, motivo = skillspector()
@@ -378,7 +380,7 @@ def auditar(skill_dir, lock, rep, piezas):
 
 def main():
     work = Path(sys.argv[1])
-    lock = json.loads((work / "skills-lock.json").read_text()).get("skills", {}) if (work / "skills-lock.json").is_file() else {}
+    lock = json.loads((work / "skills-lock.json").read_text(encoding="utf-8")).get("skills", {}) if (work / "skills-lock.json").is_file() else {}
     rep = cargar_repetidos()
     piezas = locales(rep)
     dirs = sorted(p for p in (work / ".claude/skills").iterdir() if p.is_dir() or p.is_symlink())

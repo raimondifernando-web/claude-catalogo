@@ -7,7 +7,7 @@ Disparador: B (la sugiere `herramientas-para` cuando no hay pieza local; la regl
 # /metodo:buscar-skill-externa — traer una skill de afuera sin riesgo
 
 Los programas están en `${CLAUDE_PLUGIN_ROOT}/scripts/skills-externas/` (Python 3 y bash). **Los corrés vos, Claude**; la persona no toca la terminal.
-**Windows:** buscar funciona (`py -3` en lugar de `python3`); traer a la cuarentena todavía NO está probado ahí y el programa lo dice y no hace nada: decile a la persona que lo traiga alguien desde una Mac o Linux. El freno del instalador necesita Git for Windows y no ve comandos de PowerShell.
+**Windows:** buscar y traer funcionan con Git for Windows y Python de python.org (`py -3` en lugar de `python3`). Antes de bajar nada, el programa comprueba que lo que corre no vea la carpeta personal, los temporales ni las claves de la persona; si falta una protección lo dice y no trae nada: no lo rodees. No es una caja cerrada (en Mac tampoco): por eso nunca se ejecuta lo traído antes de leerlo y de tener el «sí». El freno del instalador necesita Git for Windows y no ve comandos de PowerShell.
 En los ejemplos: `buscar` = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/skills-externas/skills-buscar.py"` y `cuarentena` = `bash "${CLAUDE_PLUGIN_ROOT}/scripts/skills-externas/cuarentena-skills.sh"`.
 
 1. **¿Ya lo tenés?** `herramientas-para.py <tema>` (receta y piezas locales). Si hay algo que sirve, usalo y cortá acá.
