@@ -82,7 +82,10 @@ def patron_git(lista):
 
 def git(repo, *args):
     # quotepath=false: si no, git escribe «\303\261» en vez de «ñ» en los nombres de archivo y el patrón no calza
-    return subprocess.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="replace")
+    # color.ui=false: un código de color pegado al nombre tampoco calza. En bytes: en modo texto Python convierte \r en \n.
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "-c", "color.ui=false", "-C", str(repo), *args], capture_output=True)
+    r.stdout, r.stderr = r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+    return r
 
 
 def git_ok(repo, *args):

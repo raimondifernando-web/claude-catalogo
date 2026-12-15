@@ -84,8 +84,8 @@ CAMPOS_INOCUOS = {"version", "description"}
 RAIZ_PLUGIN = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/([A-Za-z0-9._/-]+)")
 IMPORT = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", re.M)
 # Una skill, comando o agente que se da hooks, servidores, permisos o ejecuta algo al cargarse.
-PODERES = re.compile(r"^\+\s*(hooks|mcpServers|allowed-tools|allowedTools|permissionMode|disallowedTools)\s*:"
-                     r"|^\+.*!`", re.M)
+PODERES = re.compile(r"""^\+\s*["']?(hooks|mcpServers|allowed-tools|allowedTools|permissionMode|disallowedTools)["']?\s*:"""
+                     r"|^\+.*!`|^\+\s*(`{3,}|~{3,})\s*!")
 CARPETAS_CON_PODERES = ("plugins/*/skills/*", "plugins/*/commands/*", "plugins/*/agents/*")
 
 
@@ -228,16 +228,22 @@ def manifiesto_cambia_lo_que_corre(base, head, ruta):
 def con_poderes(base, head):
     """Skills, comandos o agentes cuyas líneas AGREGADAS les dan hooks, servidores, permisos o ejecución al cargar."""
     out = {}
-    diff = git("diff", "--no-ext-diff", "-U0", "--no-renames", "--no-color", f"{base}...{head}", "--", *CARPETAS_CON_PODERES).stdout
+    # En bytes y cortando solo en \n: así un \r suelto no separa un pedazo de su «+». Opciones fijas: no depende de la configuración de git.
+    r = subprocess.run(["git", "-c", "diff.relative=false", "diff", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/",
+                        "-U0", "--no-renames", "--no-color", f"{base}...{head}", "--", *CARPETAS_CON_PODERES], capture_output=True)
+    if r.returncode != 0:
+        print(f"zona-sensible: falló git diff: {r.stderr.decode('utf-8', 'replace').strip()}")
+        raise SystemExit(2)
+    diff = r.stdout.decode("utf-8", "surrogateescape")
     actual, encabezado = None, False
-    for linea in diff.splitlines():
+    for linea in diff.split("\n"):
         if linea.startswith("diff --git "):
             actual, encabezado = None, True
         elif encabezado and linea.startswith("+++ "):
             actual = linea[6:].rstrip("\t") if linea.startswith("+++ b/") else None
         elif linea.startswith("@@ "):
             encabezado = False
-        elif actual and not encabezado and PODERES.match(linea):
+        elif actual and not encabezado and linea.startswith("+") and any(PODERES.match("+" + p) for p in linea[1:].replace("\0", "").splitlines()):
             out[actual] = "una skill, comando o agente que se da hooks, servidores, permisos o ejecuta algo al cargarse"
     return out
 

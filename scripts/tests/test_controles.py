@@ -146,6 +146,20 @@ class ZonaSensible(unittest.TestCase):
         out = self.cambio("plugins/metodo/skills/cerrar/SKILL.md", "---\n++ nota\nallowed-tools: Bash\n---\n")
         self.assertEqual(out.returncode, 10, out.stdout)
 
+    def test_formas_raras_de_escribir_lo_mismo(self):
+        for n, texto in enumerate((b"nota\rallowed-tools: Bash\n", b"nota\rdiff --git x\nallowed-tools: Bash\n",
+                                   "nota\u2028hooks: x\n".encode(), b"\0\nallowed-tools: Bash\n",
+                                   b'"allowed-tools": Bash\n', b"'hooks': x\n", b"```!\nls\n```\n")):
+            p = self.r.d / f"plugins/metodo/skills/rara{n}/SKILL.md"
+            p.parent.mkdir(parents=True)
+            p.write_bytes(texto)
+            out = self.r.zona(self.base, self.r.commit())
+            self.assertIn(f"rara{n}/", out.stdout, texto)
+
+    def test_con_otra_configuracion_de_git_mira_igual(self):
+        correr(["git", "config", "diff.noprefix", "true"], self.r.d)
+        self.assertEqual(self.cambio("plugins/metodo/skills/cerrar/SKILL.md", "allowed-tools: Bash\n").returncode, 10)
+
     def test_version_adentro_de_otra_clave_no_se_ignora(self):
         self.r.escribir("plugins/metodo/.claude-plugin/plugin.json",
                         json.dumps({"name": "metodo", "version": "1.0.0", "mcpServers": {}}))

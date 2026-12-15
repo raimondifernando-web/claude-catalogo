@@ -57,8 +57,8 @@ class ConRepo(unittest.TestCase):
 
 
 class ClavesEnElHistorial(ConRepo):
-    def correr(self):
-        r = subprocess.run([sys.executable, str(CLAVES), str(self.repo)], capture_output=True, encoding="utf-8", errors="replace",
+    def correr(self, carpeta=None):
+        r = subprocess.run([sys.executable, str(CLAVES), str(carpeta or self.repo)], capture_output=True, encoding="utf-8", errors="replace",
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertNotIn(FALSA, r.stdout + r.stderr)
         return r
@@ -71,15 +71,49 @@ class ClavesEnElHistorial(ConRepo):
         self.assertIn("archivo=contraseñas.txt ", out)
 
     def test_la_configuracion_de_git_de_la_persona_no_la_ciega(self):
-        self.guardar(("a.txt", f"x {FALSA}\n"))
-        for clave, valor in (("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true"), ("core.quotePath", "true")):
+        self.guardar(("año.txt", f"x {FALSA}\n"), ("sub/b.txt", "nada\n"))
+        for clave, valor in (("diff.noprefix", "true"), ("core.quotePath", "true"), ("log.showRoot", "false"), ("diff.relative", "true"),
+                             ("color.ui", "always")):
             self.git("config", clave, valor)
-            self.assertIn("archivo=a.txt ", self.correr().stdout, clave)
+            self.assertIn("archivo=año.txt ", self.correr(self.repo / "sub").stdout, clave)
             self.git("config", "--unset", clave)
 
     def test_una_linea_que_parece_encabezado_no_corta_la_busqueda(self):
         self.guardar(("a.txt", f"++ x\n{FALSA}\n"), ("b.txt", f"uno\rdos {FALSA}\n"))
         self.assertEqual(self.correr().stdout.count("tipo=clave-aws"), 2)
+
+    def test_lo_que_git_trata_como_binario(self):
+        self.guardar((".gitattributes", "*.txt -diff\n"), ("a.txt", f"x {FALSA}\n"))
+        (self.repo / "b.env").write_bytes(f"X={FALSA}\r\n".encode("utf-16"))   # así guarda el PowerShell de Windows con «>»
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "y")
+        self.assertEqual(self.correr().stdout.count("tipo=clave-aws"), 2)
+
+    def test_lo_agregado_al_unir_dos_ramas(self):
+        self.guardar(("a.txt", "uno\n"))
+        self.git("checkout", "-q", "-b", "otra")
+        self.guardar(("b.txt", "dos\n"))
+        self.git("checkout", "-q", "main")
+        self.guardar(("c.txt", "tres\n"))
+        self.git("merge", "-q", "--no-ff", "--no-commit", "otra")
+        self.guardar(("d.txt", f"x {FALSA}\n"))
+        self.assertIn("archivo=d.txt ", self.correr().stdout)
+
+    def test_una_copia_parcial_o_el_tope_no_son_todo_el_historial(self):
+        self.guardar(("a.txt", "uno\n"))
+        self.guardar(("a.txt", "dos\n"))
+        self.git("clone", "-q", "--depth", "1", self.repo.as_uri(), str(self.base / "parcial"))
+        r = self.correr(self.base / "parcial")
+        self.assertEqual((r.returncode, "INCOMPLETO" in r.stdout), (2, True), r.stdout)
+        mod = cargar("claves", CLAVES)
+        mod.MAX_COMMITS = 1
+        with mock.patch.object(sys, "argv", ["x", str(self.repo)]), mock.patch("builtins.print") as salida:
+            self.assertEqual(mod.main(), 2)
+        self.assertIn("INCOMPLETO", str(salida.call_args))
+
+    def test_sigue_en_el_codigo_se_mira_en_todo_el_repo(self):
+        self.guardar(("a.txt", f"x {FALSA}\n"), ("sub/b.txt", "nada\n"))
+        self.assertIn("sigue_en_el_commit_actual=sí", self.correr(self.repo / "sub").stdout)
 
     def test_si_git_falla_no_dice_cero(self):
         self.guardar(("a.txt", "uno\n"), ("b.txt", "dos\n"))
@@ -98,6 +132,16 @@ class NombresProhibidos(ConRepo):
         self.guardar(("peñaflor.md", "nada\n"))
         mod.LISTA_ACTUAL[:] = ["peñaflor"]
         rx = mod.patron(["peñaflor"])
+        self.assertTrue(mod.revisar_arbol(self.repo, "HEAD", rx))
+        self.assertTrue(mod.revisar_cambios(self.repo, ["HEAD"], rx))
+
+
+    def test_un_retorno_de_carro_o_el_color_no_lo_esconden(self):
+        mod = cargar("nombres_prohibidos", METODO / "nombres-prohibidos")
+        self.guardar(("a.md", "hola\racme corp\n"))
+        self.git("config", "color.ui", "always")
+        mod.LISTA_ACTUAL[:] = ["acme"]
+        rx = mod.patron(["acme"])
         self.assertTrue(mod.revisar_arbol(self.repo, "HEAD", rx))
         self.assertTrue(mod.revisar_cambios(self.repo, ["HEAD"], rx))
 
