@@ -126,8 +126,10 @@ def _en_uso_windows(ruta):
                     if time.monotonic() > limite:
                         return True
                     s = e.stat(follow_symlinks=False)
-                    enlace = s.st_file_attributes & 0x400   # enlaces y junctions: no se entra
-                    if e.is_dir(follow_symlinks=False) and not enlace:
+                    enlace = s.st_reparse_tag in (0xA000000C, 0xA0000003)   # enlaces y junctions: no se entra
+                    if s.st_file_attributes & 0x400 and not enlace:
+                        return True   # otra marca (carpetas de nube como OneDrive): no se sabe qué hay adentro
+                    if s.st_file_attributes & 0x10 and not enlace:
                         pendientes.append(e.path)
                     elif not libre(e.path):
                         return True
@@ -217,13 +219,14 @@ def limpiar(a):
     actual = Path(os.getcwd()).resolve()
     candidatas = [c for c in copias(repo) if c["dentro"] and c["existe"] and c["unida"] and not c["sucias"]
                   and not c["ignorados"] and (c["edad"] is None or c["edad"] >= 0.25)]
-    hechas = 0
+    hechas = posibles = 0
     for c in candidatas:
         ruta = Path(c["ruta"]).resolve()
-        if actual == ruta or ruta in actual.parents or repo.resolve() == ruta or  en_uso(ruta):
+        if actual == ruta or ruta in actual.parents or repo.resolve() == ruta or en_uso(ruta):
             print(f"  · {c['ruta']}: en uso (es esta copia o hay una sesión adentro); se limpia después de cerrar")
             continue
         if not a.aplicar:
+            posibles += 1
             print(f"  · se sacaría {c['ruta']} (rama {c['rama']}, {estado(c)})")
             continue
         if c.get("candado") is not None and not c["candado"].startswith("copias-de-trabajo:"):
@@ -239,7 +242,7 @@ def limpiar(a):
             hechas += 1
             print(f"  · sacada {c['ruta']} (la rama {c['rama']} queda)")
     git(repo, "worktree", "prune", ok=(0, 1))
-    print(f"Todo al día ✓ ({hechas} sacadas)" if a.aplicar else f"Todo al día ✓ ({len(candidatas)} se podrían sacar; usá --aplicar)")
+    print(f"Todo al día ✓ ({hechas} sacadas)" if a.aplicar else f"Todo al día ✓ ({posibles} se podrían sacar; usá --aplicar)")
     return 0
 
 

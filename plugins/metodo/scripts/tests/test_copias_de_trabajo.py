@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _bash import BASH, ruta_bash
+from _bash import BASH, SIN_BASH, ruta_bash
 
 SCRIPT = Path(__file__).resolve().parents[1] / "copias-de-trabajo"
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -111,10 +111,12 @@ class Copias(unittest.TestCase):
         copia = self.unir_con_trabajo_viejo("unida")
         py = [sys.executable, "-c", "import sys; print('listo', flush=True); sys.stdin.read()"]
         casos = {"en la raíz": (py, copia), "en una subcarpeta": (py, copia / "proy")}
-        if BASH:   # una terminal de verdad: en Windows, la de Git for Windows
-            casos["terminal"] = ([BASH, "-c", 'cd "$1" && echo listo && read x', "_", ruta_bash(copia)], self.repo)
+        # una terminal de verdad: en Windows, la de Git for Windows
+        casos["terminal"] = ([BASH, "-c", 'cd "$1" && echo listo && read x', "_", ruta_bash(copia)], self.repo)
         for nombre, (orden, donde) in casos.items():
             with self.subTest(nombre):
+                if not orden[0]:
+                    self.skipTest(SIN_BASH)
                 otro = subprocess.Popen(orden, cwd=str(donde), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 try:
                     self.assertEqual(otro.stdout.readline().strip(), b"listo")
