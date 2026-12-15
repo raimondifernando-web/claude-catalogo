@@ -34,6 +34,8 @@ import sys
 import time
 from pathlib import Path
 
+# Windows busca programas primero en la carpeta actual: un «git» dejado en un proyecto ajeno no se tiene que ejecutar
+os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 for _f in (sys.stdout, sys.stderr):  # Windows: la consola cp1252 no tiene «✓» y el programa se caía al imprimirlo
     try:
         _f.reconfigure(encoding="utf-8", errors="replace")
