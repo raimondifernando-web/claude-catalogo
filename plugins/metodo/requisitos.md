@@ -39,14 +39,15 @@ Si igual querés ver el estado de tu equipo, corré el chequeo del catálogo (`d
 - **Python 3.9 o más nuevo**, desde [python.org](https://www.python.org/downloads/windows/), con la opción «Add python.exe to PATH». El método lo busca como `python3`, `python` o `py -3`; el «python» de la Microsoft Store no sirve (si no hay otro, el método lo saltea y sigue).
 - **`gh`** (opcional): para `/metodo:cowork`, para clonar el buzón y para que el chequeo de seguridad sepa si un repo es privado. **`uv`** (opcional): segundo revisor de la cuarentena y mapa de código. **Node.js** (opcional): solo para *traer* una skill de afuera, que en Windows todavía no corre.
 
-Qué está probado en Windows (versión 0.86.0). «Probado» = corre en cada cambio en la matriz de pruebas automáticas Mac/Linux/Windows del catálogo (Windows de GitHub, con Git Bash y Python 3.9 y 3.12); todavía no en una computadora del piloto.
+Qué está probado en Windows (versión 0.86.1). «Probado» = corre en cada cambio en la matriz de pruebas automáticas Mac/Linux/Windows del catálogo (Windows de GitHub, con Git Bash y Python 3.9 y 3.12); todavía no en una computadora del piloto.
 
 | Pieza | En Windows | Nota |
 |---|---|---|
-| Freno de claves (Bash, **PowerShell**, Read, Grep, Write) | probado · arreglado en 0.85.0 | En PowerShell frena `Get-Content`/`gc`/`type`/`findstr` sobre `.env`, la unidad `Env:` y `$env:CLAVE`, `cmd /c set` y `%CLAVE%`, credenciales de Windows pasadas a texto plano, copiar las carpetas de llaves y los programas de afuera (`git show HEAD:.env`, `python -c`, `bash -c`, `wsl`). |
+| Freno de claves (Bash, **PowerShell**, Read, Grep, Write) | probado · arreglado en 0.86.1 | El envoltorio de bash se prueba con el bash de Git for Windows: antes, con algunos bash, el pedido llegaba vacío y no frenaba. En PowerShell frena `Get-Content`/`gc`/`type`/`findstr` sobre `.env`, la unidad `Env:` y `$env:CLAVE`, `cmd /c set` y `%CLAVE%`, credenciales de Windows pasadas a texto plano, copiar las carpetas de llaves y los programas de afuera (`git show HEAD:.env`, `python -c`, `bash -c`, `wsl`). |
 | Bloque de las 26 reglas en tu `CLAUDE.md` personal | probado · arreglado en 0.85.0 | Se escribe solo al abrir la sesión, en `%USERPROFILE%\.claude\CLAUDE.md`. |
 | Vigía de actualizaciones y buzón | probado | |
-| Radar (`radar.py hoy`, `ruteo`, `elegir`) | probado | El cupo de Codex necesita Git Bash; sin él dice «sin dato». |
+| Radar (`radar.py hoy`, `ruteo`, `elegir`) | probado | El cupo de Codex (`codex-cupo`) necesita Git Bash y se prueba en Windows desde 0.86.1; sin Git Bash o sin Python dice «sin dato». |
+| Mapa de código a pedido (`graphify-en-repo`) | probado · arreglado en 0.86.1 | Antes pedía `python3`. En Windows no hay Papelera de `~/.Trash`: el archivo vacío que deja Graphify queda donde está (no se borra nada). |
 | Frenos de hijas, de envíos al cerrar, de skills de afuera, de reglas repetidas, reglas al actuar, portero | probado · arreglado en 0.85.0 | Leen acentos en UTF-8 aunque la consola de Windows no lo sea; el de reglas repetidas ahora encuentra `py -3`. |
 | `/metodo:cerrar` con mudanza y `/metodo:arrancar` | probado | `arrancar-check` no siempre reconoce cuál es tu sesión: si duda, toma la más reciente. |
 | Puesta al día automática | parcial | En Windows aplica una vez por día las reglas que protegen las carpetas de llaves; los paquetes los actualiza Claude Code solo. |

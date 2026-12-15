@@ -5,7 +5,13 @@
 # ventana más llena. Y si lo último que dijo Codex es «You've hit your usage limit … try again at <fecha>» (en ese caso el
 # registro trae las ventanas vacías), se informa agotado hasta esa fecha.
 # 2026-11-05: si la fecha de renovación (`resets_at`) de la última medición ya pasó, el dato está viejo → «sin dato» (no frena).
-python3 - <<'PY'
+# Python 3: python3, python o «py -3» (en Windows, el de python.org no trae python3 y el de la Microsoft Store es un aviso que falla)
+PYC=()
+for _c in "python3" "python" "py -3"; do
+  if $_c -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then read -r -a PYC <<< "$_c"; break; fi
+done
+[ ${#PYC[@]} -gt 0 ] || { echo "Codex: sin dato (falta Python 3)"; exit 0; }
+"${PYC[@]}" -I - <<'PY'
 import glob, json, os, re, sys, time
 from datetime import datetime
 archivos = sorted(glob.glob(os.path.expanduser("~/.codex/sessions/*/*/*/*.jsonl")), key=os.path.getmtime, reverse=True)[:20]

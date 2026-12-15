@@ -5,9 +5,12 @@
 # sesión con JSON por la salida estándar: «systemMessage» lo ve la persona y «additionalContext», Claude.
 # Un aviso por stderr con salida 0 no lo ve nadie («Claude never sees stderr from a hook that exits 0», docs de hooks).
 # Solo usa cosas de bash (sin cat/sed/dirname), para que el aviso salga aunque el PATH venga vacío.
-ENTRADA=$(</dev/stdin)
+# La entrada NO se guarda en una variable: Python la lee directo (más rápido; con una entrada grande, leerla en bash
+# podía pasarse del tiempo del hook y dejar pasar todo). Solo avisar() la lee, para sacar el session_id.
 avisar() {
-  local sid="" marca
+  local sid="" marca ENTRADA=""
+  # con `read` (de bash): en Windows, /dev/stdin no existe para todos los bash de Git
+  IFS= read -r -d '' ENTRADA || true
   if [[ $ENTRADA =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9._-]+)\" ]]; then sid=${BASH_REMATCH[1]}; fi
   [ -n "$sid" ] || sid="dia-$(date +%Y%m%d 2>/dev/null)"
   marca="${TMPDIR:-/tmp}/bloquear-secretos-aviso-${UID}-$sid"
@@ -28,7 +31,7 @@ case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
     . "$DIR/_python-windows.sh" 2>/dev/null || avisar "Aviso: el freno anti-secretos no está activo (falta _python-windows.sh en el paquete)."
     elegir_python_windows || avisar "Aviso: el freno anti-secretos no está activo en esta sesión (no encontré Python: python3, python ni py -3). Las claves pueden quedar a la vista."
     [ -f "$DIR/bloquear-secretos.py" ] || avisar "Aviso: el freno anti-secretos no está activo (falta bloquear-secretos.py en el paquete)."
-    printf '%s' "$ENTRADA" | PYTHONUTF8=1 "${PYC[@]}" "$DIR/bloquear-secretos.py"
+    PYTHONUTF8=1 "${PYC[@]}" "$DIR/bloquear-secretos.py"
     exit $? ;;
 esac
 PY=$(command -v python3 2>/dev/null)
@@ -39,4 +42,4 @@ if [ "$PY" = "/usr/bin/python3" ] && command -v xcode-select >/dev/null 2>&1 && 
   avisar "Aviso: el freno anti-secretos no está activo (falta instalar las herramientas de línea de comandos de Apple, que traen Python)."
 fi
 [ -f "$DIR/bloquear-secretos.py" ] || avisar "Aviso: el freno anti-secretos no está activo (falta bloquear-secretos.py en el paquete)."
-printf '%s' "$ENTRADA" | "$PY" "$DIR/bloquear-secretos.py"
+"$PY" "$DIR/bloquear-secretos.py"

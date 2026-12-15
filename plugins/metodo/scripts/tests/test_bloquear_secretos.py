@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from _bash import BASH, SIN_BASH   # Windows: el bash de Git for Windows, no el de WSL
 
 AQUI = Path(__file__).resolve().parent
 SCRIPT = AQUI.parent / "bloquear-secretos.py"
@@ -310,7 +311,7 @@ class LecturasTest(unittest.TestCase):
 
 class _Correr:
     def correr(self, payload, via=SCRIPT, env=None):
-        cmd = [sys.executable, str(via)] if via == SCRIPT else ["bash", str(via)]
+        cmd = [sys.executable, str(via)] if via == SCRIPT else [BASH, str(via)]
         return subprocess.run(cmd, input=payload if isinstance(payload, str) else json.dumps(payload),
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, env=env)
 
@@ -326,7 +327,7 @@ class ContratoLecturaTest(_Correr, unittest.TestCase):
         r = self.correr({"tool_name": "Read", "tool_input": {"file_path": "/proyecto/README.md"}, "cwd": "/proyecto"})
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
-    @unittest.skipIf(os.name == "nt", "el envoltorio es un script de bash (en el PATH de Windows, «bash» es WSL, no Git Bash)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     def test_sin_programa_avisa_una_sola_vez_por_sesion_y_deja_pasar(self):
         # copia del envoltorio SIN el .py al lado: el aviso tiene que salir por la salida estándar, en JSON, una vez
@@ -388,15 +389,15 @@ class ContratoBashTest(_Correr, unittest.TestCase):
                 r = self.correr({"tool_name": "Bash", "tool_input": {"command": c}})
                 self.assertIn(r.returncode, (0, 2))
 
-    @unittest.skipIf(os.name == "nt", "el envoltorio es un script de bash (en el PATH de Windows, «bash» es WSL, no Git Bash)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     def test_envoltura_sh_mismo_resultado(self):
         r = self.correr({"tool_name": "Bash", "tool_input": {"command": "cat .env"}}, via=WRAPPER)
-        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.returncode, 2, (BASH, r.stdout, r.stderr))
         r = self.correr({"tool_name": "Bash", "tool_input": {"command": "ls"}}, via=WRAPPER)
         self.assertEqual(r.returncode, 0)
 
-    @unittest.skipIf(os.name == "nt", "el envoltorio es un script de bash (en el PATH de Windows, «bash» es WSL, no Git Bash)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     @unittest.skipIf(os.name == "nt", "enlaces simbólicos y bash")
     def test_marca_del_aviso_que_es_un_enlace_no_pisa_el_archivo_apuntado(self):  # F9
@@ -547,11 +548,12 @@ class EscrituraTest(_Correr, unittest.TestCase):
                     r = self.correr({"tool_name": h, "tool_input": ti, "cwd": "/p"})
                     self.assertEqual((r.returncode, r.stdout), (0, ""))
 
-    @unittest.skipIf(os.name == "nt", "el envoltorio es un script de bash (en el PATH de Windows, «bash» es WSL, no Git Bash)")
+    @unittest.skipUnless(BASH, SIN_BASH)
     def test_envoltura_sh_mismo_resultado(self):
         r = self.correr({"tool_name": "Write", "cwd": "/p",
                          "tool_input": {"file_path": "/p/.env", "content": "ALGO=" + FALSAS["sk"]}}, via=WRAPPER)
-        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.returncode, 0, (BASH, r.stdout, r.stderr))
+        self.assertTrue(r.stdout.strip(), (BASH, r.stdout, r.stderr))
         self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 
     def test_lo_de_antes_sigue_frenando(self):

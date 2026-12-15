@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from _bash import BASH, SIN_BASH   # Windows: el bash de Git for Windows, no el de WSL
 
 SCRIPT = Path(__file__).resolve().parent.parent / "codex-cupo"
 CIERRE = ',"credits":{"has_credits":false,"unlimited":false,"balance":null}}}'
@@ -19,7 +20,7 @@ def linea(primary, secondary, resets=FUTURO):
     return '{"payload":{"rate_limits":{"limit_id":"codex","primary":%s,"secondary":%s%s\n' % (v(primary), v(secondary), CIERRE)
 
 
-@unittest.skipIf(os.name == "nt", "codex-cupo es un script de bash")
+@unittest.skipUnless(BASH, SIN_BASH)
 class TestCodexCupo(unittest.TestCase):
     def correr(self, *lineas):
         with tempfile.TemporaryDirectory() as home:
@@ -27,7 +28,7 @@ class TestCodexCupo(unittest.TestCase):
                 d = Path(home, ".codex", "sessions", "2026", "10", "25")
                 d.mkdir(parents=True)
                 (d / "r.jsonl").write_text("".join(lineas), encoding="utf-8")
-            r = subprocess.run(["bash", str(SCRIPT)], env={"HOME": home, "PATH": os.environ["PATH"]},
+            r = subprocess.run([BASH, str(SCRIPT)], env=dict(os.environ, HOME=home, USERPROFILE=home),
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         return r.returncode, r.stdout
 

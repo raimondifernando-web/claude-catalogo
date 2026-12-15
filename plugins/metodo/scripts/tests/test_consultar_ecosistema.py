@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from _bash import BASH, SIN_BASH   # Windows: el bash de Git for Windows, no el de WSL
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 HOOK = SCRIPTS / "consultar-ecosistema.sh"
@@ -21,7 +22,7 @@ def correr(entrada, cfg, cwd, extra=None):
     env.pop("CONSULTAR_ECOSISTEMA_OFF", None)
     env.update(extra or {})
     d = dict(entrada, cwd=str(cwd))
-    return subprocess.run(["bash", str(HOOK)], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
+    return subprocess.run([BASH, str(HOOK)], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
 
 
 class TestFreno(unittest.TestCase):
@@ -38,7 +39,7 @@ class TestFreno(unittest.TestCase):
     def agente(self, prompt=UI):
         return {"tool_name": "Agent", "tool_input": {"prompt": prompt}}
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     def test_frena_una_vez_con_la_receta(self):
         r = correr(self.agente(), self.cfg, self.cwd)
@@ -48,7 +49,7 @@ class TestFreno(unittest.TestCase):
         r2 = correr(self.agente(), self.cfg, self.cwd)  # reintento: pasa
         self.assertEqual(r2.returncode, 0)
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     @unittest.skipIf(os.name == "nt", "enlaces simbólicos y hooks de bash")
     def test_una_marca_que_es_un_enlace_no_pisa_el_archivo_apuntado(self):  # F9
@@ -64,7 +65,7 @@ class TestFreno(unittest.TestCase):
                        capture_output=True, text=True, timeout=30)           # y la otra escritura de marca (herramientas-para.py)
         self.assertEqual(victima.read_text(), "NO TOCAR")
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
     def test_marca_de_otro_usuario_no_apaga_el_aviso(self):  # I-3
         import ast, stat, time, types
         from unittest import mock
@@ -89,7 +90,7 @@ class TestFreno(unittest.TestCase):
             self.assertFalse(mod.marca_vigente(str(marca)))       # vieja
             self.assertFalse(mod.marca_vigente(str(Path(d) / "no-existe")))
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
     def test_archivo_nuevo_de_interfaz_frena_y_existente_no(self):
         nuevo = {"tool_name": "Write", "tool_input": {"file_path": str(self.cwd / "index.html"), "content": "<html>dashboard pantalla interfaz"}}
         self.assertEqual(correr(nuevo, self.cfg, self.cwd).returncode, 2)
@@ -99,7 +100,7 @@ class TestFreno(unittest.TestCase):
         existente = {"tool_name": "Write", "tool_input": {"file_path": str(otra / "index.html"), "content": "dashboard pantalla interfaz"}}
         self.assertEqual(correr(existente, self.cfg, otra).returncode, 0)
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     def test_lo_que_no_es_construir_no_frena(self):
         casos = [
@@ -116,18 +117,18 @@ class TestFreno(unittest.TestCase):
             with self.subTest(c=c):
                 self.assertEqual(correr(c, self.cfg, self.cwd).returncode, 0)
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     def test_entrada_rota_o_apagado_dejan_pasar(self):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.cfg), TMPDIR=str(self.cfg))
-        r = subprocess.run(["bash", str(HOOK)], input="{no es json", capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
+        r = subprocess.run([BASH, str(HOOK)], input="{no es json", capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(correr(self.agente(), self.cfg, self.cwd, {"CONSULTAR_ECOSISTEMA_OFF": "1"}).returncode, 0)
         (self.cfg / "metodo").mkdir()
         (self.cfg / "metodo" / "consultar-ecosistema.apagado").write_text("")
         self.assertEqual(correr(self.agente(), self.cfg, self.cwd).returncode, 0)
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
 
     def test_receta_propia_gana_a_la_del_paquete(self):
         (self.cfg / "recetas").mkdir()
@@ -137,7 +138,7 @@ class TestFreno(unittest.TestCase):
         self.assertIn("RECETA PROPIA DE LA EMPRESA", r.stderr)
         self.assertNotIn("frontend-design", r.stderr)
 
-    @unittest.skipIf(os.name == "nt", "el freno es un hook de bash (consultar-ecosistema.sh)")
+    @unittest.skipUnless(BASH, SIN_BASH)
     def test_evaluar_o_instalar_una_herramienta_trae_la_lista_de_rechazadas(self):
         r = correr(self.agente("Evaluá e instalá Ponytail como plugin de reglas"), self.cfg, self.cwd)
         self.assertEqual(r.returncode, 2, r.stderr)
