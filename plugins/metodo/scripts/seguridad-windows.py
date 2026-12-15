@@ -53,7 +53,8 @@ def anotar(d, texto):
 
 
 def cortes_seguidos(d):
-    """Cuántas corridas seguidas se cortaron, contando esta. Si el contador no se puede leer, empieza de nuevo."""
+    """Cuántas corridas seguidas se cortaron, contando esta. Si el contador no se puede leer, empieza de nuevo; si no se
+    puede escribir, cuenta como el último intento: sin contador, insistiría todos los días para siempre."""
     ruta = d / "seguridad.cortes"
     try:
         n = int(ruta.read_text(encoding="ascii")) + 1
@@ -62,7 +63,7 @@ def cortes_seguidos(d):
     try:
         ruta.write_text(str(n), encoding="ascii")
     except OSError:
-        pass
+        return INTENTOS
     return n
 
 
@@ -89,8 +90,11 @@ def lanzar(d):
         shutil.rmtree(str(viejo), ignore_errors=True)
         if cortes_seguidos(d) >= INTENTOS:
             (d / "seguridad.ultimo").touch()
-            (d / "seguridad.cortes").unlink()
-            anotar(d, "el chequeo se cortó {} veces seguidas ✗ (no insiste: vuelve a probar en un mes)".format(INTENTOS))
+            try:
+                (d / "seguridad.cortes").unlink()
+            except OSError:
+                pass
+            anotar(d, "el chequeo se cortó y no insiste ✗ (vuelve a probar en un mes)")
             return 0
         # Se ve solo si el reintento también se corta: si termina, deja su propio resultado encima.
         anotar(d, "el chequeo se cortó antes de terminar ✗ (se reintenta solo, una vez por día)")

@@ -236,6 +236,35 @@ class BaseDelegar(unittest.TestCase):
         return codigo, out.getvalue(), err.getvalue()
 
 
+class TestEnWindows(BaseDelegar):
+    """Corre en los tres sistemas: en Mac y Linux se simula."""
+    def setUp(self):
+        super().setUp()
+        previo = D.EN_WINDOWS
+        D.EN_WINDOWS = True
+        self.addCleanup(setattr, D, "EN_WINDOWS", previo)
+
+    def test_no_manda_nada_y_dice_que_lo_hace_claude(self):
+        repo = self.crear_repo_git("repo-windows")
+        for extra in ((), ("--revisar",)):
+            with self.subTest(extra):
+                cod, out, err = self.correr("desarrollo", str(repo), "hacé algo", *extra)
+                self.assertEqual(cod, 3, err)
+                self.assertIn("No se mandó nada", err)
+        self.sin_envios()
+
+    @unittest.skipIf(ES_WINDOWS, "el plan de prueba usa scripts falsos de bash/sh")
+    def test_el_ensayo_muestra_el_plan_y_tampoco_manda_nada(self):
+        cod, out, err = self.correr("desarrollo", str(self.crear_repo_git("repo-ensayo")), "hacé algo", "--dry-run")
+        self.assertEqual(cod, 0, err)
+        self.assertIn("omando", out)
+        self.sin_envios()
+
+    def sin_envios(self):
+        self.assertFalse((self.tmp / "codex_stdin.txt").exists())
+        self.assertFalse((self.tmp / "agy_stdin.txt").exists())
+
+
 @unittest.skipIf(ES_WINDOWS, "scripts falsos de bash/sh")
 class TestFallos(BaseDelegar):
     def test_herramienta_con_error_devuelve_70_y_no_su_codigo(self):

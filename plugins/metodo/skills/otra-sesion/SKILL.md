@@ -15,34 +15,43 @@ rama y con su propio texto de arranque** (reglas 11 y 12 del método).
 | Necesita | Cómo verificar | Si falta, respondé |
 |---|---|---|
 | Que la carpeta de trabajo sea un repositorio git | `git rev-parse --is-inside-work-tree` | «Sin repositorio no se puede separar el trabajo de dos sesiones. Lo creamos primero: es el paso Higiene de tu portal (`git init` + primer guardado). ¿Lo hacemos ahora?» |
-| `git` instalado | `git --version` | Viene con las herramientas de desarrollo de Apple; el chequeo del catálogo (`docs/CHEQUEO.md`) ya lo verifica |
+| `git` instalado | `git --version` | En Mac viene con las herramientas de desarrollo de Apple; en Windows, con [Git for Windows](https://git-scm.com/download/win) |
 
 Sin claves. Nada sale de la computadora: crear la copia es local; subir la rama lo hace `/metodo:cerrar` al final.
 
 ## Secuencia (mostrar y ejecutar solo con «sí»)
 1. **Verificá** que estás en un repositorio (tabla de arriba) y que el árbol está limpio o con cambios guardados
    (`git status --short`). Si hay cambios sin guardar de la sesión actual, primero proponé guardarlos
-   (`git add <los archivos que tocó esta sesión> && git commit -m "avance antes de abrir otra sesión"`); la copia
-   nueva parte de lo último guardado. **Nunca `git add -A`:** si ya hay otra sesión en esta carpeta, se llevaría su
+   (`git add <los archivos que tocó esta sesión> && git commit -m "avance antes de abrir otra sesión"`). La copia
+   nueva parte de lo que ya está en `main` de GitHub: si el tema nuevo necesita algo de esta sesión, primero hay que
+   unirlo. **Nunca `git add -A`:** si ya hay otra sesión en esta carpeta, se llevaría su
    trabajo a medias. Si `git status` muestra cambios que no son de esta sesión, dejalos como están y avisalo.
 2. **Pedí el tema en una palabra** (ej. `cotizacion-lopez`, `obra-rivera`). Con eso armás:
    - **Rama:** `<tema>/<AAAA-MM-DD>` (fecha de hoy, `date +%F`).
-   - **Copia:** carpeta hermana `../<carpeta>-<tema>` (ej. `~/Documents/Estudio-Claude-cotizacion-lopez`).
-3. **Mostrá y proponé** los dos comandos, y ejecutá el primero solo con «sí»:
+   - **Copia:** `.worktrees/<tema>`, DENTRO del proyecto (regla 11). Git la ignora; se saca cuando ya se unió (paso 5).
+   - Si otra sesión puede tocar los mismos archivos: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ramas-que-pisan" <archivos>`.
+3. **Mostrá y proponé** los dos comandos, y ejecutá el primero solo con «sí», parado en la carpeta principal del
+   proyecto, no en una subcarpeta ni en otra copia (en Windows, `py -3` en vez de `python3`):
    ```
-   git worktree add ../<carpeta>-<tema> -b <tema>/<AAAA-MM-DD>
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/copias-de-trabajo" nueva <tema> --rama <tema>/<AAAA-MM-DD>
    ```
    y para la ventana nueva (esto lo hace el usuario, en una Terminal nueva o en la app):
    ```
-   cd ../<carpeta>-<tema> && claude
+   cd .worktrees/<tema>
+   claude
    ```
-   Verificá con `git worktree list`: tienen que aparecer las dos copias, cada una con su rama.
+   Termina en «Todo al día ✓ copia nueva en …». Verificá con `git worktree list`: las dos copias, cada una con su rama.
+   Si el repositorio todavía no está en GitHub (sin `origin`), ese programa no puede: usá
+   `git worktree add .worktrees/<tema> -b <tema>/<AAAA-MM-DD>` (parte de lo último guardado acá) y sumá la línea
+   `.worktrees/` a `.git/info/exclude`, que no cambia el proyecto.
 4. **Entregá el texto de arranque de la segunda sesión**, listo para pegar en la ventana nueva (plantilla abajo).
    Es lo más importante del paso: sin ese texto la sesión nueva no sabe su tema ni su límite.
 5. **Avisale al usuario cómo termina:** cuando el tema esté listo, en esa ventana escribe `/metodo:cerrar`: sube la
    rama, la junta a `main` sola si pasan las pruebas y el revisor independiente que lanza el propio programa
    (`scripts/unir-a-main`; le pregunta a la persona, en una ventana, solo si toca lo que corre solo en la computadora) y ofrece borrar la copia
-   (`git worktree remove ../<carpeta>-<tema>`, con «sí»). **Nunca se borra la copia de otra sesión.**
+   (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/copias-de-trabajo" limpiar` muestra cuáles ya se pueden sacar; con `--aplicar`, y tu
+   «sí», las saca: solo las unidas, limpias y sin nadie adentro). En Windows no une directo: abre un PR y se une con los
+   controles de GitHub. **Nunca se borra la copia de otra sesión.**
 
 ## Plantilla del texto de arranque para la segunda sesión
 ````

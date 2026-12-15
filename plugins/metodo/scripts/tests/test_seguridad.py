@@ -186,6 +186,12 @@ class SeguridadPyTest(Base):
             cargar(SCRIPT)
             self.assertEqual(os.environ.get("NoDefaultCurrentDirectoryInExePath"), "1")
 
+    def test_el_nombre_de_una_carpeta_ajena_llega_corto_y_en_una_linea(self):
+        m = cargar(SCRIPT)
+        e = m.con_carpetas_sin_leer(m.item("ENV-001", "PASS", "ok"), [OSError(13, "x", "/r/a\nb" + "c" * 300)])["evidencia"]
+        self.assertNotIn("\n", e)
+        self.assertLess(len(e), 150)
+
     def test_se_corta_solo_si_nadie_lo_corta(self):
         codigo = "import importlib.util as u, time; s = u.spec_from_file_location('s', {!r}); m = u.module_from_spec(s); " \
                  "s.loader.exec_module(m); m.tope_propio(0.5); time.sleep(60)".format(str(SCRIPT))
@@ -452,10 +458,18 @@ class SeguridadWindowsTest(SeguridadAutoTest):
         self.auto()
         self.assertTrue(self.esperar(lambda: self.termino() and res.read_text(encoding="utf-8").startswith("ok ")))
 
-    def test_un_contador_que_no_se_puede_escribir_no_lo_frena(self):
+    def test_con_un_contador_que_no_se_puede_escribir_espera_al_mes(self):
+        """Sin contador no hay forma de saber cuántas van: insistir todos los días para siempre es peor que esperar."""
         m = cargar(AQUI.parent / "seguridad-windows.py")
         (self.metodo / "seguridad.cortes").mkdir()
-        self.assertEqual(m.cortes_seguidos(self.metodo), 1)
+        candado = self.metodo / "seguridad.corriendo"
+        candado.mkdir()
+        hace_dos_dias = time.time() - 2 * 24 * 3600
+        os.utime(str(candado), (hace_dos_dias, hace_dos_dias))
+        with mock.patch.object(m.subprocess, "Popen", side_effect=AssertionError("no tenía que reintentar")):
+            m.lanzar(self.metodo)
+            m.lanzar(self.metodo)
+        self.assertIn("no insiste", (self.metodo / "seguridad.resultado").read_text(encoding="utf-8"))
 
     def test_tras_tres_cortes_seguidos_espera_al_mes(self):
         m = cargar(AQUI.parent / "seguridad-windows.py")
@@ -469,7 +483,7 @@ class SeguridadWindowsTest(SeguridadAutoTest):
                         os.utime(str(p), (time.time() - 25 * 3600,) * 2)
         self.assertEqual(len(lanzados), 3)
         self.assertFalse(self.candado.exists())
-        self.assertIn("3 veces seguidas", res.read_text(encoding="utf-8"))
+        self.assertIn("no insiste", res.read_text(encoding="utf-8"))
         with mock.patch.object(m.subprocess, "Popen", lambda *a, **k: lanzados.append(a)):
             m.lanzar(self.metodo)
             self.assertEqual(len(lanzados), 3)

@@ -39,7 +39,7 @@ Si igual querés ver el estado de tu equipo, corré el chequeo del catálogo (`d
 - **Python 3.9 o más nuevo**, desde [python.org](https://www.python.org/downloads/windows/), con la opción «Add python.exe to PATH». El método lo busca como `python3`, `python` o `py -3`; el «python» de la Microsoft Store no sirve (si no hay otro, el método lo saltea y sigue).
 - **`gh`** (opcional): para `/metodo:cowork`, para clonar el buzón y para que el chequeo de seguridad sepa si un repo es privado. **`uv`** (opcional): segundo revisor de la cuarentena y mapa de código. **Node.js** (opcional): solo para *traer* una skill de afuera, que en Windows todavía no corre.
 
-Qué está probado en Windows (versión 0.87.3). «Probado» = corre en cada cambio en la matriz de pruebas automáticas Mac/Linux/Windows del catálogo (Windows de GitHub, con Git Bash y Python 3.9 y 3.12); todavía no en una computadora del piloto.
+Qué está probado en Windows (versión 0.87.4). «Probado» = corre en cada cambio en la matriz de pruebas automáticas Mac/Linux/Windows del catálogo (Windows de GitHub, con Git Bash y Python 3.9 y 3.12); todavía no en una computadora del piloto.
 
 | Pieza | En Windows | Nota |
 |---|---|---|
@@ -55,7 +55,8 @@ Qué está probado en Windows (versión 0.87.3). «Probado» = corre en cada cam
 | `unir-a-main` | no une directo, a propósito | En Windows no hay con qué encerrar las pruebas ni una ventana de contraseña que una sesión no pueda imitar. Lo dice en una línea: ahí se une por PR, con los controles de GitHub. (La 0.86.0 decía que arrancaba; no era cierto: se caía al empezar.) |
 | `unir-pr` | arranca | Se prueba que arranque; lo que hace adentro usa `gh` y no tiene prueba automática en ningún sistema. |
 | Ayudantes que traen la herramienta `Skill` (control de la regla 22) | probado | |
-| `/metodo:otra-sesion`, `/metodo:darwin-skill` | sin probar en Windows | Usan solo git y Python. La imagen opcional de `darwin-skill` armaba mal las rutas en Windows: corregido en 0.87.1. |
+| Mandar trabajo a Codex o Antigravity (`delegar.py`) | todavía no | Lo dice en una línea, no manda nada y lo hace Claude. Falta probar ahí el corte de los procesos y el filtro de claves. |
+| `/metodo:otra-sesion`, `/metodo:darwin-skill` | sin probar en Windows | Son instrucciones; los programas que usan (git, copias de trabajo) sí están probados. La imagen opcional de `darwin-skill` armaba mal las rutas en Windows: corregido en 0.87.1. |
 | Traer una skill de afuera a la cuarentena | no anda | El aislamiento usa `env -i` (Mac y Linux); el programa lo dice y no hace nada. Buscar sí anda. |
 | Chequeo de seguridad mensual automático | probado · desde 0.87.0 | Corre en segundo plano, sin abrir ventanas. Los permisos de los `.env` se miran con `icacls` de Windows: avisa si «Todos», «Usuarios» u otro grupo general puede entrar al archivo (pasa con proyectos en `C:\` fuera de tu carpeta de usuario). |
 | WhatsApp de solo lectura (`/metodo:whatsapp`) | no anda | Lee la copia de WhatsApp de Mac con un copiador auditado que solo existe para Mac con chip Apple. En Windows no hace nada y no molesta. |

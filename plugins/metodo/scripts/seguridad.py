@@ -304,6 +304,7 @@ def con_carpetas_sin_leer(it, sin_leer):
     if not sin_leer or (it["estado"] == "FLAG" and it["id"] != "ENV-002") or (it["estado"] == "PASS" and it["id"] == "ENV-002"):
         return it
     cual = os.path.basename(getattr(sin_leer[0], "filename", None) or "")
+    cual = "".join(c if c.isprintable() else " " for c in cual)[:60]   # el nombre es ajeno y se muestra al abrir
     return item(it["id"], "REVISAR", "{}; {} carpeta(s) no se pudieron leer{}".format(
         it["evidencia"], len(sin_leer), " (por ejemplo «{}»)".format(cual) if cual else ""))
 

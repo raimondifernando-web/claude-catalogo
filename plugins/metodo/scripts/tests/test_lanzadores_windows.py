@@ -156,7 +156,7 @@ class ReglasDenyEnWindows(unittest.TestCase):
         (self.cfg / "settings.json").write_text(json.dumps(d), encoding="utf-8")
         r = self.aplicar()
         self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertEqual(json.loads((self.cfg / "settings.json").read_text(encoding="utf-8"))["env"], {"HYPERFRAMES_NO_TELEMETRY": "1", "FORCE_AUTOUPDATE_PLUGINS": "1", "OTRA": "x"})
+        self.assertEqual(json.loads((self.cfg / "settings.json").read_text(encoding="utf-8"))["env"], {"HYPERFRAMES_NO_TELEMETRY": "1", "FORCE_AUTOUPDATE_PLUGINS": "1", "PYTHONUTF8": "1", "OTRA": "x"})
 
     def test_settings_que_no_es_json_no_se_toca(self):
         (self.cfg / "settings.json").write_text("{esto no es json", encoding="utf-8")
@@ -165,6 +165,14 @@ class ReglasDenyEnWindows(unittest.TestCase):
         self.assertEqual((self.cfg / "settings.json").read_text(encoding="utf-8"), "{esto no es json")
         self.assertIn("✗", r.stdout)
         self.assertFalse((self.cfg / "settings.json.antes-arneses").exists())
+
+    def test_un_settings_guardado_con_el_bloc_de_notas_tambien_queda_protegido(self):
+        (self.cfg / "settings.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"model": "sonnet"}).encode())
+        r = self.aplicar()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = json.loads((self.cfg / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(d["model"], "sonnet")
+        self.assertIn("Read(~/.ssh/**)", d["permissions"]["deny"])
 
     def leer_env(self):
         return json.loads((self.cfg / "settings.json").read_text(encoding="utf-8"))["env"]
@@ -177,7 +185,7 @@ class ReglasDenyEnWindows(unittest.TestCase):
         r = self.aplicar()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("FORCE_AUTOUPDATE_PLUGINS=1", r.stdout)
-        self.assertEqual(self.leer_env(), {"HYPERFRAMES_NO_TELEMETRY": "1", "FORCE_AUTOUPDATE_PLUGINS": "1", "OTRA": "x"})
+        self.assertEqual(self.leer_env(), {"HYPERFRAMES_NO_TELEMETRY": "1", "FORCE_AUTOUPDATE_PLUGINS": "1", "PYTHONUTF8": "1", "OTRA": "x"})
 
     def test_actualizacion_de_paquetes_ya_puesta_no_cambia_nada(self):
         self.aplicar()
@@ -200,7 +208,17 @@ class ReglasDenyEnWindows(unittest.TestCase):
 
     def test_en_env_solo_variables_con_prefijo_de_la_herramienta(self):
         self.aplicar()
-        self.assertEqual(sorted(self.leer_env()), ["FORCE_AUTOUPDATE_PLUGINS", "HYPERFRAMES_NO_TELEMETRY"])
+        self.assertEqual(sorted(self.leer_env()), ["FORCE_AUTOUPDATE_PLUGINS", "HYPERFRAMES_NO_TELEMETRY", "PYTHONUTF8"])
+
+    def test_los_acentos_de_python_se_prenden_pero_no_se_pisa_un_valor_puesto_a_mano(self):
+        r = self.aplicar()
+        self.assertIn("PYTHONUTF8=1", r.stdout)
+        d = json.loads((self.cfg / "settings.json").read_text(encoding="utf-8"))
+        d["env"]["PYTHONUTF8"] = "0"
+        (self.cfg / "settings.json").write_text(json.dumps(d), encoding="utf-8")
+        r = self.aplicar()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(self.leer_env()["PYTHONUTF8"], "0")
 
     def test_al_dia_auto_en_windows_aplica_las_reglas_una_vez_por_dia(self):
         falso = self.d / "bin"
