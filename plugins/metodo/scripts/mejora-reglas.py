@@ -824,12 +824,21 @@ def escribir_excepcion(e: dict) -> str:
     generales = exc.reglas_generales()
     if n not in generales or exc.huella(generales[n][1]) != e["huella"]:
         return "la regla cambió desde que se propuso: volvé a proponerla con el texto nuevo a la vista"
+    import reglas
+    with reglas.candado_ficha(cfg, 5) as libre:      # el mismo candado del armador: nadie cambia la ficha entre leerla y escribirla
+        motivo = _guardar_excepcion(cfg, n, e, destino) if libre else "otra sesión está escribiendo tu ficha: probá de nuevo"
+    if not motivo:
+        _poner_al_dia()
+    return motivo
+
+
+def _guardar_excepcion(cfg: Path, n: int, e: dict, destino: Path) -> str:
     cambios, textos = {}, {}
     for s in e.get("saca", []):
         donde = _ubicar(cfg, s)
         if len(donde) != 1:
             return f"la línea a sacar ya no está igual: «{corto(s, 80)}»"
-        cambios.setdefault(donde[0][0], set()).add(donde[0][1])
+        cambios.setdefault(donde[0][0], {})[donde[0][1]] = s.strip()
     try:                                  # se lee todo antes de escribir: si algo no se puede leer, no queda a medias
         for p in cambios:
             if p.is_symlink():
@@ -837,17 +846,19 @@ def escribir_excepcion(e: dict) -> str:
             textos[p] = p.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return "no pude leer uno de tus archivos de reglas"
+    for p, quita in cambios.items():      # la línea tiene que seguir en su lugar en lo recién leído: nunca sacar otra
+        lineas = textos[p].splitlines()
+        if any(i >= len(lineas) or lineas[i].strip().lstrip("\ufeff") != s for i, s in quita.items()):
+            return f"{mostrar(p)} cambió recién: probá de nuevo"
     marca = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    for p, indices in cambios.items():
-        real = p
-        escribir_atomico(real.with_name(real.name + ".antes-excepcion-" + marca), textos[p])
-        lineas = textos[p].splitlines(keepends=True)
-        escribir_atomico(real, "".join(l for i, l in enumerate(lineas) if i not in indices), real.stat().st_mode & 0o777)
+    for p in cambios:
+        escribir_atomico(p.with_name(p.name + ".antes-excepcion-" + marca), textos[p])
     if destino.is_file():
         escribir_atomico(destino.with_name(destino.name + ".antes-" + marca), leer(destino))
     escribir_atomico(destino, f"# Excepción tuya a la regla {n} del método. La escribe mejora-reglas.py; para sacarla: quitar-excepcion {n}\n"
                               f"regla: {n}\ntitulo: {e['titulo_regla']}\nhuella: {e['huella']}\nfecha: {hoy()}\ntexto: {e['texto']}\n")
-    _poner_al_dia()
+    for p, quita in cambios.items():      # después de guardar la excepción: si algo se corta, la regla vieja no se pierde
+        escribir_atomico(p, "".join(l for i, l in enumerate(textos[p].splitlines(keepends=True)) if i not in quita), p.stat().st_mode & 0o777)
     return ""
 
 
@@ -867,7 +878,7 @@ def cmd_excepciones(a) -> int:
     todas = exc.leer_todas(config_dir())
     for e in todas:
         estado = "vale" if e["aplica"] else "NO se aplica: " + (e["motivo"] or "nombre de archivo inválido")
-        print(f"regla {e['regla']} · {estado}{' · la regla cambió después: releela' if e['cambio'] else ''}\n    {e['texto'] or mostrar(e['ruta'])}")
+        print(f"regla {e['regla']} · {estado}{' · la regla cambió después: releela' if e['cambio'] else ''}\n    {e['texto'] if e['aplica'] else mostrar(e['ruta'])}")
     if not todas:
         print("Sin excepciones: valen todas las reglas del método" + (" (apagadas con METODO_EXCEPCIONES=0)." if exc.apagadas() else "."))
     return 0

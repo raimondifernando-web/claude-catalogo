@@ -423,7 +423,7 @@ def choques_con_el_metodo(actual: str, propuesto: str) -> list:
     return out
 
 
-def primera_vez(h: dict, n: int) -> bool:
+def primera_vez(h: dict, n) -> bool:
     """Una marca por sesión + ayudante + regla, en la misma carpeta que reglas-al-actuar (se borra sola a los 7 días)."""
     sesion = re.sub(r"[^A-Za-z0-9_-]", "_", str(h.get("session_id") or ""))[:120]
     if not sesion:
@@ -438,6 +438,27 @@ def primera_vez(h: dict, n: int) -> bool:
         return False
 
 
+def puerta_cerrada(h: dict, p: Path, cfg: Path) -> str:
+    """Motivo para frenar si se escribe a mano una excepción o una IA en el registro «no entrenar»; '' si no es eso."""
+    import excepciones
+    try:
+        donde, base = str(p.resolve()).lower(), cfg.resolve()
+    except OSError:
+        return ""
+    if donde.startswith(str(base / "metodo" / "excepciones").lower() + os.sep):
+        return ("Una excepción a una regla del método no se escribe a mano: entra en la ficha de todas las sesiones. Va por "
+                "`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`, con el sí de la persona y un revisor. "
+                "Para sacarla: `mejora-reglas.py quitar-excepcion N`.")
+    if donde == str(base / "metodo" / "no-entrena.txt").lower():
+        actual = leer(p) if p.is_file() else ""
+        anotadas = {l.strip() for l in actual.splitlines()}
+        if any(l.strip() and not l.strip().startswith("#") and l.strip() not in anotadas for l in nuevo_texto(h, actual).splitlines()) \
+                and primera_vez(h, "no-entrena"):
+            return ("Vas a anotar una IA como «no entrena»: desde ahí puede recibir datos de personas y clientes. Solo si la persona "
+                    "te lo pidió en esta conversación para ESA IA y contó cómo lo comprobó. Si es así, reintentá igual; si no, preguntale.")
+    return ""
+
+
 def mensaje_choques(lista: list) -> str:
     import excepciones
     generales = excepciones.reglas_generales()
@@ -448,7 +469,8 @@ def mensaje_choques(lista: list) -> str:
                "  1. Ya existe: la regla del método dice lo mismo → no la escribas.\n"
                "  2. Es una excepción de la persona → `mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`: queda en la misma "
                "línea de la regla, no como otro texto.\n"
-               "  3. Está mal la regla del método para todos → `mejora-reglas.py anotar … --origen paquete` (va como pedido al catálogo).")
+               "  3. Está mal la regla del método para todos → `mejora-reglas.py anotar … --origen paquete` (va como pedido al catálogo, "
+               "sale de esta computadora: sin nombres ni datos de clientes).")
     if any(n in excepciones.SIN_EXCEPCION for n, _ in lista):
         out.append("Las reglas 2 (claves) y 3 (confirmar lo irreversible) no admiten excepción: se pueden reforzar, no aflojar.")
     out.append("Si al compararlas no chocan (es de otro tema o suma algo), reintentá igual: en esta sesión no te vuelve a frenar por esa regla.")
@@ -480,6 +502,10 @@ def cmd_hook() -> int:
             return 0
         cfg = config_dir()
         p = Path(os.path.expanduser(ti["file_path"]))
+        puerta = puerta_cerrada(h, p, cfg)
+        if puerta:
+            sys.stderr.write(puerta + "\n")
+            return 2
         if not es_archivo_de_reglas(p, cfg):
             return 0
         actual = leer(p) if p.is_file() else ""

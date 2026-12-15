@@ -71,5 +71,20 @@ class RegistroTest(unittest.TestCase):
         self.assertFalse((afuera / "x.txt").exists())
 
 
+class ConfigVacia(unittest.TestCase):
+    def test_variable_vacia_es_la_carpeta_de_siempre_y_no_la_de_trabajo(self):
+        import os, subprocess, sys, tempfile
+        from pathlib import Path
+        guion = Path(__file__).resolve().parent.parent / "reglas.py"
+        with tempfile.TemporaryDirectory() as t:
+            casa, trabajo = Path(t) / "casa", Path(t) / "trabajo"
+            casa.mkdir(); trabajo.mkdir()
+            env = dict(os.environ, HOME=str(casa), USERPROFILE=str(casa), CLAUDE_CONFIG_DIR="", PYTHONUTF8="1")
+            env.pop("CLAUDE_PLUGIN_ROOT", None)
+            subprocess.run([sys.executable, str(guion), "sincronizar"], cwd=str(trabajo), env=env, stdout=subprocess.PIPE, timeout=60)
+            self.assertEqual(list(trabajo.iterdir()), [])
+            self.assertTrue((casa / ".claude" / "metodo" / "no-entrena.txt").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1499,7 +1499,8 @@ Disparador: encadenado (lo pide el freno de `radar.py recordar` al abrir una ses
               ", ".join(f["id"] for f in (radar.get("ruteo_claude") or {}).get("producir") or [])))
         return 2
     if a.json:
-        print(json.dumps({k: r[k] for k in ("fila", "nivel", "ia", "modelo", "esfuerzo", "como", "motivo", "avisos", "linea")},
+        print(json.dumps({**{k: r[k] for k in ("fila", "nivel", "ia", "modelo", "esfuerzo", "como", "motivo", "avisos", "linea")},
+                          **({"excepcion": excepcion_18()} if excepcion_18() else {})},
                          ensure_ascii=False))
         return 0
     print(r["linea"])

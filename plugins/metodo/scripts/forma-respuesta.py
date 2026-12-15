@@ -15,8 +15,7 @@ cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"
 if os.path.isfile(os.path.join(cfg, "metodo", "excepciones", "regla-26.md")):
     try:
         import excepciones
-        e = excepciones.excepcion(26, cfg)
-        salvo = " Salvo, en tu caso: " + e if e else ""
+        salvo = excepciones.corta(26, cfg)
     except Exception:
         pass
 print("Forma (regla 26): primera línea = la respuesta o la acción; pasos cortos «paso N de M»; cerrá con UN solo próximo paso." + salvo)

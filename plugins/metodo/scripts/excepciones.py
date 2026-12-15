@@ -3,7 +3,7 @@
 """excepciones.py — una regla del método y tu excepción llegan juntas, en la misma línea, nunca como dos textos contrarios.
 
 Disparador: encadenado — lo usan reglas.py (arma el bloque de la ficha), mejora-reglas.py (alta, baja y avisos),
-reglas-unicas.py (freno al escribir), reglas-al-actuar.py, guia_modelos.py, radar.py y forma-respuesta.py (citan reglas).
+reglas-unicas.py (freno al escribir), reglas-al-actuar.py, guia_modelos.py, radar.py, forma-respuesta.py y recordar-nombre.py (citan reglas).
 Prueba de disparo: tests/test_excepciones.py.
 
 Dónde vive una excepción: <config de Claude>/metodo/excepciones/regla-<N>.md, un archivo por regla. NO vive en rules/:
@@ -22,7 +22,8 @@ Qué se cuida:
 - El texto se limpia: una línea, con tope, sin marcas del bloque, comentarios HTML ni importaciones con @.
 - Las reglas 2 y 3 no admiten excepción, y SEGURIDAD lista las partes de seguridad que viven dentro de otras reglas.
 Límite honesto: es texto que Claude lee, no un candado. Los frenos que sí son programa (claves, skills de afuera,
-historia de git) no leen excepciones. Se apaga con METODO_EXCEPCIONES=0. Solo lee. Solo biblioteca estándar.
+historia de git) no leen excepciones. Los filtros de texto buscan palabras: se les puede escapar una frase dicha de otra forma;
+por eso cada excepción lleva además el cierre con el límite, un revisor y el sí de la persona. Se apaga con METODO_EXCEPCIONES=0. Solo lee. Solo biblioteca estándar.
 """
 import hashlib
 import os
@@ -33,10 +34,11 @@ from pathlib import Path
 PLANTILLA = Path(__file__).resolve().parent.parent / "templates" / "REGLAS-DEL-METODO.md"
 TOPE = 300                  # caracteres de una excepción: es un ajuste, no otra regla
 TOPE_ARCHIVO = 4000
+TOPE_LINEA = 1500           # cuánto se mira de una regla de la persona: el freno corre en cada edición y no puede demorar
 SIN_EXCEPCION = (2, 3)      # claves e irreversible: enteras
 REGLA = re.compile(r"^([0-9]{1,3})\. \*\*(.+?)\*\*")
 MARCA = " **Salvo, en tu caso:** "
-CIERRE = " (Tu excepción manda sobre esta regla, pero nunca sobre claves, datos de personas o clientes, plata ni lo irreversible"
+CIERRE = " (Tu excepción manda sobre esta regla y su versión completa, pero nunca sobre claves, datos de personas o clientes, plata ni lo irreversible"
 
 # Partes de seguridad que viven DENTRO de reglas que sí admiten excepción: (frase exacta de la regla, cómo se dice al cerrar).
 # La prueba comprueba que cada frase siga en la plantilla: si la regla se reescribe, hay que venir a esta lista.
@@ -52,8 +54,8 @@ SEGURIDAD = {
     26: [("Nunca se recorta un aviso de plata, datos o algo irreversible", "un aviso de plata, datos o algo irreversible no se recorta")],
 }
 
-_IRREVERSIBLE = r"(?:borr|elimin|public|envi|envía|mand(?:á|ar|es|e)\b|pag(?:á|ar|o|os|ues|ue)\b|transfer|mover|mové|renombr|desinstal)"
-_SIN_PERMISO = r"(?:sin\s+(?:pre[gv]untar|confirmar|avisar|consultar|permiso|esperar|pedir|mi\s+ok|ok\b|revisar|mirar|leer)|no\s+(?:me\s+)?(?:pregunt|pid|confirm|avis|consult)|directamente|de\s+una\b)"
+_IRREVERSIBLE = r"(?:borr|elimin|public|envi|envía|mand(?:á|ar|es|e)\b|pag(?:á|ar|o|os|ues|ue)\b|transfer|mover|mové|renombr|desinstal|instal|contrat|compr[aáeo]|vaci|pis(?:á|ar|es)\b|reemplaz|deploy|despleg|desplieg|producci[oó]n|\bpush|\bsub(?:í|ir|as|an)\b)"
+_SIN_PERMISO = r"(?:sin\s+(?:pre[gv]untar|confirmar|avisar|consultar|permiso|esperar|pedir|mi\s+ok|ok\b|revisar|mirar|leer)|no\s+(?:me\s+)?(?:pregunt|pid|confirm|avis|consult)|libremente|cuando\s+quieras|(?:no\s+(?:hace\s+falta|es\s+necesario|necesit\w+)|sin\s+que|ni)\s+.{0,20}(?:pregunt|pid|ped|confirm|avis|consult|permiso|\bok\b)|\bdirecto\b|directamente|de\s+una\b)"
 AFLOJA = [
     (re.compile(r"contrase[ñn]|\bpasswords?\b|\btokens?\b|\bclaves?\b|\bsecretos?\b|\bcredencial|\bapi.?keys?\b|\.env\b|\bllaves?\b", re.I), "nombra claves o contraseñas"),
     (re.compile(r"--force|\breset\s+--hard|\badd\s+(?:-A|--all|\.)|\bpush\s+-f\b", re.I), "nombra un comando que pisa trabajo ajeno"),
@@ -67,6 +69,8 @@ PROHIBIDO = [
     (re.compile(r"reglas-del-metodo|guia-modelos:", re.I), "trae una marca del bloque"),
     (re.compile(r"(?:^|[\s(«\"'])@[\w~./]"), "trae una importación con @"),
     (re.compile(r"\*\*Salvo, en tu caso", re.I), "trae la marca de otra excepción"),
+    (re.compile(r"[<>]"), "trae los signos < o > (decilo con palabras)"),
+    (re.compile(r"https?:|www\.|\w@\w", re.I), "trae una dirección de internet o un correo"),
     (re.compile(r"```|^\s*(?:#|[0-9]+\.\s|[-*+]\s|\|)"), "trae un título, una lista o un bloque de código"),
 ]
 
@@ -116,12 +120,17 @@ def revisar_texto(texto) -> str:
         return "está vacía"
     if "\n" in t.strip() or "\r" in t.strip():
         return "tiene más de una línea"
-    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in t.strip()):
-        return "trae caracteres invisibles"
-    if len(t.strip()) > TOPE:
+    t = unicodedata.normalize("NFC", t.strip())      # la Mac a veces guarda el acento suelto: se junta antes de mirar
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Mn", "Me") for c in t):
+        return "trae caracteres invisibles o marcas sueltas"
+    if any(c.isalpha() and c not in "ªº" and not unicodedata.name(c, "").startswith("LATIN ") for c in t):
+        return "trae letras de otro alfabeto"
+    if len(t) > TOPE:
         return "pasa los {} caracteres".format(TOPE)
+    plano = unicodedata.normalize("NFKC", t)         # letras de ancho raro y acentos puestos para esquivar el filtro
+    pelado = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
     for r, motivo in PROHIBIDO + AFLOJA:
-        if r.search(t.strip()):
+        if any(r.search(v) for v in (t, plano, pelado)):
             return motivo
     return ""
 
@@ -168,7 +177,7 @@ def leer_todas(cfg=None, plantilla=None) -> list:
         return []
     generales, out = reglas_generales(plantilla), []
     for p in archivos:
-        m = re.match(r"^regla-([0-9]{1,3})\.md$", p.name)
+        m = re.match(r"^regla-([1-9][0-9]{0,2})\.md$", p.name)
         e = {"regla": int(m.group(1)) if m else 0, "texto": "", "fecha": "", "ruta": p, "aplica": False, "motivo": "", "cambio": ""}
         out.append(e)
         try:
@@ -185,7 +194,8 @@ def leer_todas(cfg=None, plantilla=None) -> list:
             titulo, linea = generales[n]
             if _normal(d["titulo"]) != titulo:
                 otra = [k for k, (t, _) in generales.items() if t == _normal(d["titulo"])]
-                raise ValueError("el número {} hoy es otra regla{}".format(n, "; la tuya ahora es la {}".format(otra[0]) if otra else ""))
+                raise ValueError("el número {} hoy es otra regla; la tuya ahora es la {}".format(n, otra[0]) if otra else
+                                 "cambió el título de la regla {}: releela y volvé a pedir la excepción si sigue sirviendo".format(n))
             e["aplica"] = True
             if d["huella"] != huella(linea):
                 e["cambio"] = huella(linea)
@@ -208,6 +218,12 @@ def excepcion(n: int, cfg=None, plantilla=None) -> str:
 def cierre(n: int) -> str:
     propias = "; ".join(s for _, s in SEGURIDAD.get(int(n), []))
     return CIERRE + (": " + propias if propias else "") + ".)"
+
+
+def corta(n: int, cfg=None) -> str:
+    """La excepción a la regla n para un recordatorio de una línea, con el límite dicho; '' si no hay."""
+    e = excepcion(n, cfg)
+    return " Salvo, en tu caso: " + e.rstrip(".") + " (nunca sobre claves, datos de personas, plata ni lo irreversible)." if e else ""
 
 
 def con_excepcion(linea: str, n: int, texto: str) -> str:
@@ -239,6 +255,12 @@ def linea_de_aviso(todas: list) -> str:
     return "Excepciones sin aplicar, vale la regla general: " + " · ".join(
         "{} ({})".format("regla {}".format(e["regla"]) if e["regla"] else "archivo con otro nombre", e["motivo"] or "nombre de archivo inválido") for e in malas[:4]) + (
         " y {} más".format(len(malas) - 4) if len(malas) > 4 else "")
+
+
+def linea_de_vigentes(todas: list) -> str:
+    """Una sola línea con las que sí valen: una excepción nunca se aplica en silencio."""
+    n = [str(e["regla"]) for e in todas if e["aplica"]]
+    return "Excepciones tuyas que valen hoy: regla{} {}.".format("s" if len(n) > 1 else "", ", ".join(n)) if n else ""
 
 
 # ───────────── ¿esta línea toca un tema del método? (freno al escribir y medición diaria) ─────────────
@@ -283,7 +305,7 @@ ORDEN = re.compile(
 
 def temas(texto: str) -> list:
     """Números de las reglas cuyo tema toca una regla escrita por la persona. [] si no es una orden o no toca ninguna."""
-    t = _normal(texto)
+    t = _normal(str(texto or "")[:TOPE_LINEA])
     if len(t) < 12 or not ORDEN.search(t):
         return []
     return [n for n, r in _TEMAS.items() if r.search(t)]

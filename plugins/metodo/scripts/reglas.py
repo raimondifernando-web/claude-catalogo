@@ -11,6 +11,7 @@ Lo llama el hook SessionStart del paquete `metodo`. No pregunta nada y no muestr
   nunca recibe la regla general y tu excepción como dos textos sueltos. Si una no se puede usar, vale la regla y se dice.
 Uso: python3 reglas.py sincronizar [--plantilla RUTA] [--ficha RUTA]
 """
+import contextlib
 import os, re, sys, tempfile, time
 try:
     import fcntl   # Mac y Linux
@@ -31,12 +32,33 @@ def bloque_nuevo(plantilla: Path) -> list:
     return [INI, lineas[0]] + lineas[4:] + [FIN]
 
 
+@contextlib.contextmanager
+def candado_ficha(carpeta: Path, espera: float = 0):
+    """True si esta sesión es la única que escribe la ficha; False si otra la está escribiendo."""
+    fin = time.time() + espera
+    with open(str(carpeta / ".reglas-del-metodo.lock"), "w") as candado:
+        while True:
+            try:
+                if fcntl:
+                    fcntl.flock(candado, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                else:
+                    msvcrt.locking(candado.fileno(), msvcrt.LK_NBLCK, 1)
+                libre = True
+                break
+            except OSError:
+                libre = False
+                if time.time() >= fin:
+                    break
+                time.sleep(0.1)
+        yield libre
+
+
 def con_excepciones(bloque: list, cfg: Path, plantilla: Path) -> tuple:
-    """(bloque con las excepciones de la persona, línea de aviso). Ante cualquier error, el bloque general."""
+    """(bloque con las excepciones de la persona, aviso: cuáles valen y cuáles no). Ante cualquier error, el bloque general."""
     try:
         import excepciones
         lineas, todas = excepciones.aplicar(bloque, cfg, plantilla)
-        return lineas, excepciones.linea_de_aviso(todas)
+        return lineas, "\n".join(x for x in (excepciones.linea_de_vigentes(todas), excepciones.linea_de_aviso(todas)) if x)
     except Exception:
         return bloque, ""
 
@@ -200,17 +222,12 @@ def main(argv):
         print(__doc__); return 2
     args = dict(zip(argv[1::2], argv[2::2]))
     raiz = os.environ.get("CLAUDE_PLUGIN_ROOT", str(Path(__file__).resolve().parent.parent))
-    base = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude"))
     plantilla = Path(args.get("--plantilla", str(Path(raiz) / "templates" / "REGLAS-DEL-METODO.md")))
     ficha = Path(args.get("--ficha", str(base / "CLAUDE.md")))
     ficha.parent.mkdir(parents=True, exist_ok=True)
-    with open(str(ficha.parent / ".reglas-del-metodo.lock"), "w") as candado:
-        try:
-            if fcntl:
-                fcntl.flock(candado, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            else:
-                msvcrt.locking(candado.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
+    with candado_ficha(ficha.parent) as libre:
+        if not libre:
             return 0  # otra sesión está escribiendo: ella se encarga
         linea = sincronizar(plantilla, ficha)
         aviso_exc = con_excepciones([], ficha.parent, plantilla)[1]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regla 24: en cada mensaje de la persona repite cómo llamarla. Solo lee la ficha personal de ESTA computadora
-(<config de Claude>/CLAUDE.md, línea «Llamame:»); no escribe nada ni usa red.
+(<config de Claude>/CLAUDE.md, línea «Llamame:») y tu excepción a esa regla, si pediste una (excepciones.py); no escribe nada ni usa red.
 Sin esa línea, o con varias personas en la computadora («Personas en esta computadora:»), no dice nada: nunca inventa un nombre.
 Disparador: automático (hook UserPromptSubmit del plugin metodo, hooks/hooks.json)."""
 import os
@@ -39,7 +39,14 @@ def main() -> int:
     if n:
         if hasattr(sys.stdout, "reconfigure"):
             sys.stdout.reconfigure(encoding="utf-8")   # consola de Windows en cp1252
-        print("Llamá al usuario «{}» por su nombre en esta respuesta (regla 24).".format(n))
+        salvo = ""
+        if (base / "metodo" / "excepciones" / "regla-24.md").is_file():
+            try:
+                import excepciones
+                salvo = excepciones.corta(24, base)
+            except Exception:
+                pass
+        print("Llamá al usuario «{}» por su nombre en esta respuesta (regla 24).{}".format(n, salvo))
     return 0
 
 
