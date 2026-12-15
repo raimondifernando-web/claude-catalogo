@@ -22,6 +22,11 @@ ajuste y, recién con el sí del revisor, se escribe en <config>/rules/metodo-lo
 carga en todas las sesiones y el paquete nunca toca) y queda el aviso para el catálogo en
 <config>/metodo/mejora-reglas/para-el-catalogo/. Descartar un falso positivo también pasa por el revisor.
 
+Una EXCEPCIÓN tuya a una regla numerada no es una nota suelta: `excepcion --regla N` la guarda en
+<config>/metodo/excepciones/regla-N.md y reglas.py la pone en la misma línea de la regla, para que no queden dos textos que se
+contradicen. Pide tu sí, un revisor, y sacar de tu ficha la regla vieja que decía lo mismo (con copia previa). Las reglas 2 y 3
+(claves, confirmar lo irreversible) no admiten excepción. `quitar-excepcion N` vuelve a la regla general.
+
 Nunca edita solo una ficha ni una regla (arreglar es juzgar, no medir). No usa red ni IA. Solo biblioteca estándar.
 
 Archivos (<config> = $CLAUDE_CONFIG_DIR o ~/.claude), en <config>/metodo/mejora-reglas/ (0600):
@@ -32,6 +37,8 @@ Raíz de carpetas: $MEJORA_REGLAS_RAIZ o ~/Proyectos.
 Uso: mejora-reglas.py ciclo [--json] | hallazgos | sesion [--fijar CARPETA | --soltar] | aviso [--cwd RUTA]
      | arreglado ID --por QUIEN --evidencia TXT | confirmar ID --revisor QUIEN --evidencia TXT
      | rechazar ID --motivo TXT [--revisor QUIEN] | anotar --titulo TXT --evidencia TXT [--archivo R] [--origen propio|paquete]
+     | excepcion --regla N --texto TXT --por QUIEN [--saca "línea exacta" … | --nada-que-sacar]
+     | confirmar excepcion:N --revisor QUIEN --evidencia TXT --si-de-la-persona "sus palabras" | excepciones | quitar-excepcion N
      | nota-local ID --texto TXT --por QUIEN | descartar ID --motivo TXT --por QUIEN   (los dos esperan al revisor)
 """
 import argparse
@@ -46,6 +53,9 @@ import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+if str(AQUI) not in sys.path:
+    sys.path.insert(0, str(AQUI))
+import excepciones as exc  # noqa: E402
 INI = "<!-- reglas-del-metodo:inicio -->"
 FIN = "<!-- reglas-del-metodo:fin -->"
 CRECE = 1.15                 # +15 % sobre la línea base = hallazgo (mismo umbral que el circuito del mantenedor)
@@ -322,6 +332,56 @@ def medir(cfg: Path, r: Path, estado: dict):
                 hall.append(hallazgo(f"copiado:{h8(clave)}", f"{mostrar(a)} repite {len(rep)} párrafo(s) que ya están en la ficha global (se cargan dos veces)",
                                      "Ejemplo: «" + corto(rep[0], 140) + "»", a))
     hall += pisadas(cfg)
+    hall += choques(cfg)
+    return hall
+
+
+def _reglas_unicas():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("reglas_unicas", str(AQUI / "reglas-unicas.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def reglas_propias(cfg: Path):
+    """[(archivo, línea de la persona)] de lo que carga toda sesión: ficha global y rules/ (metodo-locales.md incluido)."""
+    ru, out = _reglas_unicas(), []
+    reglas = sorted((cfg / "rules").rglob("*.md")) if (cfg / "rules").is_dir() else []
+    for a in [cfg / "CLAUDE.md"] + reglas:
+        for l in ru.lineas_de_la_persona(leer(a)) if a.is_file() else []:
+            out.append((a, l))
+    return out
+
+
+def choques(cfg: Path):
+    """Reglas propias que tocan un tema del método (UN hallazgo para todas), excepciones que no se pueden aplicar y reglas que
+    cambiaron después de pedida una excepción. Solo palabras: no decide si chocan, pide que alguien las compare."""
+    if exc.apagadas():
+        return []
+    hall = []
+    ya = {x for k, e in cargar().items() if k.startswith("choque:") and e.get("estado") == "cerrado"
+          and e.get("como") == "descartado" for x in e.get("lineas", [])}
+    tocan = [(a, l, exc.temas(l)) for a, l in reglas_propias(cfg)]
+    tocan = [(a, l, t) for a, l, t in tocan if t and h8(l) not in ya]
+    if tocan:
+        claves = sorted({h8(l) for _, l, _ in tocan})
+        h = hallazgo("choque:" + h8("|".join(claves)),
+                     f"{len(tocan)} regla(s) tuyas tocan un tema que el método ya cubre: compará los textos (¿repite, contradice o suma?)",
+                     " | ".join(f"regla {','.join(str(n) for n in t[:3])} ↔ {mostrar(a)}: «{corto(l, 90)}»" for a, l, t in tocan[:5]),
+                     cfg / "CLAUDE.md")
+        h["lineas"] = claves
+        hall.append(h)
+    for e in exc.leer_todas(cfg):
+        if not e["aplica"]:
+            hall.append(hallazgo("excepcion-sin-aplicar:" + h8(e["ruta"].name + e["motivo"]),
+                                 f"Tu excepción de {e['ruta'].name} no se está aplicando: {e['motivo'] or 'nombre de archivo inválido'}",
+                                 "Mientras tanto vale la regla general. Volvé a pedirla con `excepcion --regla N` o sacala con `quitar-excepcion N`",
+                                 e["ruta"]))
+        elif e["cambio"]:
+            hall.append(hallazgo(f"regla-cambio:{e['regla']}:{e['cambio']}",
+                                 f"La regla {e['regla']} del método cambió después de que pediste tu excepción: releé si todavía hace falta",
+                                 f"tu excepción: {e['texto']}", e["ruta"]))
     return hall
 
 
@@ -342,7 +402,7 @@ def pisadas(cfg: Path, dias: int = 30):
     en el bloque de hoy era tuya: se perdió y vuelve como nota local."""
     ficha = cfg / "CLAUDE.md"
     _, actual = partes_ficha(leer(ficha))
-    conocidas = plantillas_conocidas(cfg) | {l.strip() for l in actual}
+    conocidas = plantillas_conocidas(cfg) | {exc.sin_excepcion(l.strip()) for l in actual}
     limite = dt.datetime.now().timestamp() - dias * 86400
     perdidas = []
     for copia in sorted(cfg.glob("CLAUDE.md.antes-reglas-*")):
@@ -352,8 +412,10 @@ def pisadas(cfg: Path, dias: int = 30):
         except OSError:
             continue
         _, bloque = partes_ficha(leer(copia))
-        perdidas += [l.strip() for l in bloque if len(l.strip()) >= 20 and l.strip() not in conocidas
-                     and l.strip() not in perdidas]
+        for l in bloque:            # lo que agregó una excepción lo escribió el programa, no la persona: no es una línea perdida
+            l = exc.sin_excepcion(l.strip())
+            if len(l) >= 20 and l not in conocidas and l not in perdidas:
+                perdidas.append(l)
     if not perdidas:
         return []
     return [hallazgo("pisado:" + h8("\n".join(perdidas)),
@@ -488,6 +550,10 @@ def cmd_hallazgos(a) -> int:
                 print("    TEXTO QUE SE VA A ESCRIBIR en rules/metodo-locales.md (el revisor lo lee entero y lo cita):")
                 for linea in str(e["nota_pendiente"]).splitlines() or [""]:
                     print(f"    | {linea}")
+            elif e.get("accion") == "excepcion":
+                print(f"    TEXTO ENTERO DE LA EXCEPCIÓN (el revisor lo cita): {e.get('texto')}")
+                for s in e.get("saca") or ["(nada)"]:
+                    print(f"    SE SACA DE TUS REGLAS: {s}")
             elif e.get("arreglo"):
                 print(f"    arreglo: {e.get('arreglo')}")
     if not reg:
@@ -540,7 +606,7 @@ def cmd_confirmar(a) -> int:
             return 2
         # Con nota local el texto del paquete sigue igual (el ajuste va a rules/metodo-locales.md):
         # volver a medir lo vería siempre. Se cierra como resuelto localmente y no se reabre solo.
-        if e.get("accion") != "descartar" and not e.get("nota_pendiente") and _sigue_medido(e):
+        if e.get("accion") not in ("descartar", "excepcion") and not e.get("nota_pendiente") and _sigue_medido(e):
             e.update(estado="abierto", rechazos=e.get("rechazos", 0) + 1, medicion="lo-ve")
             if e["rechazos"] >= RECHAZOS_TRABA:
                 e["trabado"] = True
@@ -549,6 +615,18 @@ def cmd_confirmar(a) -> int:
             print(f"{a.id}: la medición todavía lo ve; vuelve a «abierto» ✗")
             return 3
         aplicado = ""
+        if e.get("accion") == "excepcion":
+            if not (a.si_de_la_persona or "").strip():
+                print(f"Falta el sí de la persona ✗ — mostrale el texto y qué línea se saca, y repetí con --si-de-la-persona \"<sus palabras>\".")
+                return 2
+            error = escribir_excepcion(e)
+            if error:
+                print(f"{a.id}: no se escribió nada: {error} ✗")
+                return 3
+            e["si_de_la_persona"] = corto(a.si_de_la_persona, 200)
+            en_ficha = exc.con_excepcion(exc.reglas_generales()[int(e["regla"])][1], int(e["regla"]), e["texto"]) in leer(config_dir() / "CLAUDE.md")
+            aplicado = " · excepción guardada " + ("y puesta en la misma línea de la regla" if en_ficha else
+                                                   "; tu ficha se pone al día al abrir la próxima sesión (ahora no pude: otra sesión la estaba usando)")
         if e.get("nota_pendiente"):
             aplicado = " · " + escribir_nota_local(e, e.pop("nota_pendiente"))
             if e.get("fuente") == "medicion":
@@ -620,7 +698,8 @@ def cmd_descartar(a) -> int:
 
 CABECERA_LOCAL = ("# Ajustes locales al método\n\nDisparador: automático — Claude Code carga este archivo en todas las sesiones "
                   "(regla de usuario sin `paths:`). Lo escribe `mejora-reglas.py` solo después del sí del revisor; el paquete "
-                  "`metodo` nunca lo pisa.\nSi algo de acá contradice el bloque de reglas del método, vale esto: es tu ajuste.\n")
+                  "`metodo` nunca lo pisa.\nAcá van notas tuyas que suman. Si querés CAMBIAR una regla numerada del método, pedilo como "
+                  "excepción (`mejora-reglas.py excepcion --regla N`): queda en la misma línea de la regla y no se contradicen.\n")
 COPIAS_LOCALES = 5
 
 
@@ -663,6 +742,155 @@ def cmd_nota_local(a) -> int:
         guardar(reg)
     print(f"{a.id}: ajuste local propuesto ✓ — se escribe en ~/.claude/rules/metodo-locales.md recién cuando el revisor "
           "(alguien distinto) lo confirme.")
+    return 0
+
+
+def _archivos_propios(cfg: Path):
+    return [p for p in [cfg / "CLAUDE.md"] + (sorted((cfg / "rules").rglob("*.md")) if (cfg / "rules").is_dir() else []) if p.is_file()]
+
+
+def _ubicar(cfg: Path, linea: str):
+    """[(archivo, índice)] donde la línea exacta está escrita por la persona (fuera del bloque del paquete)."""
+    out = []
+    for p in _archivos_propios(cfg):
+        dentro = False
+        for i, l in enumerate(leer(p).splitlines()):
+            if l.strip() in (INI, FIN):
+                dentro = l.strip() == INI
+            elif not dentro and l.strip() == linea.strip():
+                out.append((p, i))
+    return out
+
+
+def _sin_vineta(linea: str) -> str:
+    return " ".join(re.sub(r"^(?:[-*+]|\d+[.)])\s", "", linea.strip()).split())
+
+
+def cmd_excepcion(a) -> int:
+    """Propone una excepción a una regla numerada. No escribe nada todavía: falta el sí de la persona y el revisor."""
+    cfg, n, texto = config_dir(), a.regla, " ".join(a.texto.split())
+    generales = exc.reglas_generales()
+    if n not in generales:
+        print(f"No hay regla {n} en el método ✗")
+        return 2
+    motivo = exc.revisar(n, texto)
+    if motivo:
+        print(f"Esa excepción no se puede guardar: {motivo} ✗")
+        return 2
+    saca = [s for s in (a.saca or []) if s.strip()]
+    for s in saca:
+        donde = _ubicar(cfg, s)
+        if len(donde) != 1:
+            print(f"La línea «{corto(s, 100)}» aparece {len(donde)} veces en tus reglas; tiene que ser una sola, copiada exacta ✗")
+            return 2
+    parecidas = [(p, l) for p, l in reglas_propias(cfg) if n in exc.temas(l) and not any(_sin_vineta(s) in l for s in saca)]
+    if parecidas and not a.nada_que_sacar:
+        print(f"Antes: estas reglas tuyas hablan del mismo tema que la regla {n}. Si alguna dice lo mismo que la excepción, sacala de ahí "
+              "(si no, quedan dos textos que se contradicen):")
+        for p, l in parecidas[:8]:
+            print(f"  {mostrar(p)}: «{corto(l, 200)}»")
+        print('Repetí con --saca "<línea exacta del archivo>" (una o más) o, si ninguna sobra, con --nada-que-sacar ✗')
+        return 2
+    id_ = f"excepcion:{n}"
+    with Candado():
+        reg = cargar()
+        if reg.get(id_, {}).get("estado") == "a-confirmar":
+            print(f"Ya hay una excepción a la regla {n} esperando revisor: confirmala o rechazala primero ✗")
+            return 2
+        titulo, linea = generales[n]
+        viejo = reg.get(id_, {})
+        reg[id_] = e = {**hallazgo(id_, f"Excepción a la regla {n} ({titulo}): {texto}", "regla general: " + linea, exc.ruta(n, cfg)),
+                        "estado": "a-confirmar", "accion": "excepcion", "fuente": "pedido", "visto_primero": hoy(), "rechazos": 0,
+                        "arreglado_por": a.por.strip(), "arreglado": hoy(), "historial": viejo.get("historial", []),
+                        "arreglo": "se saca de tus reglas: " + (" | ".join(corto(s, 150) for s in saca) or "nada"),
+                        "regla": n, "texto": texto, "titulo_regla": titulo, "huella": exc.huella(linea), "saca": saca}
+        nota(e, f"excepción propuesta por {a.por}")
+        guardar(reg)
+    print(f"{id_}: propuesta ✓ — todavía no cambió nada. Así va a quedar la regla:\n  {exc.con_excepcion(generales[n][1], n, texto)}")
+    print(f"Falta: el sí de la persona y un revisor distinto de {a.por} (confirmar {id_} --revisor … --evidencia … --si-de-la-persona \"…\").")
+    return 0
+
+
+def escribir_excepcion(e: dict) -> str:
+    """Guarda la excepción, saca de las reglas de la persona la línea que decía lo mismo (con copia) y pone al día la ficha.
+    Devuelve '' o el motivo por el que no tocó nada."""
+    cfg, n = config_dir(), int(e["regla"])
+    destino = exc.ruta(n, cfg)
+    motivo = exc.revisar(n, e["texto"])
+    if motivo:
+        return motivo
+    if destino.is_symlink() or destino.parent.is_symlink():
+        return "la carpeta de excepciones es un enlace"
+    generales = exc.reglas_generales()
+    if n not in generales or exc.huella(generales[n][1]) != e["huella"]:
+        return "la regla cambió desde que se propuso: volvé a proponerla con el texto nuevo a la vista"
+    cambios, textos = {}, {}
+    for s in e.get("saca", []):
+        donde = _ubicar(cfg, s)
+        if len(donde) != 1:
+            return f"la línea a sacar ya no está igual: «{corto(s, 80)}»"
+        cambios.setdefault(donde[0][0], set()).add(donde[0][1])
+    try:                                  # se lee todo antes de escribir: si algo no se puede leer, no queda a medias
+        for p in cambios:
+            if p.is_symlink():
+                return f"{mostrar(p)} es un enlace: sacá la línea a mano"
+            textos[p] = p.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return "no pude leer uno de tus archivos de reglas"
+    marca = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    for p, indices in cambios.items():
+        real = p
+        escribir_atomico(real.with_name(real.name + ".antes-excepcion-" + marca), textos[p])
+        lineas = textos[p].splitlines(keepends=True)
+        escribir_atomico(real, "".join(l for i, l in enumerate(lineas) if i not in indices), real.stat().st_mode & 0o777)
+    if destino.is_file():
+        escribir_atomico(destino.with_name(destino.name + ".antes-" + marca), leer(destino))
+    escribir_atomico(destino, f"# Excepción tuya a la regla {n} del método. La escribe mejora-reglas.py; para sacarla: quitar-excepcion {n}\n"
+                              f"regla: {n}\ntitulo: {e['titulo_regla']}\nhuella: {e['huella']}\nfecha: {hoy()}\ntexto: {e['texto']}\n")
+    _poner_al_dia()
+    return ""
+
+
+def _poner_al_dia() -> None:
+    """Rearma el bloque de la ficha en el acto. Si otra sesión la está escribiendo, lo hace la próxima que se abra."""
+    import contextlib
+    import io
+    try:
+        import reglas
+        with contextlib.redirect_stdout(io.StringIO()):
+            reglas.main(["sincronizar"])
+    except Exception:
+        pass
+
+
+def cmd_excepciones(a) -> int:
+    todas = exc.leer_todas(config_dir())
+    for e in todas:
+        estado = "vale" if e["aplica"] else "NO se aplica: " + (e["motivo"] or "nombre de archivo inválido")
+        print(f"regla {e['regla']} · {estado}{' · la regla cambió después: releela' if e['cambio'] else ''}\n    {e['texto'] or mostrar(e['ruta'])}")
+    if not todas:
+        print("Sin excepciones: valen todas las reglas del método" + (" (apagadas con METODO_EXCEPCIONES=0)." if exc.apagadas() else "."))
+    return 0
+
+
+def cmd_quitar_excepcion(a) -> int:
+    """Vuelve a la regla general. El archivo no se borra: queda al lado con otro nombre."""
+    p = exc.ruta(a.regla, config_dir())
+    if p.parent.is_symlink() or not os.path.lexists(str(p)):
+        print(f"No hay excepción a la regla {a.regla} ✗")
+        return 2
+    with Candado():
+        copia = p.with_name(p.name + ".quitada-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        os.replace(str(p), str(copia))
+        reg = cargar()
+        e = reg.get(f"excepcion:{a.regla}")
+        if e:
+            e.update(estado="cerrado", como="quitada", cerrado=hoy())
+            nota(e, "excepción quitada: vale la regla general")
+            guardar(reg)
+    _poner_al_dia()
+    print(f"Excepción a la regla {a.regla} quitada: vale la regla general ✓ (copia: {mostrar(copia)}). "
+          "Las sesiones ya abiertas la siguen viendo hasta que se abran de nuevo.")
     return 0
 
 
@@ -747,6 +975,11 @@ def main(argv=None) -> int:
     v = sub.add_parser("aviso"); v.add_argument("--cwd")
     x = sub.add_parser("arreglado"); x.add_argument("id"); x.add_argument("--por", required=True); x.add_argument("--evidencia", required=True)
     x = sub.add_parser("confirmar"); x.add_argument("id"); x.add_argument("--revisor", required=True); x.add_argument("--evidencia", required=True)
+    x.add_argument("--si-de-la-persona", default="")
+    x = sub.add_parser("excepcion"); x.add_argument("--regla", type=int, required=True); x.add_argument("--texto", required=True)
+    x.add_argument("--por", required=True); x.add_argument("--saca", action="append"); x.add_argument("--nada-que-sacar", action="store_true")
+    sub.add_parser("excepciones")
+    x = sub.add_parser("quitar-excepcion"); x.add_argument("regla", type=int)
     x = sub.add_parser("rechazar"); x.add_argument("id"); x.add_argument("--motivo", required=True); x.add_argument("--revisor", default="")
     x = sub.add_parser("anotar"); x.add_argument("--titulo", required=True); x.add_argument("--evidencia", required=True)
     x.add_argument("--archivo", default=""); x.add_argument("--origen", choices=["propio", "paquete"], default="propio")
@@ -755,7 +988,8 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     return {"ciclo": cmd_ciclo, "hallazgos": cmd_hallazgos, "sesion": cmd_sesion, "aviso": cmd_aviso,
             "arreglado": cmd_arreglado, "confirmar": cmd_confirmar, "rechazar": cmd_rechazar, "anotar": cmd_anotar,
-            "nota-local": cmd_nota_local, "descartar": cmd_descartar}[a.cmd](a)
+            "nota-local": cmd_nota_local, "descartar": cmd_descartar, "excepcion": cmd_excepcion,
+            "excepciones": cmd_excepciones, "quitar-excepcion": cmd_quitar_excepcion}[a.cmd](a)
 
 
 if __name__ == "__main__":

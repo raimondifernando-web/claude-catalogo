@@ -7,6 +7,8 @@ Lo llama el hook SessionStart del paquete `metodo`. No pregunta nada y no muestr
 - Bloque viejo sin marcas (copiado a mano): lo migra solo si cada línea coincide con la plantilla; si no, no toca.
 - Antes de cambiar guarda una copia con fecha y hora. Escritura atómica (archivo temporal + rename) y candado:
   si otra sesión está escribiendo, esta no hace nada.
+- Tus excepciones (<config>/metodo/excepciones/, ver excepciones.py) van en la misma línea de la regla que cambian: Claude
+  nunca recibe la regla general y tu excepción como dos textos sueltos. Si una no se puede usar, vale la regla y se dice.
 Uso: python3 reglas.py sincronizar [--plantilla RUTA] [--ficha RUTA]
 """
 import os, re, sys, tempfile, time
@@ -27,6 +29,16 @@ def bloque_nuevo(plantilla: Path) -> list:
     lineas = plantilla.read_text(encoding="utf-8").splitlines()
     # línea 1 = título; líneas 3-4 = nota para quien copia (no van); desde la 5 en adelante, el texto
     return [INI, lineas[0]] + lineas[4:] + [FIN]
+
+
+def con_excepciones(bloque: list, cfg: Path, plantilla: Path) -> tuple:
+    """(bloque con las excepciones de la persona, línea de aviso). Ante cualquier error, el bloque general."""
+    try:
+        import excepciones
+        lineas, todas = excepciones.aplicar(bloque, cfg, plantilla)
+        return lineas, excepciones.linea_de_aviso(todas)
+    except Exception:
+        return bloque, ""
 
 
 def numero(bloque: list) -> str:
@@ -59,7 +71,10 @@ _RESPALDADAS = set()   # fichas ya respaldadas en esta corrida: una sola copia a
 def respaldo(ficha: Path, guardar: int = 5):
     if ficha.exists() and str(ficha) not in _RESPALDADAS:
         _RESPALDADAS.add(str(ficha))
-        copia = ficha.with_name(ficha.name + ".antes-reglas-" + time.strftime("%Y%m%d-%H%M%S"))
+        base = ficha.name + ".antes-reglas-" + time.strftime("%Y%m%d-%H%M%S")
+        copia, i = ficha.with_name(base), 1
+        while os.path.lexists(str(copia)):   # dos cambios en el mismo segundo: otra copia, nunca pisar ni abandonar el cambio
+            copia, i = ficha.with_name("{}-{}".format(base, i)), i + 1
         fd = os.open(copia, os.O_WRONLY | os.O_CREAT | os.O_EXCL, ficha.stat().st_mode & 0o777)   # con los permisos de la ficha desde el inicio
         with os.fdopen(fd, "wb") as f: f.write(ficha.read_bytes())
         viejas = sorted(ficha.parent.glob(ficha.name + ".antes-reglas-*"))[:-guardar]
@@ -72,7 +87,8 @@ def sincronizar(plantilla: Path, ficha: Path) -> str:
     """Devuelve '' si no hizo nada, o una línea para mostrar."""
     if not plantilla.is_file():
         return ""
-    nuevo = bloque_nuevo(plantilla)
+    general = bloque_nuevo(plantilla)
+    nuevo, _ = con_excepciones(general, ficha.parent, plantilla)
     crudo = ficha.read_bytes().decode("utf-8") if ficha.exists() else ""
     eol = "\r\n" if "\r\n" in crudo else "\n"
     actual = crudo.splitlines()
@@ -90,7 +106,7 @@ def sincronizar(plantilla: Path, ficha: Path) -> str:
     if titulos:
         a = titulos[0]
         fin = next((i for i in range(a + 1, len(actual)) if FIN_LEGADO in actual[i]), None)
-        permitidas = set(sin_vacias(nuevo))
+        permitidas = set(sin_vacias(general))
         completa = plantilla.with_name("REGLAS-DEL-METODO-COMPLETO.md")
         if completa.is_file():   # un bloque largo copiado a mano antes de la versión corta también se migra
             permitidas |= set(sin_vacias(completa.read_text(encoding="utf-8").splitlines()))
@@ -197,6 +213,7 @@ def main(argv):
         except OSError:
             return 0  # otra sesión está escribiendo: ella se encarga
         linea = sincronizar(plantilla, ficha)
+        aviso_exc = con_excepciones([], ficha.parent, plantilla)[1]
         guia = "" if "✗" in linea else sincronizar_guia(ficha.parent, ficha)   # ficha con marcas rotas: no se toca nada
         try:   # el registro de IA con «no entrenar»: nace vacío y explicado; si no se puede, la sesión arranca igual
             import registro_no_entrena
@@ -207,6 +224,8 @@ def main(argv):
         print(guia)
     if linea:
         print(linea)
+    if aviso_exc:
+        print(aviso_exc)
     if registro:
         print(registro)
     nombre = aviso_nombre(ficha)

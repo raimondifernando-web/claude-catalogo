@@ -25,6 +25,11 @@ frenan al guardarse; el orden de las IA vive en el radar (que cambia por semana)
 Solo mira las líneas nuevas o cambiadas; una línea que describe sin ordenar («Codex no ve tus skills») pasa; una orden a
 propósito termina en `<!-- ia-ok: motivo -->`.
 
+Tercera revisión (mismo hook): una regla TUYA que toca el tema de una regla del método, escrita en tu ficha global o en tus
+rules/, frena UNA vez por sesión y por regla, y ofrece tres salidas: ya existe, es una excepción tuya (va en la misma línea de
+la regla, ver excepciones.py) o es un pedido para el catálogo. Busca palabras, no entiende significados: puede avisar de más
+y una contradicción dicha con otras palabras se le escapa. Por eso pregunta y, al reintentar, deja pasar.
+
 Uso:
   reglas-unicas.py hook                    (lo llama Claude Code; lee el JSON del hook por la entrada estándar)
   reglas-unicas.py revisar [--todo] [--cwd DIR]   lista los duplicados (sale 1 si hay alguno fuera de la base)
@@ -145,7 +150,8 @@ def mensaje_ordenes(lineas: list) -> str:
     for _n, l in lineas[:3]:
         out.append("  • «" + (l[:110] + ("…" if len(l) > 110 else "")) + "»")
     out.append("Qué hacer: escribí la regla sin el nombre («lo decide el radar», `radar.py ruteo …`). Si la orden por nombre es a "
-               "propósito, terminá la línea con `<!-- ia-ok: motivo -->`. No se guardó el cambio.")
+               "propósito, terminá la línea con `<!-- ia-ok: motivo -->`; si es una preferencia de la persona que cambia la regla 18, va como "
+               "excepción (`mejora-reglas.py excepcion --regla 18 …`). No se guardó el cambio.")
     return "\n".join(out)
 
 
@@ -359,10 +365,105 @@ def mensaje(nuevas: list) -> str:
     return "\n".join(out)
 
 
+def lineas_de_la_persona(texto: str) -> list:
+    """Cada regla escrita por la persona (ítem, fila o párrafo), sin el bloque del método, títulos, citas, código ni ecos."""
+    out, buf, fence, dentro = [], [], False, False
+
+    def cerrar():
+        if buf:
+            u = " ".join(buf)
+            if not ECO.search(u):
+                out.append(_normal(u))
+            buf.clear()
+
+    for linea in texto.splitlines():
+        s = linea.strip()
+        if s in (INI, "<!-- guia-modelos:inicio -->"):
+            cerrar(); dentro = True
+        elif s in (FIN, "<!-- guia-modelos:fin -->"):
+            dentro = False
+        elif dentro:
+            continue
+        elif s.startswith("```"):
+            cerrar(); fence = not fence
+        elif fence or not s or s.startswith(("#", ">", "<!--", "@")) or s.lower().startswith("disparador:") or re.fullmatch(r"[|\-: ]+", s):
+            cerrar()
+        else:
+            if s.startswith("|") or _ITEM.match(s):
+                cerrar()
+            buf.append(s)
+            if s.startswith("|"):
+                cerrar()
+    cerrar()
+    return out
+
+
+def es_regla_de_siempre(p: Path, cfg: Path) -> bool:
+    """La ficha global o una regla de rules/: lo que carga toda sesión junto con las reglas del método."""
+    try:
+        r, c = p.resolve(), cfg.resolve()
+    except OSError:
+        return False
+    return r == c / "CLAUDE.md" or (r.suffix == ".md" and c / "rules" in r.parents)
+
+
+def choques_con_el_metodo(actual: str, propuesto: str) -> list:
+    """[(número de regla, línea nueva)], una por regla del método."""
+    import excepciones
+    if excepciones.apagadas():
+        return []
+    viejas, out, vistos = set(lineas_de_la_persona(actual)), [], set()
+    for l in lineas_de_la_persona(propuesto):
+        if l in viejas:
+            continue
+        for n in excepciones.temas(l):
+            if n not in vistos:
+                vistos.add(n)
+                out.append((n, l))
+    return out
+
+
+def primera_vez(h: dict, n: int) -> bool:
+    """Una marca por sesión + ayudante + regla, en la misma carpeta que reglas-al-actuar (se borra sola a los 7 días)."""
+    sesion = re.sub(r"[^A-Za-z0-9_-]", "_", str(h.get("session_id") or ""))[:120]
+    if not sesion:
+        return False                           # sin sesión no hay cómo recordar que ya se preguntó: no se frena
+    agente = re.sub(r"[^A-Za-z0-9_-]", "_", str(h.get("agent_id") or "principal"))[:60]
+    d = config_dir() / "state" / "reglas-al-actuar" / sesion
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(str(d / f"{agente}__regla-propia-{n}"), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except OSError:
+        return False
+
+
+def mensaje_choques(lista: list) -> str:
+    import excepciones
+    generales = excepciones.reglas_generales()
+    out = ["Esta regla toca un tema que el método ya cubre. Dos textos sobre lo mismo se contradicen y Claude puede seguir cualquiera:"]
+    for n, l in lista[:4]:
+        out.append(f"  • «{l[:110]}{'…' if len(l) > 110 else ''}»\n    regla {n} del método: {generales.get(n, ('', ''))[0]}")
+    out.append("Compará los dos textos enteros y elegí una salida (si hay duda, preguntale a la persona en una línea):\n"
+               "  1. Ya existe: la regla del método dice lo mismo → no la escribas.\n"
+               "  2. Es una excepción de la persona → `mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`: queda en la misma "
+               "línea de la regla, no como otro texto.\n"
+               "  3. Está mal la regla del método para todos → `mejora-reglas.py anotar … --origen paquete` (va como pedido al catálogo).")
+    if any(n in excepciones.SIN_EXCEPCION for n, _ in lista):
+        out.append("Las reglas 2 (claves) y 3 (confirmar lo irreversible) no admiten excepción: se pueden reforzar, no aflojar.")
+    out.append("Si al compararlas no chocan (es de otro tema o suma algo), reintentá igual: en esta sesión no te vuelve a frenar por esa regla.")
+    return "\n".join(out)
+
+
 def nuevo_texto(h: dict, actual: str) -> str:
     ti = h.get("tool_input") or {}
     if "content" in ti:
         return ti["content"]
+    if isinstance(ti.get("edits"), list):          # MultiEdit: los cambios se aplican en orden
+        for e in ti["edits"]:
+            if isinstance(e, dict) and "old_string" in e:
+                actual = nuevo_texto({"tool_input": {k: e.get(k, "") for k in ("old_string", "new_string", "replace_all")}}, actual)
+        return actual
     if "old_string" in ti and "new_string" in ti:
         o, n = ti["old_string"], ti["new_string"]
         return actual.replace(o, n) if ti.get("replace_all") else actual.replace(o, n, 1)
@@ -399,6 +500,14 @@ def cmd_hook() -> int:
             except OSError:
                 pass
             base = cargar_base(cfg) or set()
+        if es_regla_de_siempre(p, cfg):
+            try:
+                lista = [(n, l) for n, l in choques_con_el_metodo(actual, propuesto) if primera_vez(h, n)]
+            except Exception:
+                lista = []
+            if lista:
+                sys.stderr.write(mensaje_choques(lista) + "\n")
+                return 2
         previas = {u.huella for u in unidades(actual, str(p))}
         nuevas_u = [u for u in unidades(propuesto, str(p)) if u.huella not in previas and not u.eco]
         if not nuevas_u:
