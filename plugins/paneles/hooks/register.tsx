@@ -168,7 +168,8 @@ function porcentaje(tokens: number | undefined, compacta: number | undefined, de
 function armar(context: SessionContextUsage, rateLimits: SessionRateLimit[], previa: Medida | null): Medida {
   const limites: Limite[] = rateLimits.map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }))
   const tokens = context.tokens ?? previa?.tokens
-  const compacta = previa?.compacta !== undefined && previa.compacta < context.window ? previa.compacta : undefined
+  // La última ventana de compactación leída vale hasta la próxima lectura, salvo que haya cambiado la del modelo.
+  const compacta = previa?.window === context.window ? previa.compacta : undefined
   return {
     tokens,
     window: context.window,
@@ -462,7 +463,8 @@ const usoSessionMeasure: H = async ($, e, next) => {
       return { ...previa, tokens, compacta, percent: porcentaje(tokens, compacta, u.context.percent ?? previa.percent) }
     })
   } catch {
-    // Sin desglose se dibuja la línea simple.
+    // Sin desglose se dibuja la línea simple, y el porcentaje vuelve al de la app: nunca uno calculado con un dato viejo.
+    await update($, medida, previa => previa && { ...previa, compacta: undefined, percent: e.context.percent ?? (previa.compacta === undefined ? previa.percent : undefined) })
   }
   await refrescarOtras($)
   return next(e)

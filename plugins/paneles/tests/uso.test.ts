@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 // El mundo de abajo: reloj fijo, panel vacío, mediciones y desglose de mentira.
-function fondo(on: On, opciones: { usageFalla?: boolean; compacta?: number; tokens?: number } = {}) {
+function fondo(on: On, opciones: { usageFalla?: boolean; compacta?: number; tokens?: number; compactaSola?: boolean } = {}) {
   mock.clock(on, { now: Date.parse('2026-10-10T13:00:00Z') })
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
@@ -26,7 +26,7 @@ function fondo(on: On, opciones: { usageFalla?: boolean; compacta?: number; toke
             { name: 'MCP tools', tokens: 32_000, color: 'permission', isDeferred: false, kind: 'used' },
             { name: 'Free space', tokens: 700_000, color: 'inactive', isDeferred: false, kind: 'free' },
           ],
-          ...(opciones.compacta ? { rawMaxTokens: opciones.compacta, isAutoCompactEnabled: true } : {}),
+          ...(opciones.compacta ? { rawMaxTokens: opciones.compacta, isAutoCompactEnabled: opciones.compactaSola ?? true } : {}),
         },
       },
       },
@@ -151,5 +151,25 @@ test('sin una ventana de compactación menor, o con una igual a la del modelo, q
   const ui = await $.ui.mount({ plugin: 'paneles', surface: 'desktop', ...PANEL })
   expect(await ui.find({ type: 'Text', text: /^24 % usado$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /del total|compactar/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('con la compactación automática apagada queda el porcentaje de la app', async ($, on) => {
+  fondo(on, { compacta: 457_200, tokens: 302_000, compactaSola: false })
+  await $.session.measure(MEDICION as never)
+  const ui = await $.ui.mount({ plugin: 'paneles', surface: 'desktop', ...PANEL })
+  expect(await ui.find({ type: 'Text', text: /^24 % usado$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('si después falla la lectura, no queda un número calculado con el dato viejo', async ($, on) => {
+  const opciones: { usageFalla?: boolean; compacta?: number; tokens?: number } = { compacta: 457_200, tokens: 302_000 }
+  fondo(on, opciones)
+  await $.session.measure(MEDICION as never)
+  opciones.usageFalla = true
+  await $.session.measure(MEDICION as never)
+  const ui = await $.ui.mount({ plugin: 'paneles', surface: 'desktop', ...PANEL })
+  expect(await ui.find({ type: 'Text', text: /^30 % usado$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /compactar/ })).toBeUndefined()
   await ui.unmount()
 })
