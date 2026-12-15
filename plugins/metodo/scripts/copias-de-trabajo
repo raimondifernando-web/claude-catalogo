@@ -29,6 +29,7 @@ main no tenga; la rama no se borra (solo la carpeta). Termina con «Todo al día
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -252,8 +253,8 @@ def nueva(a):
     proyecto = Path(a.repo).resolve()
     repo = raiz(proyecto)
     tema = a.tema.strip().replace(" ", "-")
-    if not tema or "/" in tema:
-        raise SystemExit("Falta: el tema es una palabra corta, sin barras ✗")
+    if not re.fullmatch(r"\w[\w.-]*", tema) or ".." in tema:   # en Windows «\» y «C:» también cambian de carpeta
+        raise SystemExit("Falta: el tema es una palabra corta, con letras, números o guiones ✗")
     destino = proyecto / DIR / tema
     if destino.exists():
         raise SystemExit(f"Falta: {destino} ya existe ✗")

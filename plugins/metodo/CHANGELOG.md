@@ -4,9 +4,10 @@
 **`/metodo:otra-sesion` arma la copia dentro del proyecto, y en Windows delegar a otra IA lo dice en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
 - **`/metodo:otra-sesion`:** mandaba crear la segunda copia al lado del proyecto, contra la regla 11. Ahora usa `copias-de-trabajo`: queda en `.worktrees/`, git la ignora y se saca con un comando cuando ya se unió. La copia parte de lo que está en `main` de GitHub.
 - **Windows, acentos y emojis:** la puesta al día automática agrega `PYTHONUTF8=1` a tus ajustes de Claude. Los programas de Python de todos los paquetes dejan de caerse o de escribir «Ã±». Es lo que Python hace solo desde la 3.15. Si ya tenías esa línea, se respeta. Ojo: un programa tuyo que lea un archivo viejo de Windows sin decir en qué formato está puede fallar; poné `0` en esa línea.
-- **Windows, bloqueo de llaves:** si tu archivo de ajustes estaba guardado con el Bloc de notas, la puesta al día no lo podía leer y no agregaba las reglas que le impiden a Claude leer tus llaves. Arreglado.
+- **Windows, bloqueo de llaves:** si tu archivo de ajustes estaba guardado en «UTF-8 con BOM» (lo hace el Bloc de notas), la puesta al día no lo podía leer y no agregaba las reglas que le impiden a Claude leer tus llaves. Arreglado.
 - **Windows:** mandar trabajo a Codex o Antigravity (`delegar.py`) se caía al lanzar. Ahora avisa que lo haga Claude y no manda nada. Habilitarlo pide probar antes, en Windows, el corte de los procesos y el filtro de claves.
-- **Windows:** `copias-de-trabajo` y `ramas-que-pisan` ya no buscan `git` en la carpeta del proyecto.
+- **Windows:** `copias-de-trabajo` y `ramas-que-pisan` ya no buscan `git` en la carpeta del proyecto. El tema de una copia nueva acepta solo letras, números, puntos y guiones.
+- **Windows, chequeo mensual:** si no puede guardar la cuenta de corridas cortadas, espera al mes siguiente en vez de insistir todos los días.
 
 ## 0.87.3 — 2026-12-15
 **El chequeo de seguridad mensual dice cuando no pudo mirar todo, y en Windows los frenos reciben siempre el pedido completo.** Llega solo con el paquete; no hay nada que hacer.

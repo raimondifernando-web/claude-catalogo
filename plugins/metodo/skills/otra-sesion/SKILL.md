@@ -37,7 +37,8 @@ Sin claves. Nada sale de la computadora: crear la copia es local; subir la rama 
    ```
    y para la ventana nueva (esto lo hace el usuario, en una Terminal nueva o en la app):
    ```
-   cd .worktrees/<tema> && claude
+   cd .worktrees/<tema>
+   claude
    ```
    Termina en «Todo al día ✓ copia nueva en …». Verificá con `git worktree list`: las dos copias, cada una con su rama.
    Si el repositorio todavía no está en GitHub (sin `origin`), ese programa no puede: usá
