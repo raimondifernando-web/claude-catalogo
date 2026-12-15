@@ -1,12 +1,23 @@
 # metodo — qué cambia para vos
 
-## 0.87.2 — 2026-12-15
+## 0.87.4 — 2026-12-15
 **`/metodo:otra-sesion` arma la copia dentro del proyecto, y en Windows delegar a otra IA lo dice en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
 - **`/metodo:otra-sesion`:** mandaba crear la segunda copia al lado del proyecto, contra la regla 11. Ahora usa `copias-de-trabajo`: queda en `.worktrees/`, git la ignora y se saca con un comando cuando ya se unió. La copia parte de lo que está en `main` de GitHub.
 - **Windows, acentos y emojis:** la puesta al día automática agrega `PYTHONUTF8=1` a tus ajustes de Claude. Los programas de Python de todos los paquetes dejan de caerse o de escribir «Ã±». Es lo que Python hace solo desde la 3.15. Si ya tenías esa línea, se respeta. Ojo: un programa tuyo que lea un archivo viejo de Windows sin decir en qué formato está puede fallar; poné `0` en esa línea.
 - **Windows, bloqueo de llaves:** si tu archivo de ajustes estaba guardado con el Bloc de notas, la puesta al día no lo podía leer y no agregaba las reglas que le impiden a Claude leer tus llaves. Arreglado.
 - **Windows:** mandar trabajo a Codex o Antigravity (`delegar.py`) se caía al lanzar. Ahora avisa que lo haga Claude y no manda nada. Habilitarlo pide probar antes, en Windows, el corte de los procesos y el filtro de claves.
-- **Chequeo de seguridad mensual:** si hay una carpeta que no puede leer, lo dice en vez de dar «ok». Se corta solo a los 20 minutos si quedó colgado. En Windows, después de 3 corridas cortadas seguidas espera al mes siguiente.
+- **Windows:** `copias-de-trabajo` y `ramas-que-pisan` ya no buscan `git` en la carpeta del proyecto.
+
+## 0.87.3 — 2026-12-15
+**El chequeo de seguridad mensual dice cuando no pudo mirar todo, y en Windows los frenos reciben siempre el pedido completo.** Llega solo con el paquete; no hay nada que hacer.
+- **Chequeo mensual:** si hay una carpeta que no puede leer, la marca «sin poder comprobar» en vez de dar «ok». Si queda colgado, se corta solo a los 20 minutos. En Windows, después de 3 corridas cortadas seguidas avisa y espera al mes siguiente.
+- **Windows, frenos:** la prueba que busca Python ya no puede quedarse con el pedido que el freno tiene que revisar.
+- Pruebas: `test_seguridad.py` y `test_lanzadores_windows.py`.
+
+## 0.87.2 — 2026-12-15
+**Los programas leen mejor los nombres de archivo con acentos, eñes o espacios.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `nombres-prohibidos`, el aviso del buzón, la revisión de estructura y el mapa leen esos nombres igual que cualquier otro, en Mac, Linux y Windows.
+- Pruebas: `test_nombres_de_git.py`, en los tres sistemas.
 
 ## 0.87.1 — 2026-12-15
 **Windows: las copias de trabajo y `ramas-que-pisan` funcionan de verdad, y `unir-a-main` dice qué hacer en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.

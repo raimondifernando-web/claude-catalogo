@@ -155,14 +155,16 @@ class SeguridadPyTest(Base):
 
         def con_una_cerrada(raiz, onerror=None, **kw):
             if onerror:
-                onerror(PermissionError("cerrada"))
+                onerror(PermissionError(13, "cerrada", str(Path(raiz) / "fotos" / "cerrada")))
             return real(raiz, onerror=onerror, **kw)
         spec = {"ruta": "~/mi-repo", "claves": ["NO_ESTA"], "distribucion": True}
         with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(m.os, "walk", con_una_cerrada):
-            estados = {i["id"]: i["estado"] for i in m.revisar_repo(spec)["items"]}
+            items = m.revisar_repo(spec)["items"]
+        estados = {i["id"]: i["estado"] for i in items}
+        self.assertIn("cerrada", next(i for i in items if i["id"] == "ENV-001")["evidencia"])   # dice cuál, para poder arreglarla
         self.assertEqual((estados["ENV-001"], estados["ENV-002"]), ("REVISAR", "REVISAR"))
         self.assertEqual(estados["DIST-001"], "FLAG")   # lo encontrado vale aunque falte mirar una carpeta
-        sin = m.con_carpetas_sin_leer(m.item("DIST-001", "PASS", "0 archivo(s) .env"), ["x"])
+        sin = m.con_carpetas_sin_leer(m.item("DIST-001", "PASS", "0 archivo(s) .env"), [OSError("x")])
         self.assertEqual(sin["estado"], "REVISAR")
 
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "permisos de Mac y Linux, sin ser root")
@@ -177,6 +179,12 @@ class SeguridadPyTest(Base):
         finally:
             cerrada.chmod(0o700)
         self.assertEqual(len(sin_leer), 1)
+
+    def test_a_mano_tampoco_usa_un_git_de_la_carpeta_actual(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+            cargar(SCRIPT)
+            self.assertEqual(os.environ.get("NoDefaultCurrentDirectoryInExePath"), "1")
 
     def test_se_corta_solo_si_nadie_lo_corta(self):
         codigo = "import importlib.util as u, time; s = u.spec_from_file_location('s', {!r}); m = u.module_from_spec(s); " \
@@ -443,6 +451,11 @@ class SeguridadWindowsTest(SeguridadAutoTest):
         hace(25)
         self.auto()
         self.assertTrue(self.esperar(lambda: self.termino() and res.read_text(encoding="utf-8").startswith("ok ")))
+
+    def test_un_contador_que_no_se_puede_escribir_no_lo_frena(self):
+        m = cargar(AQUI.parent / "seguridad-windows.py")
+        (self.metodo / "seguridad.cortes").mkdir()
+        self.assertEqual(m.cortes_seguidos(self.metodo), 1)
 
     def test_tras_tres_cortes_seguidos_espera_al_mes(self):
         m = cargar(AQUI.parent / "seguridad-windows.py")

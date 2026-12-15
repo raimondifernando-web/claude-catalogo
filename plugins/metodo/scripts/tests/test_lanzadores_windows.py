@@ -67,6 +67,15 @@ class LanzadoresEnWindows(unittest.TestCase):
                 r = self.correr(nombre, BLOQUEA[nombre])
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
+    def test_un_python_roto_que_lee_la_entrada_no_deja_al_freno_sin_pedido(self):
+        self.con_py_que_anda()
+        for n in ("python3", "python"):
+            ejecutable(self.falso / n, "#!/bin/bash\n/bin/cat >/dev/null\nexit 9\n")
+        for nombre in LANZADORES:
+            with self.subTest(freno=nombre):
+                r = self.correr(nombre, BLOQUEA[nombre])
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
     def test_sin_ningun_python_deja_pasar_y_avisa_una_vez(self):
         for nombre in LANZADORES:
             with self.subTest(freno=nombre):

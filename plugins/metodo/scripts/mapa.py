@@ -870,15 +870,15 @@ def calcular_sin_registrar(
         # Intentar subprocess con timeout de 5 s
         try:
             r = subprocess.run(
-                ["git", "ls-tree", "-r", "--name-only", "origin/main", "plugins"],
+                ["git", "ls-tree", "-r", "-z", "--name-only", "origin/main", "plugins"],
                 cwd=str(repo_catalogo),
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=5,
             )
             if r.returncode == 0 and r.stdout:
-                for line in r.stdout.splitlines():
-                    res_set.add(line.strip())
+                res_set.update(p for p in r.stdout.split("\0") if p)
         except Exception:
             pass
 

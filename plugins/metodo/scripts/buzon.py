@@ -634,9 +634,9 @@ def contar_pendientes(carpeta, yo, con_red):
     """Mensajes .md en para-<yo>/ del remoto (si se pudo traer) o de la copia local."""
     sub = CARPETAS[yo]
     if con_red:
-        codigo, salida, _ = git(carpeta, "ls-tree", "--name-only", "@{upstream}", sub + "/", timeout=2, chequear=False)
+        codigo, salida, _ = git(carpeta, "ls-tree", "-z", "--name-only", "@{upstream}", sub + "/", timeout=2, chequear=False)
         if codigo == 0:
-            return sum(1 for l in salida.splitlines() if l.endswith(".md") and not l.split("/")[-1].startswith("."))
+            return sum(1 for l in salida.split("\0") if l.endswith(".md") and not l.split("/")[-1].startswith("."))
     validos, _ = mensajes_en(carpeta, sub)
     return len(validos)
 

@@ -59,7 +59,10 @@ def cortes_seguidos(d):
         n = int(ruta.read_text(encoding="ascii")) + 1
     except (OSError, ValueError):
         n = 1
-    ruta.write_text(str(n), encoding="ascii")
+    try:
+        ruta.write_text(str(n), encoding="ascii")
+    except OSError:
+        pass
     return n
 
 
@@ -85,8 +88,8 @@ def lanzar(d):
             return 0
         shutil.rmtree(str(viejo), ignore_errors=True)
         if cortes_seguidos(d) >= INTENTOS:
-            (d / "seguridad.cortes").unlink()
             (d / "seguridad.ultimo").touch()
+            (d / "seguridad.cortes").unlink()
             anotar(d, "el chequeo se cortó {} veces seguidas ✗ (no insiste: vuelve a probar en un mes)".format(INTENTOS))
             return 0
         # Se ve solo si el reintento también se corta: si termina, deja su propio resultado encima.
@@ -148,7 +151,7 @@ def supervisar(d):
         if codigo != 0 and marca_de(resultado) in (None, antes):   # se cortó o falló sin dejar resultado: que se vea al abrir
             anotar(d, "el chequeo no terminó ✗ (detalle en {})".format(registro))
         (d / "seguridad.cortes").unlink()
-    except FileNotFoundError:
+    except OSError:   # no había serie de cortes (lo normal) o no se pudo borrar
         pass
     finally:
         # Primero salir de la carpeta y después sacar el candado: en Windows, la carpeta donde está parado un programa

@@ -32,7 +32,7 @@ Mostrale a la persona la lista («voy a correr A, B y C; te pedirá aprobación 
 ## Paso 2 · Correr de a uno
 1. **npm:** `npm audit`. Un código de salida distinto de 0 quiere decir «encontró problemas», no «falló».
 2. **Python:** `pip-audit -r requirements.txt`.
-3. **Historial de git:** `python3 "${CLAUDE_SKILL_DIR}/scripts/claves-en-historial.py"` (sin argumentos: revisa la carpeta actual; necesita `python3`). Solo lee el historial y muestra cada hallazgo con commit, archivo, línea, tipo, valor tapado y si sigue en el código actual.
+3. **Historial de git:** `python3 "${CLAUDE_SKILL_DIR}/scripts/claves-en-historial.py"` (sin argumentos: revisa la carpeta actual; necesita `python3`). Solo lee el historial y muestra cada hallazgo con commit, archivo, línea, tipo, valor tapado y si sigue en el código actual. Si dice `INCOMPLETO`, git no pudo leer todo: informalo como escáner que no terminó, nunca como «sin claves».
 Si la salida de un escáner es enorme, quedate con el resumen y las vulnerabilidades más graves; no la recortes con pipes.
 Guardá, para cada escáner: qué comando, si corrió o no (y por qué no), y su salida.
 

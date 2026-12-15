@@ -119,14 +119,14 @@ def get_changed_files_since(timestamp: datetime, project_path: str) -> list[str]
 
     iso_time = timestamp.strftime("%Y-%m-%dT%H:%M:%S")
     success, output = run_cmd(
-        ["git", "diff", "--name-only", f"--since={iso_time}", "HEAD"],
+        ["git", "-c", "core.quotepath=false", "diff", "--name-only", f"--since={iso_time}", "HEAD"],
         cwd=project_path
     )
 
     # Fallback: get files changed in commits since timestamp
     if not output:
         success, output = run_cmd(
-            ["git", "log", f"--since={iso_time}", "--name-only", "--pretty=format:"],
+            ["git", "-c", "core.quotepath=false", "log", f"--since={iso_time}", "--name-only", "--pretty=format:"],
             cwd=project_path
         )
 
