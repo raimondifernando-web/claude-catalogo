@@ -3,6 +3,7 @@
 ## 0.87.2 — 2026-12-15
 **`/metodo:otra-sesion` arma la copia dentro del proyecto, y en Windows delegar a otra IA lo dice en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
 - **`/metodo:otra-sesion`:** mandaba crear la segunda copia al lado del proyecto, contra la regla 11. Ahora usa `copias-de-trabajo`: queda en `.worktrees/`, git la ignora y se saca con un comando cuando ya se unió. La copia parte de lo que está en `main` de GitHub.
+- **Windows, acentos y emojis:** la puesta al día automática agrega `PYTHONUTF8=1` a tus ajustes de Claude. Los programas de Python de todos los paquetes dejan de caerse o de escribir «Ã±». Es lo que Python hace solo desde la 3.15. Si ya tenías esa línea, se respeta. Ojo: un programa tuyo que lea un archivo viejo de Windows sin decir en qué formato está puede fallar; poné `0` en esa línea.
 - **Windows:** mandar trabajo a Codex o Antigravity (`delegar.py`) se caía al lanzar. Ahora avisa que lo haga Claude y no manda nada. Habilitarlo pide probar antes, en Windows, el corte de los procesos y el filtro de claves.
 
 ## 0.87.1 — 2026-12-15

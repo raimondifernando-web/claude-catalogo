@@ -29,10 +29,11 @@ Sin claves. Nada sale de la computadora: crear la copia es local; subir la rama 
 2. **Pedí el tema en una palabra** (ej. `cotizacion-lopez`, `obra-rivera`). Con eso armás:
    - **Rama:** `<tema>/<AAAA-MM-DD>` (fecha de hoy, `date +%F`).
    - **Copia:** `.worktrees/<tema>`, DENTRO del proyecto (regla 11). Git la ignora; se saca cuando ya se unió (paso 5).
-   - Si otra sesión puede tocar los mismos archivos: `"${CLAUDE_PLUGIN_ROOT}/scripts/ramas-que-pisan" <archivos>`.
-3. **Mostrá y proponé** los dos comandos, y ejecutá el primero solo con «sí»:
+   - Si otra sesión puede tocar los mismos archivos: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ramas-que-pisan" <archivos>`.
+3. **Mostrá y proponé** los dos comandos, y ejecutá el primero solo con «sí», parado en la carpeta principal del
+   proyecto, no en una subcarpeta ni en otra copia (en Windows, `py -3` en vez de `python3`):
    ```
-   "${CLAUDE_PLUGIN_ROOT}/scripts/copias-de-trabajo" nueva <tema> --rama <tema>/<AAAA-MM-DD>
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/copias-de-trabajo" nueva <tema> --rama <tema>/<AAAA-MM-DD>
    ```
    y para la ventana nueva (esto lo hace el usuario, en una Terminal nueva o en la app):
    ```
@@ -40,13 +41,14 @@ Sin claves. Nada sale de la computadora: crear la copia es local; subir la rama 
    ```
    Termina en «Todo al día ✓ copia nueva en …». Verificá con `git worktree list`: las dos copias, cada una con su rama.
    Si el repositorio todavía no está en GitHub (sin `origin`), ese programa no puede: usá
-   `git worktree add .worktrees/<tema> -b <tema>/<AAAA-MM-DD>` y sumá `.worktrees/` al `.gitignore`.
+   `git worktree add .worktrees/<tema> -b <tema>/<AAAA-MM-DD>` (parte de lo último guardado acá) y sumá la línea
+   `.worktrees/` a `.git/info/exclude`, que no cambia el proyecto.
 4. **Entregá el texto de arranque de la segunda sesión**, listo para pegar en la ventana nueva (plantilla abajo).
    Es lo más importante del paso: sin ese texto la sesión nueva no sabe su tema ni su límite.
 5. **Avisale al usuario cómo termina:** cuando el tema esté listo, en esa ventana escribe `/metodo:cerrar`: sube la
    rama, la junta a `main` sola si pasan las pruebas y el revisor independiente que lanza el propio programa
    (`scripts/unir-a-main`; le pregunta a la persona, en una ventana, solo si toca lo que corre solo en la computadora) y ofrece borrar la copia
-   (`"${CLAUDE_PLUGIN_ROOT}/scripts/copias-de-trabajo" limpiar` muestra cuáles ya se pueden sacar; con `--aplicar`, y tu
+   (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/copias-de-trabajo" limpiar` muestra cuáles ya se pueden sacar; con `--aplicar`, y tu
    «sí», las saca: solo las unidas, limpias y sin nadie adentro). En Windows no une directo: abre un PR y se une con los
    controles de GitHub. **Nunca se borra la copia de otra sesión.**
 

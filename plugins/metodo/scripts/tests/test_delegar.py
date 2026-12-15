@@ -251,6 +251,16 @@ class TestEnWindows(BaseDelegar):
                 cod, out, err = self.correr("desarrollo", str(repo), "hacé algo", *extra)
                 self.assertEqual(cod, 3, err)
                 self.assertIn("No se mandó nada", err)
+        self.sin_envios()
+
+    @unittest.skipIf(ES_WINDOWS, "el plan de prueba usa scripts falsos de bash/sh")
+    def test_el_ensayo_muestra_el_plan_y_tampoco_manda_nada(self):
+        cod, out, err = self.correr("desarrollo", str(self.crear_repo_git("repo-ensayo")), "hacé algo", "--dry-run")
+        self.assertEqual(cod, 0, err)
+        self.assertIn("omando", out)
+        self.sin_envios()
+
+    def sin_envios(self):
         self.assertFalse((self.tmp / "codex_stdin.txt").exists())
         self.assertFalse((self.tmp / "agy_stdin.txt").exists())
 
