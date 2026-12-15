@@ -22,6 +22,13 @@ import time
 import sys
 import argparse
 
+for _stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
+    try:
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
+
 def is_server_ready(port, timeout=30):
     """Wait for server to be ready by polling the port."""
     start_time = time.time()

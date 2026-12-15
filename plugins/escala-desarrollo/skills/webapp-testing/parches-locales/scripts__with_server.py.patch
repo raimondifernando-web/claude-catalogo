@@ -1,8 +1,8 @@
 diff --git a/scripts/with_server.py b/scripts/with_server.py
-index 431f2eb..d5b710e 100755
+index 431f2eb..6e7c2c5 100755
 --- a/scripts/with_server.py
 +++ b/scripts/with_server.py
-@@ -14,6 +14,8 @@ Usage:
+@@ -14,12 +14,21 @@ Usage:
        -- python test.py
  """
  
@@ -11,7 +11,20 @@ index 431f2eb..d5b710e 100755
  import subprocess
  import socket
  import time
-@@ -32,6 +34,19 @@ def is_server_ready(port, timeout=30):
+ import sys
+ import argparse
+ 
++for _stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
++    try:
++        _stream.reconfigure(encoding='utf-8', errors='replace')
++    except Exception:
++        pass
++
++
+ def is_server_ready(port, timeout=30):
+     """Wait for server to be ready by polling the port."""
+     start_time = time.time()
+@@ -32,6 +41,19 @@ def is_server_ready(port, timeout=30):
      return False
  
  
@@ -31,7 +44,7 @@ index 431f2eb..d5b710e 100755
  def main():
      parser = argparse.ArgumentParser(description='Run command with one or more servers')
      parser.add_argument('--server', action='append', dest='servers', required=True, help='Server command (can be repeated)')
-@@ -85,6 +100,9 @@ def main():
+@@ -85,6 +107,9 @@ def main():
  
          # Run the command
          print(f"Running: {' '.join(args.command)}\n")
@@ -41,7 +54,7 @@ index 431f2eb..d5b710e 100755
          result = subprocess.run(args.command)
          sys.exit(result.returncode)
  
-@@ -92,12 +110,7 @@ def main():
+@@ -92,12 +117,7 @@ def main():
          # Clean up all servers
          print(f"\nStopping {len(server_processes)} server(s)...")
          for i, process in enumerate(server_processes):

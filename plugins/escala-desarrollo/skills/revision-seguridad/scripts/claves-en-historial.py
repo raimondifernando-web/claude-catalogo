@@ -53,7 +53,8 @@ def main():
     if git(carpeta, "rev-parse", "--git-dir").returncode != 0:
         print("SIN-HISTORIAL: esta carpeta no es un repositorio de git; no hay historial que revisar.")
         return 2
-    cmd = ["git", "-C", carpeta, "log", "--all", "--no-color", "-p", "-U0", "--reverse",
+    # quotepath=false: si no, git escribe "b/contrase\303\261as.txt" y el archivo se salteaba sin avisar
+    cmd = ["git", "-c", "core.quotepath=false", "-C", carpeta, "log", "--all", "--no-color", "-p", "-U0", "--reverse",
            f"--max-count={MAX_COMMITS}", "--format=@@C %h %ad", "--date=short"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace")
     commit = fecha = archivo = None
@@ -68,7 +69,10 @@ def main():
             commits += 1
             continue
         if t.startswith("+++ "):
-            archivo = t[6:] if t.startswith("+++ b/") else None
+            nombre = t[4:].rstrip("\t")   # git agrega un tabulador si el nombre tiene espacios
+            if nombre.startswith('"') and nombre.endswith('"'):   # comillas o caracteres raros en el nombre: igual se revisa
+                nombre = nombre[1:-1]
+            archivo = nombre[2:] if nombre.startswith("b/") else None
             continue
         if t.startswith("@@ "):
             m = re.search(r"\+(\d+)", t)

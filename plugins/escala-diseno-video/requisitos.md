@@ -37,5 +37,6 @@ propone cada comando y lo corre con tu «sí»; «Poner todo al día» todavía 
 | `huashu-design`: exportar a PDF, PPTX o video | en la carpeta de la skill, `npm ci` y después `npx playwright install chromium` |
 | `slack-gif-creator` | `py -3 -m pip install --user pillow imageio imageio-ffmpeg numpy` |
 
-Las variables de telemetría las pone solas la puesta al día del paquete `metodo`. En el Windows de GitHub se prueba en cada
-cambio que las imágenes lleguen a la presentación de PowerPoint; los videos y los GIF todavía no se probaron en Windows.
+El apagado de la telemetría (`HYPERFRAMES_NO_TELEMETRY`) lo agrega solo el paquete `metodo`, una vez por día. En el Windows de
+GitHub se prueba que la ruta de cada imagen se lea bien; la exportación completa (PDF, PPTX, video) y los GIF todavía no se
+probaron en Windows.

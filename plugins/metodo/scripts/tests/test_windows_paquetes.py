@@ -112,12 +112,14 @@ class ClavesEnElHistorial(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             git = ["git", "-C", t, "-c", "user.name=Prueba", "-c", "user.email=p@example.com", "-c", "commit.gpgsign=false"]
             subprocess.run([*git, "init", "-q"], check=True)
-            (Path(t) / "nota.txt").write_text(f"año ✓ 🐦 {falsa}\n", encoding="utf-8")
-            subprocess.run([*git, "add", "nota.txt"], check=True)
+            for nombre in ("contraseñas 木.txt", "con espacio.txt"):
+                (Path(t) / nombre).write_text(f"año ✓ 🐦 {falsa}\n", encoding="utf-8")
+            subprocess.run([*git, "add", "."], check=True)
             subprocess.run([*git, "commit", "-q", "-m", "año ✓"], check=True)
             r = correr(DESARROLLO / "revision-seguridad" / "scripts" / "claves-en-historial.py", t, cwd=t)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("tipo=clave-aws", r.stdout)
+        self.assertEqual(r.stdout.count("tipo=clave-aws"), 2, r.stdout)
+        self.assertIn("archivo=contraseñas 木.txt", r.stdout)
         self.assertIn("línea=1", r.stdout)
         self.assertNotIn(falsa, r.stdout)
 
@@ -182,6 +184,14 @@ class Marketing(unittest.TestCase):
                            env=env, capture_output=True, text=True, errors="replace")
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    @unittest.skipUnless(EN_WINDOWS, "en una Windows de verdad")
+    def test_la_instalacion_usa_el_bash_de_git_y_encuentra_su_carpeta(self):
+        bash = self.mod.bash_de_verdad()
+        self.assertTrue(Path(bash).is_file(), bash)
+        r = subprocess.run([bash, "-c", 'cd "$(dirname "$0")" && ls requisitos.txt', (self.mod.AQUI / "instalar.sh").as_posix()],
+                           capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "requisitos.txt", r.stderr)
+
     def test_lee_un_perfil_con_acentos_y_emojis(self):
         (self.d / "report_ana_simple.json").write_text('{"Sitio": {"bio": "Diseño ✓ 🐦"}}', encoding="utf-8")
         self.assertEqual(self.mod.leer(self.d, "ana")["Sitio"]["bio"], "Diseño ✓ 🐦")
@@ -196,7 +206,7 @@ class Marketing(unittest.TestCase):
             (falso / nombre).write_text("#!/bin/bash\n" + texto, encoding="utf-8")
             (falso / nombre).chmod(0o755)
         ejecutable("uname", "echo MINGW64_NT-10.0\n")
-        ejecutable("py", '[ "$2" = "-c" ] && exit 0\nmkdir -p "$4/Scripts"\n'
+        ejecutable("py", '[ "$1" = "-3.12" ] && exit 1\n[ "$2" = "-c" ] && exit 0\nshift\nmkdir -p "$4/Scripts"\n'
                          f'printf \'#!/bin/bash\\necho "$@" >> "{registro}"\\n\' > "$4/Scripts/python.exe"\nchmod +x "$4/Scripts/python.exe"\n')
         for skill in ("revisar-perfiles", "achicar-datos-grandes"):
             with self.subTest(skill):
@@ -205,6 +215,14 @@ class Marketing(unittest.TestCase):
                                    env={"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(self.d)})
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertIn("--only-binary :all: --require-hashes", registro.read_text(encoding="utf-8"))
+                marca = list(self.d.glob(".cache/*/venv/.instalado-*"))
+                self.assertTrue(marca)
+                marca[-1].unlink()   # como si se hubiera cortado a la mitad: tiene que instalar de nuevo
+                registro.write_text("", encoding="utf-8")
+                subprocess.run(["/bin/bash", str(MARKETING / skill / "scripts" / "instalar.sh")], capture_output=True, check=True,
+                               env={"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(self.d)})
+                self.assertIn("--require-hashes", registro.read_text(encoding="utf-8"))
+                shutil.rmtree(self.d / ".cache")
 
 
 if __name__ == "__main__":

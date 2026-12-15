@@ -29,6 +29,17 @@ for _flujo in (sys.stdout, sys.stderr):   # Windows: la consola va en cp1252 y u
         pass
 
 
+def bash_de_verdad():
+    """En Windows, el bash de Git: «bash» a secas puede ser el de WSL, que es otra máquina."""
+    if not EN_WINDOWS:
+        return "bash"
+    git = shutil.which("git")
+    candidatos = [os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"),
+                  Path(git).resolve().parents[1] / "bin/bash.exe" if git else None,
+                  Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe"]
+    return next((str(c) for c in candidatos if c and Path(c).is_file()), "falta-git-bash")
+
+
 def entorno(home):
     """Lo mínimo para que Maigret corra, sin claves ni variables de la sesión."""
     if not EN_WINDOWS:
@@ -50,8 +61,13 @@ def norm(t):
 def correr(usuarios, caso, timeout):
     exe = VENV / ("Scripts/maigret.exe" if EN_WINDOWS else "bin/maigret")
     if not exe.exists():
-        r = subprocess.run([shutil.which("bash") or "bash", str(AQUI / "instalar.sh")])   # which: en Windows, el de Git y no el de WSL
-        if r.returncode:
+        # la carpeta va explícita y con «/»: el bash de Git puede tener otra idea de cuál es la carpeta personal
+        env_inst = dict(os.environ, MAIGRET_VENV=VENV.as_posix())
+        try:
+            r = subprocess.run([bash_de_verdad(), (AQUI / "instalar.sh").as_posix()], env=env_inst)
+        except OSError:
+            sys.exit("Falta Git for Windows (trae el bash que usa la instalación) ✗")
+        if r.returncode or not exe.exists():
             sys.exit("No se pudo instalar Maigret ✗")
     home = caso / ".home"
     home.mkdir(parents=True, exist_ok=True)
