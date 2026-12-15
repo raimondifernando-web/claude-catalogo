@@ -1,5 +1,10 @@
 # base-segura
 
+## 0.14.9 — 2026-12-15
+**Windows: los traspasos de sesión con acentos y el auditor de skills funcionan igual que en Mac.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** `session-handoff` leía y escribía con la codificación de Windows: las eñes y los acentos salían rotos y un emoji podía cortar el programa. Ahora usa UTF-8 siempre. Además, en cualquier sistema, la lista de traspasos no arrancaba con Python 3.9, el que trae la Mac: ahora sí. `skill-security-auditor` borra la copia temporal de los repositorios que audita: en Windows quedaba en el disco, porque git deja archivos de solo lectura.
+- **Por qué:** un cliente lleva el método a un equipo con Windows. Pruebas: `test_windows_paquetes.py`, en la matriz Mac/Linux/Windows.
+
 ## 0.14.8 — 2026-12-07
 **Los agentes `critic` y `planner` al día con su autor.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** `critic` da su veredicto en tres palabras claras (REJECT, ITERATE o APPROVE, en vez de cuatro). Los dos agentes ya no pueden abrir el navegador de la app, publicar páginas ni lanzar sesiones nuevas: se quedan en leer, revisar y planificar. `planner`, cuando arma un plan por consenso, lo guarda con su propio nombre (`.omc/plans/ralplan-<tema>.md`) para no pisar otros planes.

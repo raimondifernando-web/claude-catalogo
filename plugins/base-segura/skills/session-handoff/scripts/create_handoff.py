@@ -26,6 +26,13 @@ from datetime import datetime
 from pathlib import Path
 
 
+for _f in (sys.stdout, sys.stderr):  # Windows: la consola cp1252 no tiene todos los acentos ni emojis y el programa se caía
+    try:
+        _f.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
 def run_cmd(cmd: list[str], cwd: str = None) -> tuple[bool, str]:
     """Run a command and return (success, output)."""
     try:
@@ -33,6 +40,8 @@ def run_cmd(cmd: list[str], cwd: str = None) -> tuple[bool, str]:
             cmd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             cwd=cwd,
             timeout=10
         )
@@ -100,7 +109,7 @@ def find_previous_handoffs(project_path: str) -> list[dict]:
     for filepath in handoffs_dir.glob("*.md"):
         # Extract title from file
         try:
-            content = filepath.read_text()
+            content = filepath.read_text(encoding="utf-8", errors="replace")
             match = re.search(r'^#\s+(?:Handoff:\s*)?(.+)$', content, re.MULTILINE)
             title = match.group(1).strip() if match else filepath.stem
         except Exception:
@@ -333,7 +342,7 @@ def generate_handoff(
 """
 
     # Write the file
-    filepath.write_text(content)
+    filepath.write_text(content, encoding="utf-8")
 
     return str(filepath)
 

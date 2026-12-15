@@ -12,6 +12,8 @@ Usage:
     python list_handoffs.py /path     # List handoffs in specified path
 """
 
+from __future__ import annotations   # anda también con el Python 3.9 de Apple
+
 import os
 import re
 import sys
@@ -19,10 +21,17 @@ from datetime import datetime
 from pathlib import Path
 
 
+for _f in (sys.stdout, sys.stderr):  # Windows: la consola cp1252 no tiene todos los acentos ni emojis y el programa se caía
+    try:
+        _f.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
 def extract_title(filepath: Path) -> str:
     """Extract the title from a handoff document."""
     try:
-        content = filepath.read_text()
+        content = filepath.read_text(encoding="utf-8", errors="replace")
         # Look for first H1 header
         match = re.search(r'^#\s+(?:Handoff:\s*)?(.+)$', content, re.MULTILINE)
         if match:
@@ -39,7 +48,7 @@ def extract_title(filepath: Path) -> str:
 def check_completion_status(filepath: Path) -> str:
     """Check if handoff appears complete or has TODOs remaining."""
     try:
-        content = filepath.read_text()
+        content = filepath.read_text(encoding="utf-8", errors="replace")
         todo_count = content.count("[TODO:")
         if todo_count == 0:
             return "Complete"
