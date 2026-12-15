@@ -11,6 +11,16 @@ if [ -f "$R" ] && ! grep -q '^ok ' "$R" && [ "$R" -nt "$V" -o ! -f "$V" ]; then
 fi
 [ -f "$D/seguridad.json" ] || exit 0
 [ -f "$D/seguridad.apagado" ] && exit 0
+# Windows: sin herramientas de Apple ni os.fork; el mes, el candado y el segundo plano los maneja seguridad-windows.py.
+case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
+  MINGW*|MSYS*|CYGWIN*)
+    # ya corrió este mes y no quedó nada a medias: ni siquiera arranca Python
+    [ ! -d "$L" ] && [ -n "$(find "$D/seguridad.ultimo" -mmin -43200 2>/dev/null)" ] && exit 0
+    AQUI="$(cd "$(dirname "$0")" && pwd)"
+    . "$AQUI/_python-windows.sh" 2>/dev/null || exit 0
+    elegir_python_windows && "${PYC[@]}" -I "$AQUI/seguridad-windows.py" lanzar "$D" </dev/null >/dev/null 2>&1
+    exit 0 ;;
+esac
 xcode-select -p >/dev/null 2>&1 || exit 0   # sin las herramientas de Apple, python3 abriría su ventana
 if [ -d "$L" ]; then   # candado: si el proceso que lo tomó ya no existe, se libera
   P=$(cat "$L/pid" 2>/dev/null)

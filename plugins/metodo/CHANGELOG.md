@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.87.0 — 2026-12-15
+**Windows: el chequeo de seguridad mensual ahora también corre solo.** Llega solo con el paquete; no hay nada que hacer. Igual que en Mac, revisa solo los repositorios que anotaste y no cambia nada en ellos.
+- **Qué cambia:** antes salía sin hacer nada (pedía herramientas de Apple y una forma de pasar a segundo plano que el Python de Windows no tiene). Ahora lo lanza `seguridad-windows.py`: una vez por mes, sin ventanas, con tope de 15 minutos y una corrida a la vez. El control de permisos de los `.env` usa los permisos reales de Windows (`icacls`): marca el archivo si un grupo general («Todos», «Usuarios»…) puede entrar; si entra otra persona o no puede saberlo, dice «sin poder comprobar», nunca «bien». Si la computadora se apaga a mitad del chequeo, se reintenta al otro día.
+- **Qué cambia en todos los sistemas:** antes, si un control no se podía hacer (un archivo ilegible, por ejemplo), el resultado decía «ok» igual y podía tapar lo que otro control había encontrado. Ahora avisa «N sin poder comprobar» y conserva lo demás. La única excepción es preguntarle a GitHub si el repo es privado, porque `gh` es opcional: queda solo en el informe. Los archivos de claves con el nombre en mayúsculas también cuentan.
+- **Por qué:** un cliente lleva el método a un equipo con Windows. Pruebas: `test_seguridad.py`, que antes se salteaba entero en Windows, corre en la matriz Mac/Linux/Windows; suma permisos abiertos, candado viejo, chequeo que se cae y un programa plantado en la carpeta del proyecto.
+
 ## 0.86.1 — 2026-12-14
 **Windows: el freno de claves recibe siempre el pedido completo, y el cupo de Codex y el mapa de código arrancan.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** el freno de claves y el de reglas repetidas le pasan el pedido directo a Python en vez de leerlo antes en bash. En algunos bash de Git para Windows esa lectura llegaba vacía y el freno dejaba pasar todo; y con un pedido muy grande (un archivo de 20 MB) la lectura en bash podía pasarse del tiempo del hook. `codex-cupo` y `graphify-en-repo` usan `python3`, `python` o `py -3` (antes solo `python3`, que el Python de python.org no trae).
