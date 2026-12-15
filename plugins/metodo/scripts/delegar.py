@@ -35,7 +35,7 @@ Códigos de salida:
     0   Éxito (tarea ejecutada o revisada).
     1   Sin plan disponible en el radar (cupos agotados, retiros, etc.).
     2   Categoría desconocida.
-    3   El plan elegido es Claude Code (hacelo en esta sesión interactiva).
+    3   El plan elegido es Claude Code (hacelo en esta sesión interactiva). En Windows, siempre: todavía no se delega.
     64  Error de uso, repositorio inválido, pedido ilegible o modelo con forma rara.
     65  El repo es tu carpeta personal entera, la raíz del disco o una carpeta de llaves o de configuración de tus
         herramientas (~/.ssh, ~/.claude, ~/.gemini…), o lo marcaste con METODO_NO_DELEGAR.
@@ -94,6 +94,7 @@ import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+EN_WINDOWS = os.name == "nt"
 if str(AQUI) not in sys.path:
     sys.path.insert(0, str(AQUI))
 
@@ -1211,6 +1212,12 @@ def main(argv=None):
     if not cat:
         print("No conozco la categoría «%s». Las que hay: %s" % (args.categoria, radar._ids(radar_data)))
         return 2
+
+    # 3b. En Windows todavía no: no está probado que se corte todo lo que la herramienta deja corriendo, ni el filtro de
+    # claves con sus rutas. Antes se caía al lanzar; ahora lo dice y no manda nada.
+    if EN_WINDOWS and not args.dry_run:
+        sys.stderr.write("En Windows todavía no se delega a Codex ni a Antigravity: hacelo en esta sesión. No se mandó nada.\n")
+        return 3
 
     # 4. Filtrar copia de la categoría solo con herramientas ejecutables (Codex, Antigravity, Claude Code)
     cat_copia = dict(cat)

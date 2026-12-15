@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.87.2 — 2026-12-15
+**`/metodo:otra-sesion` arma la copia dentro del proyecto, y en Windows delegar a otra IA lo dice en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
+- **`/metodo:otra-sesion`:** mandaba crear la segunda copia al lado del proyecto, contra la regla 11. Ahora usa `copias-de-trabajo`: queda en `.worktrees/`, git la ignora y se saca con un comando cuando ya se unió. La copia parte de lo que está en `main` de GitHub.
+- **Windows:** mandar trabajo a Codex o Antigravity (`delegar.py`) se caía al lanzar. Ahora avisa que lo haga Claude y no manda nada. Habilitarlo pide probar antes, en Windows, el corte de los procesos y el filtro de claves.
+
 ## 0.87.1 — 2026-12-15
 **Windows: las copias de trabajo y `ramas-que-pisan` funcionan de verdad, y `unir-a-main` dice qué hacer en vez de caerse.** Llega solo con el paquete; no hay nada que hacer.
 - **Corrección:** la 0.86.0 decía que `unir-a-main` ya arrancaba en Windows. No era cierto: encontraba Python y se caía enseguida, porque usa piezas que Windows no tiene. Ahora sale con una línea: subí la rama, abrí el PR y usá `unir-pr`. No une directo a propósito: en Windows no hay con qué encerrar las pruebas ni una ventana de contraseña que una sesión no pueda imitar.
