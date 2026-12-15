@@ -81,6 +81,7 @@ RUIDO = re.compile(r"(^|/)(\.omc|__pycache__|\.pytest_cache|node_modules)(/|$)|(
 
 # Qué hace la sesión SOLA con cada pendiente de una hija (C127): nada de esto es una pregunta para la persona.
 ACCIONES = {
+    "trabajando": "esperá a que termine su turno (la app te avisa; si tarda, ScheduleWakeup); no la sueltes ni la archives",
     "sin_guardar": 'SendMessage a la hija: «guardá (commit) lo tuyo, subí tu rama y avisame "listo"»; esperá a que termine su turno',
     "informe_debido": "esperá a que entregue (la app te avisa cuando termina su turno) o pedíselo con SendMessage; si tarda, ScheduleWakeup, nunca una tarea para la persona",
     "informe_sin_leer": "leé su informe (get_session) y pasá lo que sirva a PENDIENTES.md; recién ahí archivá",
@@ -89,7 +90,7 @@ ACCIONES = {
 
 def bloqueos_det(h, ses):
     """[(tipo, texto)]: motivos por los que NO conviene archivar `h` todavía. Se resuelven solos (ACCIONES)."""
-    out = []
+    out = [("trabajando", "sigue trabajando")] if estado(h) == "trabajando" else []
     dias = (time.time() * 1000 - (h.get("lastActivityAt") or time.time() * 1000)) / 86400000
     if h.get("sideSessionReportOwed") and dias <= VIEJO_DIAS:
         out.append(("informe_debido", "todavía no entregó su informe"))

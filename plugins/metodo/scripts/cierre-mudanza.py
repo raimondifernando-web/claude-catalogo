@@ -5,6 +5,7 @@ Disparador: encadenado — lo corre /metodo:cerrar (Paso A al empezar y paso 10 
 y `cierre-mudanza.py estado` dicen en qué paso quedó. Se apaga con la variable CIERRE_MUDANZA=0 (el control de envíos deja pasar todo).
 
 Por qué existe: la sesión principal de una carpeta es un puesto fijo, pero la app la ata a una sesión que tiene que cerrar cada tanto.
+Con una sesión hija trabajando no se cierra (regla 7): `congelar` no arranca hasta que termine, y ninguna hija se suelta para poder cerrar.
 Cerrar bien es una mudanza con orden fijo, en una sola vuelta: congelar (desde ahí quien le escriba a la sesión que se va recibe el aviso
 de dejar una carta en la carpeta) → abrir la sesión nueva y soltarla de esta → guardar → resolver las sesiones hijas → archivarse.
 Este programa comprueba cada paso contra los datos que la app guarda en disco y avanza el estado; cada subcomando imprime ✓ o ✗
@@ -83,6 +84,14 @@ def main(argv=None):
             vieja_id = vieja.get("sessionId") if vieja else None
         if not vieja_id:
             print("✗ No pude saber cuál es esta sesión: pasá su id con --vieja <id> (lo da get_session(\"self\"))")
+            sys.exit(1)
+        previo = cierre_estado.leer(carpeta)
+        ya_congelada = bool(previo and cierre_estado.vigente(previo) and previo.get("vieja") == vieja_id)
+        trabajando = [] if ya_congelada else cierre_estado.hijas_trabajando(vieja_id, ses)
+        if trabajando:   # regla 7: con una hija trabajando no se cierra; no se congela nada y nadie queda a medias
+            for h in trabajando:
+                print("• {}".format(cierre_estado.esperar(h)))
+            print("✗ No empiezo el cierre: {} sesión(es) hija(s) sigue(n) trabajando".format(len(trabajando)))
             sys.exit(1)
         try:
             d = cierre_estado.congelar(carpeta, vieja_id, ses)
