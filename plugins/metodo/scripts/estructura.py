@@ -609,7 +609,8 @@ def ejecutar_git(*args, cwd=None, timeout=10, config=()):
             return None, "se terminó el tiempo de la pasada"
         timeout = max(0.5, min(timeout, resto))
     # --no-optional-locks: una lectura (status) cortada por tiempo no deja .git/index.lock trabando la carpeta
-    cmd = ["git", "--no-optional-locks", "-c", "core.fsmonitor="]
+    # quotepath=false: los nombres con acentos llegan tal cual y no como «\303\263» entre comillas
+    cmd = ["git", "--no-optional-locks", "-c", "core.fsmonitor=", "-c", "core.quotepath=false"]
     for c in config:
         cmd.extend(["-c", c])
     if cwd:
