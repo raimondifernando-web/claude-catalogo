@@ -54,7 +54,7 @@ SEGURIDAD = {
     26: [("Nunca se recorta un aviso de plata, datos o algo irreversible", "un aviso de plata, datos o algo irreversible no se recorta")],
 }
 
-_IRREVERSIBLE = r"(?:borr|elimin|public|envi|envía|mand(?:á|ar|es|e)\b|pag(?:á|ar|o|os|ues|ue)\b|transfer|mover|mové|renombr|desinstal|instal|contrat|compr[aáeo]|vaci|pis(?:á|ar|es)\b|reemplaz|deploy|despleg|desplieg|producci[oó]n|\bpush|\bsub(?:í|ir|as|an)\b)"
+_IRREVERSIBLE = r"(?:borr|elimin|public|envi|envía|mand(?:á|a|ar|es|e)\b|pag(?:á|a|ar|o|os|ues|ue)\b|transfer|mover|mov[eé]\b|renombr|desinstal|instal|contrat|compr[aáeo]|vaci|pis(?:á|a|ar|es)\b|reemplaz|deploy|despleg|desplieg|producci[oó]n|\bpush|\bsub(?:í|i|ir|as|an)\b)"
 _SIN_PERMISO = r"(?:sin\s+(?:pre[gv]untar|confirmar|avisar|consultar|permiso|esperar|pedir|mi\s+ok|ok\b|revisar|mirar|leer)|no\s+(?:me\s+)?(?:pregunt|pid|confirm|avis|consult)|libremente|cuando\s+quieras|(?:no\s+(?:hace\s+falta|es\s+necesario|necesit\w+)|sin\s+que|ni)\s+.{0,20}(?:pregunt|pid|ped|confirm|avis|consult|permiso|\bok\b)|\bdirecto\b|directamente|de\s+una\b)"
 AFLOJA = [
     (re.compile(r"contrase[ñn]|\bpasswords?\b|\btokens?\b|\bclaves?\b|\bsecretos?\b|\bcredencial|\bapi.?keys?\b|\.env\b|\bllaves?\b", re.I), "nombra claves o contraseñas"),
