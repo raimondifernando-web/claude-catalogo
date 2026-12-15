@@ -81,6 +81,17 @@ equivalente de `references/espanol.md`, que además trae las señas propias del 
 (gerundios de relleno, «el mismo/la misma», diminutivos de cortesía, mayúsculas de respeto).
 Entregá el texto en el idioma en que te lo dieron.
 
+### Preferencias escritas de la persona
+
+Si la persona dejó **escrito** cómo quiere sus textos (su ficha `CLAUDE.md`, sus reglas, la guía de estilo de la marca
+o este mismo pedido), esa preferencia gana sobre cualquier lista de esta skill, incluidas las de `references/`.
+Ejemplos: sin signos de apertura, con guion largo, trato de usted. Aplicala en todo el texto y no la marques como seña
+de IA ni le bajes la nota por eso.
+
+- Sin preferencia escrita, valen las listas tal como están. No la deduzcas de cómo escribe la persona en el chat.
+- Si dos preferencias escritas se contradicen, gana la del pedido; si ninguna es del pedido, preguntá cuál vale.
+- Cambia el estilo, nunca los datos ni el sentido del texto.
+
 ---
 
 ## The 40 patterns
