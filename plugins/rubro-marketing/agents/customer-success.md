@@ -65,4 +65,3 @@ Estado: v1. Criterios respaldados por las fuentes leídas que se listan abajo; l
 Fuentes:
 - VoltAgent/awesome-claude-code-subagents · categories/08-business-product/customer-success-manager.md (leído; MIT): fases de análisis, implementación y crecimiento; indicadores de salud (frecuencia de uso, adopción, tickets, compromiso, pagos, contrato, cambios de interlocutores).
 - alirezarezvani/claude-skills · c-level-agents/agents/cs-cco-advisor.md (leído; MIT): taxonomía de causas de fuga y auditoría de segmentación.
-Casos de evaluación: ~/Proyectos/Tech/docs/evaluacion-agentes/customer-success.md

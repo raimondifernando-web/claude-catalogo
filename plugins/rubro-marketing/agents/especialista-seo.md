@@ -62,4 +62,3 @@ Estado: v1. Criterios respaldados por las fuentes leídas que se listan abajo; l
 Fuentes:
 - AgriciDaniel/claude-seo · agents/seo-technical.md (leído; MIT): rastreo, indexación, seguridad, URL, móvil y Core Web Vitals; umbrales LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1.
 - AgriciDaniel/claude-seo · agents/seo-content.md (leído; MIT): E-E-A-T, mínimos de palabras por tipo de página (inicio 500, servicio 800, nota 1.500) y aviso de que los pesos de E-E-A-T son un modelo interno, no de Google.
-Casos de evaluación: ~/Proyectos/Tech/docs/evaluacion-agentes/especialista-seo.md

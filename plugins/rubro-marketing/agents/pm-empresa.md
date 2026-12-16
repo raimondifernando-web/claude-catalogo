@@ -55,4 +55,3 @@ No hago el trabajo de un especialista, no envío ni publico nada a terceros, no 
 
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v0 hasta reevaluar). Fuentes: plantilla `crear-agente/templates/pm-empresa.md`; skill `metodologias-agiles` (local); Decreto 1558/2001 art. 27 y Ley 25.326 art. 27 (verificado 2026-10-29). Lo no verificado se marca «no verificado».
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/pm-empresa.md

@@ -1,5 +1,10 @@
 # escala-desarrollo
 
+## 0.16.2 — 2026-12-15
+**Probar tu app, también en Windows.** Llega solo con el paquete.
+- `webapp-testing`: al terminar, en Windows el servidor de prueba quedaba prendido y ocupaba el puerto. Ahora se corta entero. Y busca los programas donde están instalados, no en la carpeta del proyecto.
+- `requisitos.md` nuevo: qué necesita cada skill, en Mac y en Windows, y qué falta probar.
+
 ## 0.16.1 — 2026-12-15
 **`revision-seguridad`: la revisión del historial es más completa y avisa si no pudo terminar.** Llega solo con el paquete.
 - **Qué conviene hacer:** si ya revisaste un proyecto, pedí la revisión de nuevo con esta versión.

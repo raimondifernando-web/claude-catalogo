@@ -1,5 +1,8 @@
 # rubro-estudio-arquitectura
 
+## 0.14.11 — 2026-12-15
+**Qué hace falta en Windows, escrito.** `requisitos.md` dice cómo instalar cada cosa ahí y qué falta probar. Nada que hacer en Mac.
+
 ## 0.14.10 — 2026-11-27
 - Sincronizadas skills desde ~/.claude/skills.
 

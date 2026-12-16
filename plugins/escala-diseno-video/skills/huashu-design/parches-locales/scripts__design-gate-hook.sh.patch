@@ -1,0 +1,13 @@
+diff --git a/scripts/design-gate-hook.sh b/scripts/design-gate-hook.sh
+index 0925cfd..42a380e 100755
+--- a/scripts/design-gate-hook.sh
++++ b/scripts/design-gate-hook.sh
+@@ -16,6 +16,8 @@
+ # 阻止执行并打印原因，无网络请求、无文件写入、无删除。见仓库根SECURITY.md。
+ #
+ # settings.json配置：PreToolUse / matcher "Bash" / command指向本脚本
++# Windows (python.org): no hay `python3`, hay `py -3`, y escribe con fin de línea de Windows
++python3 -c '' >/dev/null 2>&1 || python3() { py -3 "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+ 
+ INPUT=$(cat)
+ CMD=$(printf '%s' "$INPUT" | python3 -c "import json,sys;print(json.load(sys.stdin).get('tool_input',{}).get('command',''))" 2>/dev/null)

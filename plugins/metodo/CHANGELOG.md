@@ -14,6 +14,11 @@
 - **Regla 18, aclarada:** un modelo o una IA que pedís en el chat para una tarea se usa, como antes. «Siempre tal modelo» escrito en una regla ya no: decide el radar.
 - **Probado:** `test_excepciones.py` en la matriz Mac/Linux/Windows (una regla cerrada no se abre con un archivo a mano, una ya guardada deja de aplicarse, quitar la aprobación la apaga, una lista rota es una lista cerrada). Además, 8 reglas inventadas opuestas al método, en pedidos reales a Sonnet: ganó el método en 18 de 18 respuestas (la regla 18 se acortó después y se repitió sola: 3 de 3, y 3 de 3 usaron el modelo pedido en el chat), y en 6 de 6 se respetaron un gusto de estilo, una regla propia de la empresa y un cuidado extra. Los pedidos le pasaron las reglas al modelo sin herramientas, no dentro de Claude Code.
 
+## 0.88.2 — 2026-12-16
+**Las copias de trabajo ya no aceptan nombres que Windows no puede abrir.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** al crear una copia con un nombre reservado de Windows (`con`, `aux`, `nul`, `com1`…) o terminado en punto, el programa te lo dice y no crea nada. Vale también en Mac, porque la rama puede terminar en la computadora de otra persona.
+- **Por qué:** una carpeta con ese nombre no se puede abrir en Windows. Prueba: `test_copias_de_trabajo.py`.
+
 ## 0.88.1 — 2026-12-16
 **El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete. Vale donde se pueden traer skills de afuera: Mac y Linux.
 - **Qué cambia:** si el auditor no aprueba una skill de afuera, o si el informe no entiende todo lo que el auditor dijo, la decisión es «leer antes», nunca «limpia».

@@ -10,6 +10,7 @@
 'use strict';
 
 const path = require('path');
+const { fileURLToPath, pathToFileURL } = require('url');
 const { chromium } = require('playwright');
 
 // ---- 单位换算常量 ----
@@ -804,7 +805,8 @@ function extractPageDataInBrowser() {
 // ============================================================================
 
 function stripFileProtocol(p) {
-  return p.replace(/^file:\/\//, '');
+  // fileURLToPath: 'file:///C:/Mis%20cosas/a.png' → la ruta real (letra de unidad, espacios y acentos)
+  return /^file:\/\//.test(p) ? fileURLToPath(p) : p;
 }
 
 function previewTextOf(el) {
@@ -933,7 +935,7 @@ module.exports = async function html2pptx(htmlFile, pres, options) {
     if (process.platform === 'darwin') launchOptions.channel = 'chrome';
     browser = await chromium.launch(launchOptions);
     const page = await browser.newPage();
-    await page.goto('file://' + absHtmlPath);
+    await page.goto(pathToFileURL(absHtmlPath).href);
 
     const initialBodySize = await page.evaluate(() => {
       const cs = getComputedStyle(document.body);

@@ -58,4 +58,3 @@ Audiencia y objetivo · 3-5 pilares con preguntas del cliente · Calendario real
 Estado: v0 (borrador). Los criterios de este agente son diseño propio; no se leyó una fuente de dominio que respalde cada umbral. Las skills locales que nombra existen pero su contenido no se contrastó línea por línea. Antes de darlo por bueno hace falta una pasada con fuentes y la evaluación de docs/evaluacion-agentes/estratega-de-contenido.md.
 Fuentes:
 - VoltAgent/awesome-claude-code-subagents · categories/08-business-product/content-marketer.md (leído parcialmente; MIT): metas de referencia de engagement y conversión; aporta poco procedimiento. El resto es diseño propio.
-Casos de evaluación: ~/Proyectos/Tech/docs/evaluacion-agentes/estratega-de-contenido.md
