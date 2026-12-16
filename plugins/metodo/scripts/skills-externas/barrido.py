@@ -57,14 +57,16 @@ if f_enl and os.path.isfile(f_enl):
                     hits.setdefault(k + " (en el nombre de un enlace)", []).append(repr(m.group(0)[:90]))
             if inv.search(t) or any(unicodedata.category(c) in ("Co", "Cc") for c in t):
                 hits.setdefault("caracteres invisibles/de control en el nombre de un enlace", []).append(repr(t[:90]))
+# Un nombre de archivo no puede agregar renglones al informe ni esconder caracteres.
+una_linea = lambda s: "".join(c if c.isprintable() else c.encode("unicode_escape", "replace").decode("ascii") for c in str(s))
 print(f"{root}: {tot/1024:.0f} KB recorridos por el barrido")
 for k, v in hits.items():
     print(f"  [{k}] {len(v)}")
     for x in v[:8]:
-        print("     ", x)
+        print("     ", una_linea(x))
 if enlaces:
     print(f"  [ENLACES SIMBÓLICOS: no se leyeron, el barrido NO cubre lo que apuntan] {len(enlaces)}")
     for x in enlaces[:8]:
-        print("     ", x)
+        print("     ", una_linea(x))
 if not hits and not enlaces:
     print("  sin hallazgos")
