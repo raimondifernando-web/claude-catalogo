@@ -302,6 +302,12 @@ class Marketing(unittest.TestCase):
                                    env={"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(self.d), var: str(ajena)})
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertEqual([p.name for p in ajena.iterdir()], ["mio.txt"])
+                # la propia, cortada al empezar y escrita de otra forma (en Windows llega como C:/…): se rehace
+                propia = self.d / ".cache" / {"MAIGRET_VENV": "revisar-perfiles", "HEADROOM_VENV": "headroom"}[var] / "venv"
+                (propia / "bin").mkdir(parents=True)
+                r = subprocess.run(["/bin/bash", str(MARKETING / skill / "scripts" / "instalar.sh")], capture_output=True, text=True,
+                                   env={"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(self.d), var: f"{propia.parent}/./venv"})
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_lee_un_perfil_con_acentos_y_emojis(self):
         (self.d / "report_ana_simple.json").write_text('{"Sitio": {"bio": "Diseño ✓ 🐦"}}', encoding="utf-8")
