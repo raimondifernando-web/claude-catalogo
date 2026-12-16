@@ -448,7 +448,7 @@ def puerta_cerrada(h: dict, p: Path, cfg: Path) -> str:
         return ""
     if donde.startswith(str(base / "metodo" / "excepciones").lower() + os.sep):
         return ("Una excepción a una regla del método no se escribe a mano: entra en la ficha de todas las sesiones. Va por "
-                "`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`, que la deja como pedido o, si es un gusto de estilo, espera el sí de la persona. "
+                "`mejora-reglas.py excepcion --regla N --archivo TEXTO.txt --por QUIEN` (el texto va en un archivo, nunca en el comando), que la deja como pedido o, si es un gusto de estilo, espera el sí de la persona. "
                 "Para sacarla: `mejora-reglas.py quitar-excepcion N`.")
     if donde == str(base / "metodo" / "no-entrena.txt").lower():
         actual = leer(p) if p.is_file() else ""
@@ -470,13 +470,13 @@ def mensaje_choques(lista: list) -> str:
         out.append(f"  • «{l[:110]}{'…' if len(l) > 110 else ''}»\n    regla {n} del método: {generales.get(n, ('', ''))[0]}")
     if propio:
         out.append("Compará los dos textos enteros. En esta computadora se mantiene el método: si contradice, cambiá la regla general o hacé "
-                   "una excepción (`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`), con el sí de la persona y un revisor.")
+                   "una excepción (`mejora-reglas.py excepcion --regla N --archivo TEXTO.txt --por QUIEN`; el texto va en el archivo, nunca en el comando), con el sí de la persona y un revisor.")
     else:
         estilo = ", ".join(str(n) for n in sorted(excepciones.permitidas()["estilo"])) or "ninguna"
         out.append("Compará los dos textos enteros:\n"
                    "  1. Dice lo mismo → no la escribas.\n"
                    "  2. Contradice → no la escribas, y decile a la persona que vale la del método. Si la necesita, se pide: `mejora-reglas.py "
-                   "excepcion --regla N --texto \"…\" --por \"…\"`. No se aplica hasta que la apruebe quien mantiene el método; su sí no alcanza.\n"
+                   "excepcion --regla N --archivo TEXTO.txt --por QUIEN` (el texto va en el archivo, nunca en el comando). No se aplica hasta que la apruebe quien mantiene el método; su sí no alcanza.\n"
                    f"  3. Es un gusto de estilo (reglas {estilo}: cómo llamarla, forma de las respuestas) → el mismo comando, y vale con su sí.")
     if any(n in excepciones.SIN_EXCEPCION for n, _ in lista):
         out.append("Las reglas 2 (claves) y 3 (confirmar lo irreversible) no admiten excepción: se pueden reforzar, no aflojar.")

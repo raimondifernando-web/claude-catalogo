@@ -132,7 +132,7 @@ def gana_el_paquete():
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import excepciones
-        return excepciones.manda(CFG)
+        return excepciones.manda(CFG) or bool(excepciones.problema_local(CFG))      # si no se sabe, no se da ningún permiso
     except Exception:
         return True
 

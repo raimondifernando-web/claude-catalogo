@@ -59,9 +59,10 @@ def con_excepciones(bloque: list, cfg: Path, plantilla: Path) -> tuple:
         import excepciones
         lineas, todas = excepciones.aplicar(bloque, cfg, plantilla)
         lineas = excepciones.con_manda(lineas, cfg)
-        return lineas, "\n".join(x for x in (excepciones.linea_de_vigentes(todas), excepciones.linea_de_aviso(todas)) if x)
-    except Exception:
-        return bloque, ""
+        return lineas, "\n".join(x for x in (excepciones.linea_de_vigentes(todas), excepciones.linea_de_aviso(todas), excepciones.aviso_local(cfg)) if x)
+    except Exception as e:
+        return bloque, ("Reglas del método: no pude revisar las excepciones ni poner la línea que dice qué regla manda ({}). Quedan las reglas "
+                        "generales solas: reinstalá el paquete metodo ✗".format(type(e).__name__))
 
 
 def numero(bloque: list) -> str:

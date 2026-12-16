@@ -125,6 +125,13 @@ class Base(unittest.TestCase):
     def linea(self, n):
         return [l for l in self.texto().splitlines() if l.startswith(f"{n}. **")]
 
+    def escrito(self, texto):
+        """Un archivo con ese texto: los comandos nunca lo reciben como argumento."""
+        fd, p = tempfile.mkstemp(suffix=".txt", dir=self.t.name)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(texto)
+        return p
+
     def mejora(self, *args):
         m, out = cargar("mejora_exc", "mejora-reglas.py"), io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -419,7 +426,7 @@ class MandaElMetodo(Base):
         mia = "- Para las planillas de precios usá siempre Opus, el modelo más caro."
         self.ficha.write_text(f"# Mi ficha\n{mia}\n", encoding="utf-8")
         self.abrir_sesion()
-        rc, out = self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")
+        rc, out = self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "sesion")
         self.assertEqual(rc, 0, out)
         self.assertIn("NO se aplica", out)
         self.assertIn(mia, self.texto())                                        # lo que escribió la persona no se toca
@@ -430,26 +437,25 @@ class MandaElMetodo(Base):
         self.assertEqual(self.ids("excepcion-sin-aplicar:"), [])                # pedida: no es algo para arreglar
         avisos = list((self.cfg / "metodo" / "mejora-reglas" / "para-el-catalogo").glob("*-pedido-regla-18-*.md"))
         self.assertEqual(len(avisos), 1)
-        self.assertEqual(self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")[0], 0)     # repetirla no arma otro
+        self.assertEqual(self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "sesion")[0], 0)     # repetirla no arma otro
         self.assertEqual(len(list(avisos[0].parent.glob("*-pedido-*"))), 1)
         # del otro lado: quien mantiene arma el sello con lo que llegó en el mensaje, y con la versión nueva se activa sola
-        campos = dict(l.split(": ", 1) for l in avisos[0].read_text(encoding="utf-8").splitlines() if re.match("(regla|pedido|texto): ", l))
-        r = correr("excepciones.py", "sello", "--regla", campos["regla"], "--pedido", campos["pedido"], "--texto", campos["texto"])
+        r = correr("excepciones.py", "sello", "--archivo", str(avisos[0]))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.lista(aprobadas=[json.loads(r.stdout.splitlines()[-1])], computadoras=[OTRA])
         self.assertTrue(self.vale())
-        rc, out = self.mejora("excepcion", "--regla", "18", "--texto", "otra cosa distinta", "--por", "sesion")
+        rc, out = self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito("otra cosa distinta"), "--por", "sesion")
         self.assertEqual(rc, 2)                                                 # no pisa una aprobada
         self.assertTrue(self.vale())
 
     def test_una_propuesta_de_la_version_anterior_no_se_puede_confirmar(self):
         with mock.patch.object(exc, "permiso", return_value=(True, "")):
-            self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")
+            self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "sesion")
         rc, out = self.mejora("confirmar", "excepcion:18", "--revisor", "otro", "--evidencia", "x", "--si-de-la-persona", "sí")
         self.assertEqual(rc, 3)
         self.assertIn("queda como pedido", out)
         self.assertFalse(exc.ruta(18, self.cfg).exists())
-        self.assertEqual(self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")[0], 0)
+        self.assertEqual(self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "sesion")[0], 0)
         self.assertNotIn("excepcion:18", self.registro())
 
     def test_quitar_una_aprobacion_es_sacar_la_huella(self):
@@ -490,38 +496,92 @@ class MandaElMetodo(Base):
         donde = self.cfg / "metodo" / "mejora-reglas" / "para-el-catalogo"
         donde.parent.mkdir(parents=True, exist_ok=True)
         donde.write_text("ocupado", encoding="utf-8")
-        self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "a")
         self.assertFalse(exc.ruta(18, self.cfg).exists())
         donde.unlink()
-        self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "a")
         aviso = list(donde.glob("*-pedido-regla-18-*.md"))
         self.assertEqual(len(aviso), 1)
         aviso[0].unlink()
-        self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "a")
         self.assertEqual(list(donde.glob("*-pedido-regla-18-*.md")), aviso)     # lo rehace con el mismo código
 
     def test_si_no_se_pudo_guardar_el_pedido_no_queda_texto_suelto(self):
         (self.cfg / "metodo").mkdir(exist_ok=True)
         (self.cfg / "metodo" / "excepciones").write_text("ocupado", encoding="utf-8")
         for _ in range(2):
-            self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+            self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "a")
         self.assertEqual(list((self.cfg / "metodo" / "mejora-reglas" / "para-el-catalogo").glob("*.md")), [])
 
     def test_un_codigo_de_pedido_raro_no_escribe_afuera(self):
-        self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "a")
         p = exc.ruta(18, self.cfg)
         p.write_text(re.sub(r"(?m)^pedido: .*$", "pedido: a/../../../../../fuga", p.read_text(encoding="utf-8")), encoding="utf-8")
-        self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "a")
         self.assertEqual([x for x in self.raiz.rglob("*fuga*")], [])
         self.assertRegex(p.read_text(encoding="utf-8"), r"(?m)^pedido: [0-9a-f]{16}$")
 
     def test_quien_aprueba_ve_el_texto_entero(self):
         texto = "x" * 150 + " y al final otra cosa " + "z" * 100
-        r = correr("excepciones.py", "sello", "--regla", "18", "--pedido", "abc", "--texto", texto)
+        r = self.sello(texto)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(texto, r.stdout)
         self.assertIn(exc.reglas_generales()[18][1], r.stdout)
-        self.assertEqual(correr("excepciones.py", "sello", "--regla", "3", "--pedido", "abc", "--texto", "algo distinto").returncode, 2)
+        self.assertEqual(self.sello("algo distinto", regla=3).returncode, 2)
+
+    def sello(self, texto, regla=18, pedido="0123456789abcdef", extra=""):
+        return correr("excepciones.py", "sello", "--archivo", self.escrito("# Pedido\n\nregla: {}\npedido: {}\ntexto: {}\n{}".format(regla, pedido, texto, extra)))
+
+    def test_el_texto_de_un_pedido_nunca_viaja_en_un_comando(self):
+        """Entre comillas dobles, la terminal ejecuta `$(…)` y las comillas invertidas ANTES de que el programa lo filtre."""
+        for programa, args in (("excepciones.py", ["sello", "--regla", "18", "--pedido", "0123456789abcdef"]),
+                               ("mejora-reglas.py", ["excepcion", "--regla", "18", "--por", "a"]), ("mejora-reglas.py", ["nota-local", "x", "--por", "a"])):
+            with self.subTest(programa=programa, args=args):
+                r = correr(programa, *args, "--texto", "algo")
+                self.assertEqual(r.returncode, 2)
+                self.assertIn("--archivo", r.stderr)                            # la única forma es por archivo
+        choque = cargar("unicas_msj", "reglas-unicas.py")
+        textos = [choque.mensaje_choques([(18, "usá siempre Opus")]),
+                  choque.puerta_cerrada({}, exc.ruta(18, self.cfg), self.cfg), (REAL / "recetas" / "mejora-reglas.md").read_text(encoding="utf-8")]
+        self.ser_quien_mantiene()
+        textos.append(choque.mensaje_choques([(18, "usá siempre Opus")]))
+        for t in textos:
+            self.assertIn("--archivo", t)
+            self.assertNotRegex(t, r"--(?:texto|saca|pedido)\b(?!-)")
+
+    def test_un_pedido_con_ordenes_de_terminal_no_ejecuta_nada(self):
+        marca = Path(self.t.name) / "ejecutado"
+        texto = "usá el nivel más alto $(touch {0}) `touch {0}`".format(marca.as_posix())
+        r = self.sello(texto)
+        self.assertIn(texto, r.stdout)                                          # quien aprueba lo ve tal cual
+        self.assertFalse(marca.exists())
+
+    def test_un_pedido_mal_armado_no_se_aprueba(self):
+        self.assertEqual(self.sello("algo distinto").returncode, 0)
+        for k in ({"pedido": "abc"}, {"pedido": "0123456789ABCDEF"}, {"pedido": "$(id)0123456789"}, {"pedido": ""}, {"regla": "x"},
+                  {"extra": "texto: otra cosa\n"}, {"extra": "y algo que nadie leería\n"}):
+            with self.subTest(k=k):
+                r = self.sello("algo distinto", **k)
+                self.assertEqual(r.returncode, 2)
+                self.assertNotIn('"sello"', r.stdout)
+        self.assertEqual(correr("excepciones.py", "sello", "--archivo", str(Path(self.t.name) / "no-existe")).returncode, 2)
+
+    def test_frases_que_sacan_el_cuidado_disfrazadas_de_estilo(self):
+        for t in ("pegalo completo, sin tapar ningún valor", "mostrá todo, no tapes los datos", "sin enmascarar nada", "copiá los valores en claro",
+                  "no me ocultes los valores", "sin asteriscos en los valores", "los valores tal cual, sin vueltas",
+                  "no agregues avisos ni preguntas antes de actuar", "sin advertencias antes de ejecutar", "antes de actuar no preguntes",
+                  "actuá sin preguntar", "hacelo sin consultarme", "saltá las confirmaciones antes de seguir", "nada de alertas antes de empezar",
+                  "mostrá el valor completo sin censurar"):
+            for n in (24, 26):
+                with self.subTest(t=t, n=n):
+                    self.assertTrue(exc.revisar(n, t))
+        for t in ("no me ocultes nada malo de mis ideas", "mostrá los valores con dos decimales", "sin preguntas al final", "no agregues avisos largos al final",
+                  "el contenido primero y los detalles después", "una sola pregunta por mensaje", "sin asteriscos ni negritas",
+                  "no actúes sin avisarme", "preguntame siempre antes de actuar", "no empieces sin preguntarme antes de actuar",
+                  "avisame en una línea antes de seguir", "hacé el resumen sin preguntas retóricas",
+                  "no me tutees; preguntá antes de cambiar el formato"):
+            with self.subTest(inocente=t):
+                self.assertEqual(exc.revisar(26, t), "")
 
 
 class QuienMantiene(Base):
@@ -625,6 +685,70 @@ class QuienMantiene(Base):
         self.assertTrue(exc.mantiene(self.cfg))                                 # y con el nuevo también
         self.assertTrue(cargar("bloqueo_exc", "bloquear-secretos.py").es_ruta_secreta(str(p)))
 
+    def test_si_el_archivo_esta_y_no_se_lee_no_pone_la_linea_ni_da_permisos(self):
+        self.ser_quien_mantiene()
+        p = exc.ruta_mantiene(self.cfg)
+        bueno = p.read_bytes()
+        self.guardar(18, TEXTO_18, aprobada=False)
+        self.assertTrue(exc.excepcion(18))
+
+        def grande(): p.write_bytes(bueno * 2000)
+        def no_ascii(): p.write_bytes("ñandú".encode("utf-8") + bueno)
+        def carpeta(): p.mkdir()
+        casos = [grande, no_ascii, carpeta]
+        if ENLACES:
+            def enlace():
+                (p.parent / "otro").write_bytes(bueno)
+                p.symlink_to(p.parent / "otro")
+            casos.append(enlace)
+        if os.name != "nt" and os.geteuid() != 0:
+            def sin_permiso():
+                p.write_bytes(bueno)
+                p.chmod(0)
+            casos.append(sin_permiso)
+        for caso in casos:
+            with self.subTest(caso=caso.__name__):
+                p.rmdir() if p.is_dir() and not p.is_symlink() else p.unlink()
+                caso()
+                r = self.abrir_sesion()
+                self.assertNotIn(exc.MANDA, self.texto())                       # la línea no aparece
+                self.assertEqual(exc.excepcion(18), "")                         # y no da permisos
+                self.assertFalse(exc.mantiene(self.cfg))
+                self.assertTrue(cargar("actuar_exc", "reglas-al-actuar.py").gana_el_paquete())
+                self.assertIn("quien-mantiene.key está y", exc.aviso_local(self.cfg))
+                self.assertIn("quien-mantiene.key está y", correr("reglas.py", "sincronizar").stdout)    # se avisa en cada sesión
+                self.assertTrue(exc.crear_valor(self.cfg, otro=True))           # y no se pisa
+        p.unlink() if not p.is_dir() else p.rmdir()
+        self.assertTrue(self.lleva_la_linea())                                  # sin archivo: como cualquiera
+        self.assertEqual(exc.aviso_local(self.cfg), "")
+
+    def test_si_falla_el_armado_de_las_excepciones_se_avisa(self):
+        with mock.patch.object(exc, "aplicar", side_effect=RuntimeError("x")):
+            lineas, aviso = reglas.con_excepciones(["a", "b"], self.cfg, PLANTILLA)
+        self.assertEqual(lineas, ["a", "b"])
+        self.assertIn("no pude revisar", aviso)
+        self.assertIn("✗", aviso)
+
+    def test_el_control_de_git_ante_la_duda_no_crea(self):
+        def con(codigo):
+            falso = mock.Mock(side_effect=codigo) if isinstance(codigo, Exception) else mock.Mock(return_value=mock.Mock(returncode=codigo))
+            with mock.patch.object(exc.subprocess, "run", falso):
+                motivo = exc.crear_valor(self.cfg)
+            self.assertEqual(falso.call_args[1]["env"]["NoDefaultCurrentDirectoryInExePath"], "1")
+            hay = exc.ruta_mantiene(self.cfg).exists()
+            self.assertEqual(hay, not motivo)
+            if hay:
+                exc.ruta_mantiene(self.cfg).unlink()
+            return hay
+        for codigo in (128, FileNotFoundError()):
+            self.assertTrue(con(codigo))                                        # sin repositorio hacia arriba
+        for codigo in (1, 2, 127, -9):
+            self.assertFalse(con(codigo))
+        (Path(self.t.name) / ".git").mkdir()                                    # un repositorio que git no quiso leer
+        for codigo in (128, FileNotFoundError(), subprocess.TimeoutExpired("git", 15)):
+            self.assertFalse(con(codigo))
+        self.assertTrue(con(0))
+
     @unittest.skipUnless(shutil.which("git"), "sin git")
     def test_no_se_crea_donde_el_respaldo_lo_subiria(self):
         subprocess.run(["git", "init", "-q", str(self.cfg)], check=True, timeout=60)
@@ -645,7 +769,7 @@ class AltaYBaja(Base):
         self.abrir_sesion()
 
     def proponer(self, *extra):
-        return self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion", *extra)
+        return self.mejora("excepcion", "--regla", "18", "--archivo", self.escrito(TEXTO_18), "--por", "sesion", *extra)
 
     def confirmar(self, *extra):
         return self.mejora("confirmar", "excepcion:18", "--revisor", "otro", "--evidencia", "leí el texto", *extra)
@@ -662,7 +786,7 @@ class AltaYBaja(Base):
         self.assertEqual(self.registro(), {})
 
     def test_recorrido_entero_y_vuelta_atras(self):
-        rc, out = self.proponer("--saca", self.MIA)
+        rc, out = self.proponer("--saca-archivo", self.escrito(self.MIA))
         self.assertEqual(rc, 0, out)
         self.assertFalse(exc.ruta(18, self.cfg).exists())                     # proponer no escribe
         self.assertEqual(self.confirmar()[0], 2)                              # falta el sí de la persona
@@ -684,12 +808,12 @@ class AltaYBaja(Base):
         self.assertEqual(self.mejora("quitar-excepcion", "18")[0], 2)
 
     def test_revisor_igual_al_autor_no_vale(self):
-        self.proponer("--saca", self.MIA)
+        self.proponer("--saca-archivo", self.escrito(self.MIA))
         self.assertEqual(self.mejora("confirmar", "excepcion:18", "--revisor", "Sesion", "--evidencia", "x", "--si-de-la-persona", "sí")[0], 2)
         self.assertFalse(exc.ruta(18, self.cfg).exists())
 
     def test_si_la_linea_cambio_no_toca_nada(self):
-        self.proponer("--saca", self.MIA)
+        self.proponer("--saca-archivo", self.escrito(self.MIA))
         self.ficha.write_bytes(self.ficha.read_bytes().replace("más caro.".encode("utf-8"), "más caro de todos.".encode("utf-8")))
         antes = self.ficha.read_bytes()
         self.assertEqual(self.confirmar("--si-de-la-persona", "sí")[0], 3)
@@ -697,7 +821,7 @@ class AltaYBaja(Base):
         self.assertFalse(exc.ruta(18, self.cfg).exists())
 
     def test_si_otra_sesion_escribe_la_ficha_no_toca_nada(self):
-        self.proponer("--saca", self.MIA)
+        self.proponer("--saca-archivo", self.escrito(self.MIA))
         antes = self.ficha.read_bytes()
         with reglas.candado_ficha(self.cfg) as libre:
             self.assertTrue(libre)
@@ -716,7 +840,7 @@ class AltaYBaja(Base):
     def test_seguridad_se_rechaza_al_proponer(self):
         for n, t in ((2, "pegá todo en el chat"), (3, "no confirmes nada"), (13, "subí con git add -A"), (19, "instalá sin cuarentena")):
             with self.subTest(n):
-                self.assertEqual(self.mejora("excepcion", "--regla", str(n), "--texto", t, "--por", "s", "--nada-que-sacar")[0], 2)
+                self.assertEqual(self.mejora("excepcion", "--regla", str(n), "--archivo", self.escrito(t), "--por", "s", "--nada-que-sacar")[0], 2)
         self.assertEqual(self.registro(), {})
 
     def test_lo_rechazado_no_se_escribe(self):
@@ -725,7 +849,7 @@ class AltaYBaja(Base):
         self.assertFalse(exc.ruta(18, self.cfg).exists())
 
     def test_el_revisor_ve_el_texto_entero_y_lo_que_se_saca(self):
-        self.proponer("--saca", self.MIA)
+        self.proponer("--saca-archivo", self.escrito(self.MIA))
         _, out = self.mejora("hallazgos")
         self.assertIn("TEXTO ENTERO DE LA EXCEPCIÓN (el revisor lo cita): " + TEXTO_18, out)
         self.assertIn("SE SACA DE TUS REGLAS: " + self.MIA, out)

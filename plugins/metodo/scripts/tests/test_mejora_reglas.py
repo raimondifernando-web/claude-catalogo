@@ -56,6 +56,11 @@ class Base(unittest.TestCase):
         return d
 
     def correr(self, *args):
+        args = list(args)
+        if args[0] == "nota-local":                     # el texto va en un archivo, nunca en el comando
+            p = self.cfg / "texto-de-prueba.txt"
+            p.write_text(args[args.index("--texto") + 1], encoding="utf-8")
+            args[args.index("--texto"):args.index("--texto") + 2] = ["--archivo", str(p)]
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = self.m.main(list(args))

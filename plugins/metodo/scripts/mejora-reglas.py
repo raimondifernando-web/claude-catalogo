@@ -36,9 +36,11 @@ Raíz de carpetas: $MEJORA_REGLAS_RAIZ o ~/Proyectos.
 Uso: mejora-reglas.py ciclo [--json] | hallazgos | sesion [--fijar CARPETA | --soltar] | aviso [--cwd RUTA]
      | arreglado ID --por QUIEN --evidencia TXT | confirmar ID --revisor QUIEN --evidencia TXT
      | rechazar ID --motivo TXT [--revisor QUIEN] | anotar --titulo TXT --evidencia TXT [--archivo R] [--origen propio|paquete]
-     | excepcion --regla N --texto TXT --por QUIEN [--saca "línea exacta" … | --nada-que-sacar]
+     | excepcion --regla N --archivo TEXTO.txt --por QUIEN [--saca-archivo LINEAS.txt | --nada-que-sacar]
      | confirmar excepcion:N --revisor QUIEN --evidencia TXT --si-de-la-persona "sus palabras" | excepciones | quitar-excepcion N
-     | nota-local ID --texto TXT --por QUIEN | descartar ID --motivo TXT --por QUIEN   (los dos esperan al revisor)
+     | nota-local ID --archivo TEXTO.txt --por QUIEN | descartar ID --motivo TXT --por QUIEN   (los dos esperan al revisor)
+El texto de una excepción, de un ajuste o de la línea que se saca va en un archivo, nunca pegado en el comando: entre comillas dobles la
+terminal ejecuta lo que traiga adentro.
 """
 import argparse
 import datetime as dt
@@ -711,6 +713,11 @@ def escribir_nota_local(e: dict, texto: str) -> str:
 
 def cmd_nota_local(a) -> int:
     """Para lo que viene del paquete: queda propuesto y, con el sí del revisor, sale como pedido para el catálogo."""
+    try:
+        texto = exc.leer_texto(a.archivo)
+    except ValueError as e:
+        print(f"No se guardó nada: {e} ✗")
+        return 2
     with Candado():
         reg = cargar()
         e = _buscar(reg, a.id)
@@ -719,8 +726,8 @@ def cmd_nota_local(a) -> int:
         if e.get("estado") != "abierto":
             print(f"{a.id} está «{e.get('estado')}», no «abierto» ✗")
             return 2
-        e.update(estado="a-confirmar", nota_pendiente=a.texto.strip()[:4000], arreglado_por=a.por.strip(),
-                 arreglo="ajuste propuesto: " + corto(a.texto, 300), arreglado=hoy())
+        e.update(estado="a-confirmar", nota_pendiente=texto, arreglado_por=a.por.strip(),
+                 arreglo="ajuste propuesto: " + corto(texto, 300), arreglado=hoy())
         nota(e, f"ajuste propuesto por {a.por}")
         guardar(reg)
     print(f"{a.id}: ajuste propuesto ✓ — cuando el revisor (alguien distinto) lo confirme, queda como pedido para el catálogo. "
@@ -751,7 +758,13 @@ def _sin_vineta(linea: str) -> str:
 
 def cmd_excepcion(a) -> int:
     """Un gusto de estilo queda propuesto (falta el sí de la persona y el revisor); lo demás queda como pedido, sin aplicarse."""
-    cfg, n, texto = config_dir(), a.regla, " ".join(a.texto.split())
+    cfg, n = config_dir(), a.regla
+    try:
+        texto = " ".join(exc.leer_texto(a.archivo).split())
+        saca = [l for l in exc.leer_texto(a.saca_archivo, 20_000).splitlines() if l.strip()] if a.saca_archivo else []
+    except ValueError as e:
+        print(f"No se guardó nada: {e} ✗")
+        return 2
     generales = exc.reglas_generales()
     if n not in generales:
         print(f"No hay regla {n} en el método ✗")
@@ -763,7 +776,6 @@ def cmd_excepcion(a) -> int:
     vale, motivo = exc.permiso(n, generales[n][0], texto)
     if not vale:
         return guardar_pedido(cfg, n, texto, generales[n], motivo)
-    saca = [s for s in (a.saca or []) if s.strip()]
     for s in saca:
         donde = _ubicar(cfg, s)
         if len(donde) != 1:
@@ -775,7 +787,7 @@ def cmd_excepcion(a) -> int:
               "(si no, quedan dos textos que se contradicen):")
         for p, l in parecidas[:8]:
             print(f"  {mostrar(p)}: «{corto(l, 200)}»")
-        print('Repetí con --saca "<línea exacta del archivo>" (una o más) o, si ninguna sobra, con --nada-que-sacar ✗')
+        print("Repetí con --saca-archivo <archivo con esas líneas copiadas exactas, una por renglón> o, si ninguna sobra, con --nada-que-sacar ✗")
         return 2
     id_ = f"excepcion:{n}"
     with Candado():
@@ -820,7 +832,7 @@ def guardar_pedido(cfg: Path, n: int, texto: str, general: tuple, motivo: str) -
         if hay and hay["aplica"]:
             print(f"La regla {n} ya tiene una excepción que vale. Para pedir otra, sacá esa primero: quitar-excepcion {n} ✗")
             return 2
-        if hay and hay["espera"] and re.match(r"^[0-9a-f]{16}\Z", hay["pedido"]) and hay["texto"] == texto:      # el código arma un nombre de archivo
+        if hay and hay["espera"] and exc.CODIGO.match(hay["pedido"]) and hay["texto"] == texto:      # el código arma un nombre de archivo
             if not list((carpeta() / "para-el-catalogo").glob(f"*-pedido-regla-{n}-{hay['pedido']}.md")):
                 try:
                     print(f"Faltaba el texto para mandarlo, lo rehice: {mostrar(dejar_aviso(hay['pedido']))}")
@@ -1032,14 +1044,14 @@ def main(argv=None) -> int:
     x = sub.add_parser("arreglado"); x.add_argument("id"); x.add_argument("--por", required=True); x.add_argument("--evidencia", required=True)
     x = sub.add_parser("confirmar"); x.add_argument("id"); x.add_argument("--revisor", required=True); x.add_argument("--evidencia", required=True)
     x.add_argument("--si-de-la-persona", default="")
-    x = sub.add_parser("excepcion"); x.add_argument("--regla", type=int, required=True); x.add_argument("--texto", required=True)
-    x.add_argument("--por", required=True); x.add_argument("--saca", action="append"); x.add_argument("--nada-que-sacar", action="store_true")
+    x = sub.add_parser("excepcion"); x.add_argument("--regla", type=int, required=True); x.add_argument("--archivo", required=True)
+    x.add_argument("--por", required=True); x.add_argument("--saca-archivo"); x.add_argument("--nada-que-sacar", action="store_true")
     sub.add_parser("excepciones")
     x = sub.add_parser("quitar-excepcion"); x.add_argument("regla", type=int)
     x = sub.add_parser("rechazar"); x.add_argument("id"); x.add_argument("--motivo", required=True); x.add_argument("--revisor", default="")
     x = sub.add_parser("anotar"); x.add_argument("--titulo", required=True); x.add_argument("--evidencia", required=True)
     x.add_argument("--archivo", default=""); x.add_argument("--origen", choices=["propio", "paquete"], default="propio")
-    x = sub.add_parser("nota-local"); x.add_argument("id"); x.add_argument("--texto", required=True); x.add_argument("--por", required=True)
+    x = sub.add_parser("nota-local"); x.add_argument("id"); x.add_argument("--archivo", required=True); x.add_argument("--por", required=True)
     x = sub.add_parser("descartar"); x.add_argument("id"); x.add_argument("--motivo", required=True); x.add_argument("--por", required=True)
     a = p.parse_args(argv)
     return {"ciclo": cmd_ciclo, "hallazgos": cmd_hallazgos, "sesion": cmd_sesion, "aviso": cmd_aviso,
