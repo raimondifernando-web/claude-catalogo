@@ -17,9 +17,18 @@ HOME = Path.home()
 CFG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 
 
+def _version(ruta):
+    """(0, 88, 10) para …/cache/<catálogo>/<plugin>/0.88.10/skills/…: se compara por número, no por orden alfabético."""
+    for parte in reversed(Path(ruta).parts):
+        if re.match(r"[0-9]+(\.[0-9]+)+", parte):
+            return tuple(int(n) for n in re.findall(r"[0-9]+", parte))
+    return ()
+
+
 def _primero(*candidatos):
+    """El primer candidato que exista; si un candidato tiene varias versiones guardadas, la más nueva."""
     for c in candidatos:
-        for x in sorted(glob.glob(str(c))):
+        for x in sorted(glob.glob(str(c)), key=_version, reverse=True):
             if Path(x).is_file():
                 return Path(x)
     return None
@@ -55,8 +64,24 @@ SECRETISH = re.compile(r"\b([A-Z][A-Z0-9_]*(API_KEY|TOKEN|SECRET|PASSWORD)[A-Z0-
 URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
 
 
-def sh(cmd):
-    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace").stdout
+def correr_auditor(skill_dir):
+    """(veredicto, hallazgos CRITICAL y HIGH, motivo). Lee el JSON del auditor, no su texto. Falla cerrado: si algo falta o no cierra
+    (veredicto, cuentas, código de salida), el veredicto es None y el motivo dice por qué."""
+    try:
+        r = subprocess.run([sys.executable, "-I", str(AUDITOR), "--json", str(skill_dir)], capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+        d = json.loads(r.stdout)
+        veredicto, cuenta = d["verdict"], d["summary"]
+        hall = [(h["severity"], h["category"], h["file"], h["line"]) for h in d["findings"] if h["severity"] != "INFO"]
+        if r.returncode != {"PASS": 0, "FAIL": 1, "WARN": 2}[veredicto] or cuenta["critical"] + cuenta["high"] != len(hall) or (veredicto == "PASS" and hall):
+            return None, [], "su resultado no cierra"
+        return veredicto, hall, None
+    except Exception as e:
+        return None, [], type(e).__name__
+
+
+def una_linea(texto):
+    """Un nombre de archivo o un texto de la skill no puede agregar renglones al informe ni esconder caracteres."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape", "replace").decode("ascii") for c in str(texto))
 
 
 # --- SkillSpector (NVIDIA, Apache-2.0): SEGUNDO escáner, opcional. Suma una opinión; nunca baja un hallazgo del auditor.
@@ -266,8 +291,8 @@ def auditar(skill_dir, lock, rep, piezas):
     bloquea, leer, info = [], [], []
     # F6: una carpeta de skill que ES un enlace simbólico se bloquea sin entrar (rglob leería archivos de afuera)
     if skill_dir.is_symlink():
-        return (f"### {nombre}  ·  fuente `{lock.get(nombre, {}).get('source', '?')}`\n**Decisión del filtro:** NO ENTRA (bloqueo automático)\n"
-                f"- ⛔ la carpeta de la skill es un enlace simbólico -> {os.readlink(skill_dir)} (no se la recorrió)")
+        return (f"### {una_linea(nombre)}  ·  fuente `{una_linea(lock.get(nombre, {}).get('source', '?'))}`\n**Decisión del filtro:** NO ENTRA (bloqueo automático)\n"
+                f"- ⛔ la carpeta de la skill es un enlace simbólico -> {una_linea(os.readlink(skill_dir))} (no se la recorrió)")
     # F1 / L-5: si la fuente traía CUALQUIER enlace simbólico, se bloquean todas las skills: no se puede saber con certeza a cuál
     # pertenecía cada uno (la carpeta instalada puede llamarse distinto que en el repo). La lista va escapada al final del informe.
     enl = enlaces_borrados()
@@ -327,15 +352,14 @@ def auditar(skill_dir, lock, rep, piezas):
     if sec:
         leer.append("pide/menciona credenciales (por nombre): " + ", ".join(sec[:6]))
     # 3) auditor oficial nuestro (lee cada hallazgo contra el propósito: acá solo se listan)
-    salida = re.sub(r"\x1b\[[0-9;]*m", "", sh([sys.executable if os.name == "nt" else "python3", "-I", str(AUDITOR), str(skill_dir)])) if AUDITOR else ""
-    veredicto = re.search(r"Verdict:\s*(\S+\s*\S*)", salida)
-    hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (.+?)(?::(\d+))?\s*$", salida, re.M)
-    hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + l if l else ''}" for sev, cat, f, l in hall]
-    # Falla cerrado: lo que el auditor no aprueba se lee, aunque un hallazgo no se haya podido listar abajo.
-    if AUDITOR and veredicto and "PASS" not in veredicto.group(1):
-        leer.append("el auditor no la aprobó: correlo aparte y leé cada hallazgo" if not hall_txt else "el auditor no la aprobó: leé sus hallazgos")
-    elif not veredicto and (AUDITOR or os.name == "nt"):
-        leer.append("el auditor de seguridad no dio su veredicto: leela entera antes de decidir")
+    veredicto, hall, motivo_aud = correr_auditor(skill_dir) if AUDITOR else (None, [], None)
+    hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + str(l) if l else ''}" for sev, cat, f, l in hall]
+    if not AUDITOR:
+        leer.append("no encontré el auditor de seguridad: leela entera antes de decidir")
+    elif veredicto is None:
+        leer.append(f"no pude leer todo el resultado del auditor ({motivo_aud}): leela entera antes de decidir")
+    elif veredicto != "PASS":
+        leer.append("el auditor no la aprobó: leé cada hallazgo antes de decidir")
     # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
     exe, motivo = skillspector()
     if exe:
@@ -372,7 +396,7 @@ def auditar(skill_dir, lock, rep, piezas):
         dec = "LIMPIA para el siguiente paso (lectura + OK de la persona)"
     r = [f"### {nombre}  ·  fuente `{src}`", f"**Decisión del filtro:** {dec}",
          f"- Tipo: {'puro texto (puede ir por camino 3 de XVI si se lee entero)' if solo_texto else 'CON CÓDIGO (necesita camino 1 o 2 de XVI)'} · {len(archivos)} archivos · {tot/1024:.0f} KB ≈ {tot//4//1000} K tokens para leerla entera",
-         f"- Auditor `skill-security-auditor`: {veredicto.group(1).strip() if veredicto else ('NO ENCONTRADO: solo valen los controles de esta cuarentena' if not AUDITOR else '?')}" + (" — hallazgos: " + "; ".join(hall_txt[:6]) if hall_txt else ""),
+         f"- Auditor `skill-security-auditor`: { {'PASS': '✅ PASS', 'WARN': '⚠️ WARN', 'FAIL': '❌ FAIL'}[veredicto] if veredicto else ('NO ENCONTRADO: solo valen los controles de esta cuarentena' if not AUDITOR else 'SIN VEREDICTO')}" + (" — hallazgos: " + "; ".join(hall_txt[:6]) if hall_txt else ""),
          f"- {ss_linea}",
          f"- Auditorías públicas skills.sh (orientativas, discrepan): {pub}"]
     for b in bloquea:
@@ -383,7 +407,7 @@ def auditar(skill_dir, lock, rep, piezas):
         r.append(f"- ℹ {i}")
     r.append(f"- Ya tenemos con el mismo nombre: {', '.join(mismo_nombre) if mismo_nombre else 'no'}")
     r.append("- Más parecidas (coseno de descripción): " + "; ".join(f"{n} ({o}) {s}" for s, n, o in par))
-    return "\n".join(r)
+    return "\n".join(una_linea(x) for x in r)
 
 
 def main():

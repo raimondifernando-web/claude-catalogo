@@ -1,14 +1,21 @@
 # metodo — qué cambia para vos
 
-## 0.88.2 — 2026-12-16
+## 0.88.3 — 2026-12-16
 **Traer una skill de afuera a la cuarentena ya anda en Windows, y el informe es más estricto en todos los sistemas.** Llega solo con el paquete.
 - **Qué hace falta en Windows:** Git for Windows, Python de python.org, PyYAML y Node.js. Si falta algo, te lo dice.
 - **Cómo cuida tus cosas:** git y el instalador que traen la skill arrancan con un entorno armado de cero: sin tus variables ni tus claves, y con una «carpeta personal» y unos temporales vacíos, adentro de la cuarentena. Antes de bajar la skill lo comprueba; si falta una sola protección, no la trae. (La primera vez se baja el instalador, con la versión fijada y verificada: eso usa tu `npm` de siempre.)
 - **Nada de lo que trae la skill se ejecuta:** solo se copia y se lee. Los enlaces a carpetas de afuera se sacan y bloquean la skill.
 - **Límite, sin adornos: no es una caja cerrada.** Un programa que se ejecutara ahí podría averiguar dónde está tu carpeta y abrirla; en Mac pasa lo mismo. La protección es que no se ejecuta nada de lo traído. Por eso hay que leer el informe antes de instalar algo.
-- **En todos los sistemas:** si el auditor no aprueba una skill, el informe pide leerla siempre, y muestra bien los hallazgos. Si ya habías traído una que no instalaste, conviene traerla de nuevo.
+- **En todos los sistemas:** si no hay ningún auditor instalado, el informe pide leer la skill en vez de poder decir «limpia»; si hay varias versiones guardadas, usa la más nueva. Los lanzadores `nombres-prohibidos` y `skill-externa` arrancan Python aislado de la carpeta donde estás parado.
 - **No corre en Windows:** el segundo escáner (SkillSpector). El informe lo dice.
 - **Pruebas:** `test_cuarentena_windows.py`, en el Windows de GitHub, con una skill trampa y una persona inventada. Falta probarlo en una computadora de uso diario.
+
+## 0.88.1 — 2026-12-16
+**El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete. Vale donde se pueden traer skills de afuera: Mac y Linux.
+- **Qué cambia:** si el auditor no aprueba una skill de afuera, o si el informe no entiende todo lo que el auditor dijo, la decisión es «leer antes», nunca «limpia».
+- **Qué te conviene hacer:** si trajiste una skill con una versión anterior, traela de nuevo y mirá el informe, también si ya la instalaste.
+- **Límite:** que salga «limpia» quiere decir que los controles no encontraron nada, no que sea inofensiva. Se lee igual antes de instalar.
+- **Prueba:** `test_skills_externas.py`.
 
 ## 0.88.0 — 2026-12-15
 **Tus reglas y las del método dejan de contradecirse.** Llega solo con el paquete; no hay nada que instalar. Ninguna regla tuya se toca sin tu sí.
