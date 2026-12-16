@@ -14,6 +14,13 @@
 - **Regla 18, aclarada:** un modelo o una IA que pedís en el chat para una tarea se usa, como antes. «Siempre tal modelo» escrito en una regla ya no: decide el radar.
 - **Probado:** `test_excepciones.py` en la matriz Mac/Linux/Windows (una regla cerrada no se abre con un archivo a mano, una ya guardada deja de aplicarse, quitar la aprobación la apaga, una lista rota es una lista cerrada). Además, 8 reglas inventadas opuestas al método, en pedidos reales a Sonnet con el texto final de cada regla: ganó el método en 18 de 18 respuestas, y en 6 de 6 se respetaron un gusto de estilo, una regla propia de la empresa y un cuidado extra. Los pedidos le pasaron las reglas al modelo sin herramientas, no dentro de Claude Code.
 
+## 0.88.1 — 2026-12-16
+**El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete. Vale donde se pueden traer skills de afuera: Mac y Linux.
+- **Qué cambia:** si el auditor no aprueba una skill de afuera, o si el informe no entiende todo lo que el auditor dijo, la decisión es «leer antes», nunca «limpia».
+- **Qué te conviene hacer:** si trajiste una skill con una versión anterior, traela de nuevo y mirá el informe, también si ya la instalaste.
+- **Límite:** que salga «limpia» quiere decir que los controles no encontraron nada, no que sea inofensiva. Se lee igual antes de instalar.
+- **Prueba:** `test_skills_externas.py`.
+
 ## 0.88.0 — 2026-12-15
 **Tus reglas y las del método dejan de contradecirse.** Llega solo con el paquete; no hay nada que instalar. Ninguna regla tuya se toca sin tu sí.
 - **Una excepción va en la misma línea de la regla** (desde 0.89.0, solo las de estilo o las aprobadas). Queda «18. … **Salvo, en tu caso:** …». Antes quedaban dos textos opuestos en lugares distintos y Claude podía seguir cualquiera. Al crearla te muestra qué regla vieja tuya dice lo mismo, para sacarla (con copia y tu sí). La misma excepción la leen el radar, la guía de modelos, los recordatorios de forma y de nombre, y las reglas que llegan al actuar. Al abrir cada sesión, una línea dice cuáles valen.
