@@ -1,5 +1,17 @@
 # metodo — qué cambia para vos
 
+## 0.89.1 — 2026-12-16
+**Traer una skill de afuera a la cuarentena ya anda en Windows, y el informe es más estricto en todos los sistemas.** Llega solo con el paquete.
+- **Qué hace falta en Windows:** Git for Windows, Python de python.org, PyYAML y Node.js. Si falta algo, te lo dice.
+- **Cómo cuida tus cosas:** git y el instalador que traen la skill arrancan con un entorno armado de cero: sin tus variables ni tus claves, y con una «carpeta personal» y unos temporales vacíos, adentro de la cuarentena. Antes de bajar la skill lo comprueba; si falta una sola protección, no la trae. (La primera vez se baja el instalador, con la versión fijada y verificada: eso usa tu `npm` de siempre.)
+- **Nada de lo que trae la skill se ejecuta:** solo se copia y se lee. Los enlaces a carpetas de afuera se sacan y bloquean la skill.
+- **Límite, sin adornos: no es una caja cerrada.** Un programa que se ejecutara ahí podría averiguar dónde está tu carpeta y abrirla; en Mac pasa lo mismo. La protección es que no se ejecuta nada de lo traído. Por eso hay que leer el informe antes de instalar algo.
+- **En todos los sistemas:** si no hay ningún auditor instalado, el informe pide leer la skill en vez de poder decir «limpia»; si hay varias versiones guardadas, usa la más nueva. También pide lectura lo que marca el barrido de texto en cualquier archivo, y las mayúsculas de un nombre ya no cambian el control. Un archivo que se puede ejecutar cuenta como código aunque no tenga extensión, y los formatos que el auditor no abre (`.txt`, `.html`, `.svg`, `.json`, `.yaml`…) siempre piden lectura: vas a ver menos skills «limpias» que antes.
+- **Qué ya no acepta:** direcciones `ssh` (usaban tus llaves; pasá la que empieza con `https://`) ni carpetas de red. Si la skill sale de una carpeta tuya, su ruta ya no se manda a skills.sh.
+- **Además:** los lanzadores `nombres-prohibidos` y `skill-externa` arrancan Python aislado de la carpeta donde estás parado.
+- **No corre en Windows:** el segundo escáner (SkillSpector). El informe lo dice.
+- **Pruebas:** `test_cuarentena_windows.py`, en el Windows de GitHub, con una skill trampa y una persona inventada. Falta probarlo en una computadora de uso diario.
+
 ## 0.89.0 — 2026-12-16
 **Si una regla tuya contradice una del método, gana el método.** Llega solo con el paquete; no hay nada que hacer. Cambia lo que decía 0.88.0: tu sí ya no alcanza para hacer una excepción.
 - **Queda escrito en las reglas que Claude lee siempre.** Vale también para lo que ya tenías escrito en tu ficha, en `rules/` o en la ficha de un proyecto. Nadie toca tus textos: si contradicen, no se siguen y Claude te lo dice en una línea.

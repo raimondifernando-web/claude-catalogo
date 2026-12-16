@@ -339,7 +339,7 @@ printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
             casos = {"con archivos": fotos, "un entorno de Python de la persona": entorno, "un archivo": crear(casa, "archivo") / "archivo",
                      "un entorno con archivos sueltos": crear(casa / "mezcla", "pyvenv.cfg", "notas.txt"),
                      "un nombre con salto de línea": crear(casa / "raro", "\n"),
-                     "un enlace": enlace, "un enlace con barra al final": f"{enlace}/", "detrás de un enlace": casa / "arriba" / "mi entorno",
+                     "un enlace": enlace, "un enlace con barra al final": f"{enlace}/", "detrás de un enlace": casa / "arriba" / "mi entorno", "varias barras al final": f"{casa}/fotos///",
                      "«..» por una carpeta que no existe": f"{casa}/noexiste/../fotos", "«..» con barra invertida": f"{casa}\\noexiste\\..\\fotos",
                      "termina en punto": f"{casa}/fotos.", "termina en espacio": f"{casa}/fotos ", "la carpeta de arriba": f"{casa}/fotos/.."}
             if var == "HEADROOM_VENV":
@@ -389,6 +389,41 @@ printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
                 for carpeta in ("nueva", "vacia", "nueva", "vacia"):
                     r = instalar(casa / carpeta)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    @unittest.skipUnless(EN_WINDOWS, "con el bash de Git de verdad")
+    def test_el_instalador_en_windows_respeta_lo_ajeno_y_usa_rutas_que_windows_entiende(self):
+        bash = self.mod.bash_de_verdad()
+        self.assertTrue(bash)
+        falso, registro = self.d / "uvfalso", self.d / "registro.txt"
+        falso.mkdir()
+        (falso / "uv").write_bytes(("#!/bin/bash\necho \"$@\" >> '%s'\n[ \"$1\" = venv ] || exit 0\nfor v; do :; done\nmkdir -p \"$v/Scripts\"\n"
+                                    % registro.as_posix()).encode())   # este «uv» nunca borra
+        ajena = self.d / "mi entorno"
+        (ajena / "Lib").mkdir(parents=True)
+        (ajena / "pyvenv.cfg").write_text("mío", encoding="utf-8")
+        enlace = self.d / "enlace"
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace), str(ajena)], check=True, capture_output=True)
+
+        def instalar(carpeta):
+            registro.write_text("", encoding="utf-8")
+            return subprocess.run([bash, (MARKETING / "revisar-perfiles/scripts/instalar.sh").as_posix()], capture_output=True, encoding="utf-8", errors="replace",
+                                  env=dict(os.environ, PATH=str(falso) + os.pathsep + os.environ["PATH"], HOME=str(self.d), MAIGRET_VENV=str(carpeta), MSYS_NO_PATHCONV="1"))
+        for carpeta in (ajena, enlace, f"{self.d}\\no existe\\..\\mi entorno", f"{ajena}."):
+            with self.subTest(str(carpeta)):
+                r = instalar(carpeta)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("No toqué nada", r.stdout)
+                self.assertEqual(registro.read_text(encoding="utf-8"), "")
+        self.assertEqual((ajena / "pyvenv.cfg").read_text(encoding="utf-8"), "mío")
+        nueva = self.d / "nueva"
+        for permiso in (False, True):   # la segunda vez es suya y quedó cortada
+            r = instalar(nueva)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            pedido = registro.read_text(encoding="utf-8").splitlines()
+            self.assertEqual("--clear" in pedido[0].split(), permiso, pedido)
+            self.assertRegex(pedido[0], r" [A-Za-z]:/\S.*/nueva$")
+            self.assertRegex(pedido[1], r"-r [A-Za-z]:/")
+            next(nueva.glob(".instalado-*")).unlink()
 
     def test_lee_un_perfil_con_acentos_y_emojis(self):
         (self.d / "report_ana_simple.json").write_text('{"Sitio": {"bio": "Diseño ✓ 🐦"}}', encoding="utf-8")

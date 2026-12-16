@@ -17,9 +17,18 @@ HOME = Path.home()
 CFG = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 
 
+def _version(ruta):
+    """(0, 88, 10) para …/cache/<catálogo>/<plugin>/0.88.10/skills/…: se compara por número, no por orden alfabético."""
+    for parte in reversed(Path(ruta).parts):
+        if re.match(r"[0-9]+(\.[0-9]+)+", parte):
+            return tuple(int(n) for n in re.findall(r"[0-9]+", parte))
+    return ()
+
+
 def _primero(*candidatos):
+    """El primer candidato que exista; si un candidato tiene varias versiones guardadas, la más nueva."""
     for c in candidatos:
-        for x in sorted(glob.glob(str(c))):
+        for x in sorted(glob.glob(str(c)), key=_version, reverse=True):
             if Path(x).is_file():
                 return Path(x)
     return None
@@ -32,14 +41,29 @@ AUDITOR = _primero(CFG / "skills/skill-security-auditor/scripts/skill_security_a
 REPETIDOS = _primero(os.environ.get("REPETIDOS_PY") or "/no-existe", Path(__file__).resolve().parent / "repetidos.py")
 CODE = {".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".pl", ".ps1", ".bat", ".swift", ".go", ".rs"}
 TEXT = {".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".xml", ".html", ".css", ".svg", ".toml", ""}
+AUDITADO = {".py", ".sh", ".bash", ".js", ".ts", ".mjs", ".cjs", ".md"}   # los que abre el auditor de base-segura; el resto lo lee la persona
+
+
+def es_codigo(p):
+    """Por la extensión, o porque el sistema lo correría igual: empieza con «#!» o tiene permiso de ejecución (en Windows ese permiso no existe)."""
+    if p.suffix.lower() in CODE:
+        return True
+    try:
+        with open(p, "rb") as f:
+            inicio = f.read(5)
+        return inicio.startswith((b"#!", b"\xef\xbb\xbf#!")) or (os.name != "nt" and bool(p.stat().st_mode & 0o111))
+    except OSError:
+        return True   # no se pudo mirar: se lee
+
+
 # Archivos que un test runner / gestor de paquetes ejecutaría solo (vector Gecko). Los que corren código bloquean siempre;
 # `package.json` y `*.config.<json|yaml|toml>` solo bloquean si pueden ejecutar algo (ver peligroso_por_contenido).
-TESTISH = re.compile(r"(\.test\.|\.spec\.|^conftest\.py$|^__tests__$|^tests?$|\.config\.(js|cjs|mjs|ts|py)$|^pyproject\.toml$|^Makefile$|^setup\.py$|^tox\.ini$)")
+TESTISH = re.compile(r"(\.test\.|\.spec\.|^conftest\.py$|^__tests__$|^tests?$|\.config\.(js|cjs|mjs|ts|py)$|^pyproject\.toml$|^Makefile$|^setup\.py$|^tox\.ini$)", re.I)   # en Mac y Windows «Package.json» y «package.json» son el mismo archivo
 
 
 def peligroso_por_contenido(p):
     """package.json solo es un riesgo si declara scripts/bin/dependencias (npm podría ejecutarlos); como dato puro no."""
-    if p.name != "package.json":
+    if p.name.lower() != "package.json":
         return None
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
@@ -92,7 +116,7 @@ def skillspector():
     if os.environ.get("METODO_SKILLSPECTOR") == "0" or (CFG / "metodo" / "cuarentena-skillspector.apagado").exists():
         return None, "apagado a propósito"
     if os.name == "nt" or sys.platform.startswith(("win", "cygwin", "msys")):
-        return None, "no se usa en Windows (la cuarentena y su aislamiento solo están probados en Mac y Linux)"
+        return None, "no se usa en Windows (solo está probado en Mac y Linux)"
     exe, src = SS_DIR / "src/.venv/bin/skillspector", SS_DIR / "src"
     if not ((SS_DIR / "ORIGEN.txt").is_file() and exe.is_file()):
         return None, "no instalado"
@@ -194,7 +218,12 @@ def frontmatter(texto):
     if not m:
         return None, "sin encabezado"
     try:
-        import yaml
+        try:
+            import yaml
+        except ImportError:   # «-I» no mira los paquetes que instalaste solo para tu usuario
+            import site
+            sys.path.append(site.getusersitepackages())
+            import yaml
         d = yaml.safe_load(m.group(1))
         return (d if isinstance(d, dict) else None), (None if isinstance(d, dict) else "encabezado no es un mapa")
     except Exception as e:
@@ -277,7 +306,7 @@ def auditar(skill_dir, lock, rep, piezas):
     bloquea, leer, info = [], [], []
     # F6: una carpeta de skill que ES un enlace simbólico se bloquea sin entrar (rglob leería archivos de afuera)
     if skill_dir.is_symlink():
-        return (f"### {una_linea(nombre)}  ·  fuente `{lock.get(nombre, {}).get('source', '?')}`\n**Decisión del filtro:** NO ENTRA (bloqueo automático)\n"
+        return (f"### {una_linea(nombre)}  ·  fuente `{una_linea(lock.get(nombre, {}).get('source', '?'))}`\n**Decisión del filtro:** NO ENTRA (bloqueo automático)\n"
                 f"- ⛔ la carpeta de la skill es un enlace simbólico -> {una_linea(os.readlink(skill_dir))} (no se la recorrió)")
     # F1 / L-5: si la fuente traía CUALQUIER enlace simbólico, se bloquean todas las skills: no se puede saber con certeza a cuál
     # pertenecía cada uno (la carpeta instalada puede llamarse distinto que en el repo). La lista va escapada al final del informe.
@@ -299,12 +328,17 @@ def auditar(skill_dir, lock, rep, piezas):
             leer.append(f"código ejecutable: {rel} ({p.stat().st_size} B)")
         elif p.suffix.lower() not in TEXT:
             bloquea.append(f"archivo no-texto: {rel}")
+        elif es_codigo(p):
+            leer.append(f"código ejecutable aunque el nombre no lo diga: {rel} ({p.stat().st_size} B)")
         if p.name.startswith(".") and p.name != ".gitkeep":
             leer.append(f"archivo oculto: {rel}")
-        if p.name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules"):
+        if p.name.lower() in ("claude.md", "claude.local.md", "agents.md", "gemini.md", ".cursorrules"):
             leer.append(f"archivo de instrucciones para agentes dentro de la skill: {rel}")
-        if p.name in ("hooks.json", "settings.json", "settings.local.json", ".mcp.json"):
+        if p.name.lower() in ("hooks.json", "settings.json", "settings.local.json", ".mcp.json"):
             bloquea.append(f"configuración que cambiaría el comportamiento del agente: {rel}")
+    sin_auditar = sorted(str(p.relative_to(skill_dir)) for p in archivos if not p.is_symlink() and p.suffix.lower() not in AUDITADO)
+    if sin_auditar:
+        leer.append(f"{len(sin_auditar)} archivo(s) que el auditor no abre: " + ", ".join(sin_auditar))
     skill_md = skill_dir / "SKILL.md"
     texto = skill_md.read_text(encoding="utf-8", errors="replace") if skill_md.is_file() else ""
     fm, err = frontmatter(texto)
@@ -340,10 +374,20 @@ def auditar(skill_dir, lock, rep, piezas):
     # 3) auditor oficial nuestro (lee cada hallazgo contra el propósito: acá solo se listan)
     veredicto, hall, motivo_aud = correr_auditor(skill_dir) if AUDITOR else (None, [], None)
     hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + str(l) if l else ''}" for sev, cat, f, l in hall]
-    if AUDITOR and veredicto is None:
+    if not AUDITOR:
+        leer.append("no encontré el auditor de seguridad: leela entera antes de decidir")
+    elif veredicto is None:
         leer.append(f"no pude leer todo el resultado del auditor ({motivo_aud}): leela entera antes de decidir")
-    elif AUDITOR and veredicto != "PASS":
+    elif veredicto != "PASS":
         leer.append("el auditor no la aprobó: leé cada hallazgo antes de decidir")
+    # 3a) barrido de texto (órdenes escondidas, caracteres invisibles…): lo que marque, en cualquier tipo de archivo, pide lectura. El detalle va al final del informe
+    try:
+        b = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve().parent / "barrido.py"), str(skill_dir)], capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+        limpio = b.returncode == 0 and b.stdout.splitlines()[-1:] == ["  sin hallazgos"]
+    except Exception:
+        limpio = False
+    if not limpio:
+        leer.append("el barrido de texto marcó algo o no terminó: está al final del informe")
     # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
     exe, motivo = skillspector()
     if exe:
@@ -370,8 +414,9 @@ def auditar(skill_dir, lock, rep, piezas):
     # 5) tamaño
     tot = sum(p.stat().st_size for p in archivos if p.is_file() and not p.is_symlink())
     src = os.environ.get("CUARENTENA_FUENTE") or lock.get(nombre, {}).get("source", "?")
-    pub = publicas(src, nombre) if src != "?" else "n/d"
-    solo_texto = not any(p.suffix.lower() in CODE for p in archivos if p.is_file())
+    # solo con un repo de GitHub: si la fuente es una carpeta o un git privado, su nombre no sale de la computadora
+    pub = publicas(src, nombre) if os.environ.get("CUARENTENA_FUENTE") else "n/d"
+    solo_texto = not any(es_codigo(p) for p in archivos if p.is_file() and not p.is_symlink())
     if bloquea:
         dec = "NO ENTRA (bloqueo automático)"
     elif leer or hall_txt:
@@ -396,7 +441,7 @@ def auditar(skill_dir, lock, rep, piezas):
 
 def main():
     work = Path(sys.argv[1])
-    lock = json.loads((work / "skills-lock.json").read_text()).get("skills", {}) if (work / "skills-lock.json").is_file() else {}
+    lock = json.loads((work / "skills-lock.json").read_text(encoding="utf-8")).get("skills", {}) if (work / "skills-lock.json").is_file() else {}
     rep = cargar_repetidos()
     piezas = locales(rep)
     dirs = sorted(p for p in (work / ".claude/skills").iterdir() if p.is_dir() or p.is_symlink())
@@ -404,6 +449,9 @@ def main():
     for d in dirs:
         print(auditar(d, lock, rep, piezas) + "\n")
     enl = enlaces_borrados()
+    base = os.environ.get("CUARENTENA_GITHUB_BASE")
+    if base:
+        print(f"### ⚠ Origen cambiado\n- CUARENTENA_GITHUB_BASE está puesta (es solo para pruebas): «owner/repo» no se bajó de GitHub sino de {escapar(base)}\n")
     if enl:
         print("### ⛔ Enlaces simbólicos que traía la fuente (borrados antes de copiar; el CLI los habría desreferenciado)")
         for ruta, destino in enl:

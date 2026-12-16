@@ -10,16 +10,20 @@ export HEADROOM_BEACON=off HEADROOM_OFFLINE=false
 no_toco() { echo "Falta: $1. No toqué nada. Mirá qué hay adentro y movelo  ✗"; exit 1; }
 
 # 1) La ruta verdadera: se controla y se usa la misma. Sin «..» y sin un punto o espacio final, que Windows ignora.
-VENV="${VENV//\\//}"; VENV="${VENV%/}"
+VENV="${VENV//\\//}"; while [ "${VENV%/}" != "$VENV" ]; do VENV="${VENV%/}"; done
 case "/$VENV/" in */../*|*./|*" /"|//) no_toco "no uso una ruta como «$VENV»";; esac
 NOMBRE="${VENV##*/}"; ARRIBA="$(dirname "$VENV")"
 if [ ! -e "$VENV" ] && [ ! -L "$VENV" ]; then mkdir -p "$ARRIBA"; fi
 ARRIBA="$(cd "$ARRIBA" 2>/dev/null && pwd -P)" || no_toco "no puedo abrir la carpeta que contiene a $VENV"
 VENV="${ARRIBA%/}/$NOMBRE"
+WIN=""; PY="$VENV/bin/python"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  WIN=1   # C:/… y no /c/…: así uv y Python la entienden aunque Git no traduzca las rutas (MSYS_NO_PATHCONV)
+  if command -v cygpath >/dev/null 2>&1; then VENV="$(cygpath -m "$VENV")"; AQUI="$(cygpath -m "$AQUI")"; fi
+  PY="$VENV/Scripts/python.exe";;
+esac
 DUENO="$VENV/.creada-por-achicar-datos-grandes"
 LISTO="$VENV/.instalado-$VER"   # se escribe al final: una instalación cortada a la mitad no cuenta como buena
-WIN=""; PY="$VENV/bin/python"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1; PY="$VENV/Scripts/python.exe";; esac
 
 UV="$(command -v uv || true)"
 [ -z "$UV" ] && [ -x "$HOME/.local/bin/uv" ] && UV="$HOME/.local/bin/uv"
@@ -33,7 +37,7 @@ fi
 #    que lo de la instalación. Una carpeta nueva o vacía va sin ese permiso; en cualquier otro caso no se toca nada.
 VACIAR=""
 if [ -e "$VENV" ] || [ -L "$VENV" ]; then
-  AJENA="la carpeta $VENV ya existe y no la creó este instalador, o tiene cosas tuyas"
+  AJENA="la carpeta $VENV ya existe y no la creó este instalador, tiene cosas tuyas o está detrás de un enlace"
   [ -d "$VENV" ] && [ ! -L "$VENV" ] && [ -r "$VENV" ] && [ -x "$VENV" ] || no_toco "$AJENA"
   for cosa in "$VENV"/* "$VENV"/.[!.]* "$VENV"/..?*; do
     [ -e "$cosa" ] || [ -L "$cosa" ] || continue

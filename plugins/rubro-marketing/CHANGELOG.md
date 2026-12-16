@@ -1,5 +1,8 @@
 # rubro-marketing
 
+## 0.5.2 — 2026-12-16
+- Retoques del instalador de `revisar-perfiles` y `achicar-datos-grandes`: entiende una ruta con varias barras al final, avisa si la carpeta está detrás de un enlace, y en Windows usa rutas que funcionan con cualquier configuración de Git.
+
 ## 0.5.1 — 2026-12-15
 **`revisar-perfiles` y `achicar-datos-grandes`, preparadas para Windows.** Se instalan con el Python de tu computadora, verificando cada archivo. Falta la prueba completa en una Windows de verdad.
 - Si la instalación se corta a la mitad, la próxima vez se rehace entera. Por eso, la primera vez después de esta versión vuelven a instalarse solas o te dan el comando, también en Mac.
