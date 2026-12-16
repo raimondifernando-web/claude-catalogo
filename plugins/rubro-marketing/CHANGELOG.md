@@ -3,6 +3,7 @@
 ## 0.5.1 — 2026-12-15
 **`revisar-perfiles` y `achicar-datos-grandes`, preparadas para Windows.** Se instalan con el Python de tu computadora, verificando cada archivo. Falta la prueba completa en una Windows de verdad.
 - Si la instalación se corta a la mitad, la próxima vez se rehace entera. Por eso, la primera vez después de esta versión vuelven a instalarse solas o te dan el comando, también en Mac.
+- **El instalador nunca vacía una carpeta que no creó él.** Si le indicás una que ya existe y tiene algo, o si en la suya hay cosas tuyas, se niega, te lo explica y no toca nada.
 - Los agentes ya no nombran una carpeta que solo existe en la computadora de tu consultor.
 
 ## 0.5.0 — 2026-12-07

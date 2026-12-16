@@ -3,7 +3,8 @@
 # Todo viene de requisitos.txt con hashes (--require-hashes): si algún archivo no coincide, no instala.
 set -e
 VER="0.6.7"
-VENV="${MAIGRET_VENV:-$HOME/.cache/revisar-perfiles/venv}"
+PROPIA="$HOME/.cache/revisar-perfiles/venv"
+VENV="${MAIGRET_VENV:-$PROPIA}"; VENV="${VENV%/}"; VENV="${VENV:-/}"
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 WIN=""; PY="$VENV/bin/python"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1; PY="$VENV/Scripts/python.exe";; esac
@@ -15,17 +16,34 @@ LISTO="$VENV/.instalado-$VER"   # se escribe al final: una instalación cortada 
 if [ -f "$LISTO" ] && [ -x "$PY" ] && "$PY" -I -c "import importlib.metadata as m,sys;sys.exit(m.version('maigret')!='$VER')" 2>/dev/null; then
   echo "Maigret $VER ya instalado ✓"; exit 0
 fi
-# «--clear» vacía la carpeta: una elegida a mano, solo si es un entorno de Python (o no hay nada)
-if ! [ "$VENV" -ef "$HOME/.cache/revisar-perfiles/venv" ] && [ -n "$(ls -A "$VENV" 2>/dev/null)" ] && [ ! -f "$VENV/pyvenv.cfg" ]; then echo "Falta: $VENV ya existe y no es un entorno de Python; no la toco. Si no tiene nada tuyo, borrala y repetí  ✗"; exit 1; fi
+# Instalar vacía la carpeta («--clear»). Solo se hace si no existe, si está vacía o si la creó este instalador, y en ese caso
+# solo si adentro no hay nada más que lo de la instalación. Ante cualquier duda no se toca nada.
+DUENO="$VENV/.creada-por-revisar-perfiles"
+se_puede_vaciar() {
+  [ -e "$VENV" ] || [ -L "$VENV" ] || return 0
+  local cosas cosa
+  [ -d "$VENV" ] && cosas="$(ls -A "$VENV" 2>/dev/null)" || return 1
+  [ -n "$cosas" ] || return 0
+  # sin la marca (versiones anteriores, o cortada al empezar) solo vale la carpeta de siempre, y nunca a través de un enlace
+  [ -f "$DUENO" ] || { [ ! -L "$VENV" ] && [ ! -L "$PROPIA" ] && [ "$VENV" -ef "$PROPIA" ]; } || return 1
+  while IFS= read -r cosa; do
+    case "$cosa" in bin|lib|lib64|include|share|Scripts|Lib|Include|pyvenv.cfg|.gitignore|.lock|CACHEDIR.TAG|LICENSE|.DS_Store|.instalado-*|.creada-por-*) ;; *) return 1;; esac
+  done <<< "$cosas"
+}
+if ! se_puede_vaciar; then
+  echo "Falta: la carpeta $VENV ya existe y no la creó este instalador, o tiene cosas tuyas. No toqué nada. Elegí otra en MAIGRET_VENV, o mirá qué hay adentro y movelo  ✗"; exit 1
+fi
 mkdir -p "$(dirname "$VENV")"
 rm -f "$LISTO"
 if [ -n "$UV" ]; then
   "$UV" venv -q --clear --python 3.12 "$VENV" 2>/dev/null || "$UV" venv -q --clear "$VENV"
+  : > "$DUENO"
   "$UV" pip install -q --python "$PY" --require-hashes -r "$AQUI/requisitos.txt"
 else   # Windows sin uv: el Python de python.org alcanza
   PYW=""; for v in 3.12 3.13 3.14; do py -$v -c '' >/dev/null 2>&1 && { PYW="-$v"; break; }; done   # versiones con instaladores comprobados
   [ -n "$PYW" ] || { echo "Falta Python 3.12, 3.13 o 3.14, de python.org  ✗"; exit 1; }
   py "$PYW" -m venv --clear "$VENV"
+  : > "$DUENO"
   "$PY" -m pip install -q --disable-pip-version-check --only-binary :all: --require-hashes -r "$AQUI/requisitos.txt"
 fi
 touch "$LISTO"

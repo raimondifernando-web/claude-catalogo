@@ -298,26 +298,79 @@ class Marketing(unittest.TestCase):
             self.assertIn(".instalado-" + version, (s / programa).read_text(encoding="utf-8"))
 
     @unittest.skipIf(EN_WINDOWS, "el instalador se prueba con el bash de Mac o Linux")
-    def test_el_instalador_no_vacia_una_carpeta_que_no_es_suya(self):
-        ajena = self.d / "ajena"
-        ajena.mkdir()
-        (ajena / "mio.txt").write_text("x", encoding="utf-8")
-        for skill, var in (("revisar-perfiles", "MAIGRET_VENV"), ("achicar-datos-grandes", "HEADROOM_VENV")):
-            with self.subTest(skill):
-                falso = self.d / "uvfalso"
-                falso.mkdir(exist_ok=True)
-                (falso / "uv").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
-                (falso / "uv").chmod(0o755)
-                r = subprocess.run(["/bin/bash", str(MARKETING / skill / "scripts" / "instalar.sh")], capture_output=True, text=True,
-                                   env={"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(self.d), var: str(ajena)})
-                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-                self.assertEqual([p.name for p in ajena.iterdir()], ["mio.txt"])
-                # la propia, cortada al empezar y escrita de otra forma (en Windows llega como C:/…): se rehace
-                propia = self.d / ".cache" / {"MAIGRET_VENV": "revisar-perfiles", "HEADROOM_VENV": "headroom"}[var] / "venv"
+    def test_el_instalador_solo_vacia_lo_que_creo_el_mismo(self):
+        falso = self.d / "uvfalso"
+        falso.mkdir()
+        # un «uv» que vacía como el real con --clear, pero solo dentro de la carpeta temporal de esta prueba
+        (falso / "uv").write_text("""#!/bin/bash
+[ "$1" = venv ] || exit 0
+for v; do :; done
+case "$v" in *..*) exit 9;; "PERMITIDA"/?*) ;; *) exit 9;; esac
+[ -d "$v" ] && find "$v/" -mindepth 1 -delete
+mkdir -p "$v/bin" && echo home > "$v/pyvenv.cfg"
+printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
+""".replace("PERMITIDA", str(self.d)), encoding="utf-8")
+        (falso / "uv").chmod(0o755)
+
+        def todo(carpeta):
+            return {str(p.relative_to(carpeta)): p.read_text(encoding="utf-8") if p.is_file() else None for p in carpeta.rglob("*")}
+
+        for skill, var, cache in (("revisar-perfiles", "MAIGRET_VENV", "revisar-perfiles"), ("achicar-datos-grandes", "HEADROOM_VENV", "headroom")):
+            casa = self.d / skill
+
+            def instalar(carpeta=None):
+                env = {"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(casa)}
+                if carpeta:
+                    env[var] = str(carpeta)
+                return subprocess.run(["/bin/bash", str(MARKETING / skill / "scripts" / "instalar.sh")], capture_output=True, text=True, env=env)
+
+            def crear(carpeta, *archivos):
+                for a in archivos:
+                    (carpeta / a).parent.mkdir(parents=True, exist_ok=True)
+                    (carpeta / a).write_text("mío " + a, encoding="utf-8")
+                return carpeta
+
+            propia = casa / ".cache" / cache / "venv"
+            enlace = casa / "enlace"
+            casos = {"con archivos": crear(casa / "fotos", "mio.txt"),
+                     "un entorno de Python de la persona": crear(casa / "mi entorno", "pyvenv.cfg", "bin/python", "lib/mi_paquete.py"),
+                     "un entorno con archivos sueltos": crear(casa / "mezcla", "pyvenv.cfg", "notas.txt"),
+                     "un archivo": crear(casa, "archivo") / "archivo"}
+            enlace.symlink_to(casos["con archivos"])
+            casos["un enlace"] = enlace
+            casos["un enlace con barra al final"] = f"{enlace}/"
+            for caso, carpeta in casos.items():
+                with self.subTest(skill=skill, caso=caso):
+                    antes = todo(casa)
+                    r = instalar(carpeta)
+                    self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                    self.assertIn("No toqué nada", r.stdout)
+                    self.assertEqual(todo(casa), antes)
+            with self.subTest(skill=skill, caso="la de siempre es un enlace a un entorno de la persona"):
+                propia.parent.mkdir(parents=True)
+                propia.symlink_to(casos["un entorno de Python de la persona"])
+                antes = todo(casa)
+                for carpeta in (None, casos["un entorno de Python de la persona"]):
+                    self.assertEqual(instalar(carpeta).returncode, 1)
+                self.assertEqual(todo(casa), antes)
+                propia.unlink()
+            with self.subTest(skill=skill, caso="la de siempre, cortada al empezar y escrita de otra forma"):   # en Windows llega como C:/…
                 (propia / "bin").mkdir(parents=True)
-                r = subprocess.run(["/bin/bash", str(MARKETING / skill / "scripts" / "instalar.sh")], capture_output=True, text=True,
-                                   env={"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(self.d), var: f"{propia.parent}/./venv"})
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(instalar(f"{propia.parent}/./venv").returncode, 0)
+                self.assertEqual(instalar().returncode, 0)
+            with self.subTest(skill=skill, caso="la de siempre, completa y de una versión anterior (sin la marca)"):
+                (propia / (".creada-por-" + skill)).unlink()
+                crear(propia, "lib/x.py", "share/man", ".gitignore", ".lock", "CACHEDIR.TAG", *(["LICENSE"] if cache == "revisar-perfiles" else []))
+                self.assertEqual(instalar().returncode, 0)
+            with self.subTest(skill=skill, caso="la de siempre, con algo de la persona adentro"):
+                crear(propia, "mio.txt")
+                self.assertEqual(instalar().returncode, 1)
+                self.assertTrue((propia / "mio.txt").is_file())
+            with self.subTest(skill=skill, caso="elegida a mano: nueva, vacía, y otra vez la misma"):
+                (casa / "vacia").mkdir()
+                for carpeta in ("nueva", "vacia", "nueva", "vacia"):
+                    r = instalar(casa / carpeta)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_lee_un_perfil_con_acentos_y_emojis(self):
         (self.d / "report_ana_simple.json").write_text('{"Sitio": {"bio": "Diseño ✓ 🐦"}}', encoding="utf-8")
