@@ -59,3 +59,7 @@ Regla: un conector pide acceso a una cuenta tuya → antes de conectar, la pregu
 ## Sobre las claves
 Son tuyas, con tu tarjeta, con tu límite de gasto. Claude solo verifica que existan; nunca las lee ni las muestra.
 Se guardan como variable de entorno del sistema (tu consultor te pasa el paso exacto).
+
+## En Windows
+`py -3` en lugar de `python3` en los comandos de arriba, y Node.js con `winget install --id OpenJS.NodeJS.LTS -e`. Lo demás,
+como en la sección «En Windows» de `base-segura`. Sin probar todavía en una computadora con Windows.

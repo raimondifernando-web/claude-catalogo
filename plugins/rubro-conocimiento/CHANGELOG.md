@@ -1,5 +1,8 @@
 # rubro-conocimiento
 
+## 0.2.1 — 2026-12-15
+**Qué hace falta en Windows, escrito.** `requisitos.md` dice cómo instalar cada cosa ahí, cómo dejar prendida la sincronización de Obsidian sin la app y qué falta probar. Nada que hacer en Mac.
+
 ## 0.2.0 — 2026-12-07
 - Nuevas skills oficiales de Obsidian (obsidianmd/obsidian-skills@9c9560a, sin cambios): `defuddle` (pasa una web a markdown limpio), `knap` (arma notas desde plantillas y datos), `json-canvas` (lienzos `.canvas`) y `obsidian-headless` (Sync y Publish desde la terminal, sin la app).
 

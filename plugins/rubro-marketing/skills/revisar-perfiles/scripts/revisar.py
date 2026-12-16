@@ -17,9 +17,41 @@ Qué hace:
 import argparse, json, os, random, re, shutil, string, subprocess, sys, time, unicodedata
 from pathlib import Path
 
-VENV = Path(os.environ.get("MAIGRET_VENV", Path.home() / ".cache/revisar-perfiles/venv"))
+VENV = Path(os.environ.get("MAIGRET_VENV") or Path.home() / ".cache/revisar-perfiles/venv")
 CASOS = Path.home() / ".cache/revisar-perfiles/casos"
 AQUI = Path(__file__).resolve().parent
+EN_WINDOWS = os.name == "nt"
+MARCA = ".instalado-0.6.7"   # la pone instalar.sh al terminar: sin ella la instalación quedó a medias
+
+for _flujo in (sys.stdout, sys.stderr):   # Windows: la consola va en cp1252 y un acento o un emoji la tira
+    try:
+        _flujo.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
+def bash_de_verdad():
+    """En Windows, el bash de Git: «bash» a secas puede ser el de WSL, que es otra máquina. None si no está."""
+    if not EN_WINDOWS:
+        return "bash"
+    # A mano y no con shutil.which, que en Windows mira primero la carpeta actual: ahí «git» puede ser cualquier cosa.
+    actual = os.path.realpath(os.getcwd())
+    carpetas = [c.strip('"') for c in os.environ.get("PATH", "").split(os.pathsep)]
+    git = next((Path(c) / "git.exe" for c in carpetas
+                if os.path.isabs(c) and os.path.realpath(c) != actual and (Path(c) / "git.exe").is_file()), None)
+    candidatos = [os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"),
+                  git.resolve().parents[1] / "bin/bash.exe" if git else None,
+                  Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe"]
+    return next((str(c) for c in candidatos if c and Path(c).is_file()), None)
+
+
+def entorno(home):
+    """Lo mínimo para que Maigret corra, sin claves ni variables de la sesión."""
+    if not EN_WINDOWS:
+        return {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8"}
+    raiz = os.environ.get("SystemRoot", r"C:\Windows")   # sin esto Windows no puede abrir conexiones
+    return {"PATH": raiz + r"\System32", "SystemRoot": raiz, "USERPROFILE": str(home), "HOME": str(home),
+            "TEMP": str(home), "TMP": str(home), "PYTHONUTF8": "1"}
 
 
 def plano(t):
@@ -32,14 +64,20 @@ def norm(t):
 
 
 def correr(usuarios, caso, timeout):
-    exe = VENV / "bin/maigret"
-    if not exe.exists():
-        r = subprocess.run(["bash", str(AQUI / "instalar.sh")])
-        if r.returncode:
+    exe = VENV / ("Scripts/maigret.exe" if EN_WINDOWS else "bin/maigret")
+    lista = lambda: exe.exists() and (VENV / MARCA).exists()
+    if not lista():
+        bash = bash_de_verdad()
+        if not bash:
+            sys.exit("Falta Git for Windows (trae el bash que usa la instalación) ✗")
+        # la carpeta va explícita y con «/»: el bash de Git puede tener otra idea de cuál es la carpeta personal
+        env_inst = dict(os.environ, MAIGRET_VENV=VENV.as_posix())
+        r = subprocess.run([bash, (AQUI / "instalar.sh").as_posix()], env=env_inst)
+        if r.returncode or not lista():
             sys.exit("No se pudo instalar Maigret ✗")
     home = caso / ".home"
     home.mkdir(parents=True, exist_ok=True)
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8"}
+    env = entorno(home)
     # «--» antes de los usuarios: un usuario nunca se lee como opción de Maigret.
     cmd = [str(exe), "--no-autoupdate", "--no-recursion", "--enrich",
            "--timeout", str(timeout), "-J", "simple", "-fo", str(caso),
@@ -52,7 +90,7 @@ def correr(usuarios, caso, timeout):
 
 def leer(caso, usuario):
     f = caso / f"report_{usuario}_simple.json"
-    return json.loads(f.read_text()) if f.exists() else {}
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
 
 GENERICOS = ("discover", "profile and see what items", "default_", "avatar-other", "logos/marketplaces")
@@ -127,13 +165,13 @@ def main():
                       "links": links if isinstance(links, list) else [links],
                       "foto": bool(ids.get("image")) and not any(x in str(ids.get("image")) for x in GENERICOS)})
 
-    (caso / "cuentas.json").write_text(json.dumps(filas, ensure_ascii=False, indent=1))
+    (caso / "cuentas.json").write_text(json.dumps(filas, ensure_ascii=False, indent=1), encoding="utf-8")
     lineas = [f"# {a.usuario} — {len(filas)} cuentas ({sum(1 for f in filas if f['pista'].startswith('ruido'))} ruido) · {seg:.0f} s · control {control}",
               "", "| Sitio | Dirección | Pista | Nombre visible | Bio | Links | Foto |", "|---|---|---|---|---|---|---|"]
     for f in filas:
         lineas.append(f"| {f['sitio']} | {f['url']} | {f['pista']} | {f['nombre_visible']} | "
                       f"{plano(f['bio'])} | {plano(', '.join(map(str, f['links'])))[:120]} | {'sí' if f['foto'] else ''} |")
-    (caso / "tabla.md").write_text("\n".join(lineas) + "\n")
+    (caso / "tabla.md").write_text("\n".join(lineas) + "\n", encoding="utf-8")
     print("\n".join(lineas))
     print(f"\nCaso: {caso}  (borralo al terminar: python3 {Path(__file__)} --borrar {caso})")
 

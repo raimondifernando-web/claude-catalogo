@@ -26,3 +26,17 @@ en un HTML que abrís en el navegador). Funcionan con Claude Code solo.
 1. Node.js LTS (nodejs.org) y `brew install ffmpeg`.
 2. Si vas a hacer video con HyperFrames: las dos variables de telemetría en `~/.claude/settings.json`.
 3. Lo demás, cuando Claude lo pida la primera vez.
+
+## En Windows
+Primero Git for Windows y Python (ver `plugins/metodo/requisitos.md`, «Windows»). `py -3` en lugar de `python3`. Claude te
+propone cada comando y lo corre con tu «sí»; «Poner todo al día» todavía no instala programas en Windows.
+
+| Para | Comando que corre Claude |
+|---|---|
+| Node.js y ffmpeg | `winget install --id OpenJS.NodeJS.LTS -e` · `winget install --id Gyan.FFmpeg -e` |
+| `huashu-design`: exportar a PDF, PPTX o video | en la carpeta de la skill, `npm ci` y después `npx playwright install chromium` |
+| `slack-gif-creator` | `py -3 -m pip install --user pillow imageio imageio-ffmpeg numpy` |
+
+El apagado de la telemetría (`HYPERFRAMES_NO_TELEMETRY`) lo agrega solo el paquete `metodo`, una vez por día. En el Windows de
+GitHub se prueba que la ruta de cada imagen se lea bien; la exportación completa (PDF, PPTX, video) y los GIF todavía no se
+probaron en Windows.

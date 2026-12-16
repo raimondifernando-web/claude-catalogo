@@ -5,10 +5,10 @@
 # un texto que no hace nada.
 for c in python3 python; do
   if command -v "$c" >/dev/null 2>&1 && "$c" -I -c 'import sys; sys.exit(sys.version_info[0] != 3)' >/dev/null 2>&1; then
-    exec "$c" "$0" "$@"
+    exec "$c" -I "$0" "$@"
   fi
 done
-if command -v py >/dev/null 2>&1 && py -3 -I -c 'import sys' >/dev/null 2>&1; then exec py -3 "$0" "$@"; fi
+if command -v py >/dev/null 2>&1 && py -3 -I -c 'import sys' >/dev/null 2>&1; then exec py -3 -I "$0" "$@"; fi
 echo "Falta: Python 3 (en Windows, el de python.org con «Add python.exe to PATH») ✗" >&2
 exit 1
 '''
@@ -116,7 +116,15 @@ def aplicar(autor, carpeta_propia, claves, destino):
                   f"hay que rehacer ese parche sobre el código nuevo")
         run("git", "apply", "-p1", str(p), cwd=destino)
     # control de Cowork: la description no puede tener < >
-    import yaml
+    try:
+        import yaml
+    except ImportError:   # «-I» no mira los paquetes que instalaste solo para tu usuario
+        import site
+        sys.path.append(site.getusersitepackages())
+        try:
+            import yaml
+        except ImportError:
+            falla("falta PyYAML: corré «python3 -m pip install pyyaml» (en Windows, py -3 en lugar de python3)")
     fm2, _ = partir_frontmatter(skill.read_text(encoding="utf-8"))
     try:
         meta = yaml.safe_load(fm2.strip().strip("-")) or {}

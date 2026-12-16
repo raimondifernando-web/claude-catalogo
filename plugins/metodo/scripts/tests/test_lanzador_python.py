@@ -13,7 +13,6 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 PROGRAMAS = ["unir-a-main", "unir-pr", "copias-de-trabajo", "ramas-que-pisan", "nombres-prohibidos", "skill-externa"]
-CON_I = {"unir-a-main", "unir-pr", "copias-de-trabajo", "ramas-que-pisan"}
 
 
 def _bash_de_git():
@@ -69,7 +68,7 @@ class LanzadorTest(unittest.TestCase):
                 self.assertNotIn("command not found", r.stderr)
                 usado = self.registro.read_text(encoding="utf-8").strip().splitlines()[-1]   # la primera es la prueba «-c import sys»
                 self.assertIn(nombre, usado, "no arrancó con py -3")
-                self.assertEqual(usado.split()[0] == "-I", nombre in CON_I, usado)
+                self.assertEqual(usado.split()[0], "-I", usado)
 
     def test_sin_ningun_python_lo_dice_en_una_linea(self):
         (self.falso / "py").unlink()

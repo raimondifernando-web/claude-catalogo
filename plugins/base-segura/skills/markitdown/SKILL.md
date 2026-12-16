@@ -19,6 +19,8 @@ Esta skill necesita programas de fondo que no vienen con Claude Code. **Antes de
 **Cómo se instala y se invoca (importante):** en Mac, el comando «Poner todo al día» del catálogo (`scripts/al-dia.sh`) lo instala con **uv** en su propio Python 3.12, versión fija, y deja `markitdown` en `~/.local/bin`. **No uses `pip install` con el Python 3.9 de la Mac: baja una versión alfa vieja (0.0.1a1) sin avisar.** Si `command -v markitdown` falla, pedile al usuario que pegue el comando «Poner todo al día» (no le pidas que arregle el PATH ni que instale a mano).
 | tesseract (solo para leer texto dentro de imágenes/escaneos) | `command -v tesseract` | «Para esto hace falta instalar **Tesseract (OCR)**. Está en tu portal, fase «Herramientas de base».» |
 
+**En Windows:** `py -3` en lugar de `python3` (el `python3` que trae Windows abre la tienda). Si falta algo, no mandes al portal ni a las herramientas de Apple: proponé el comando de la sección «En Windows» de `requisitos.md` de `base-segura` y corrélo con su «sí».
+
 Sin `tesseract` la skill funciona igual para PDF con texto, Word, Excel y PowerPoint; solo no lee imágenes escaneadas. Las funciones con IA (`convert_with_ai.py`) requieren además una clave `OPENAI_API_KEY` u `OPENROUTER_API_KEY` que el usuario configura por su cuenta; nunca la pidas por chat.
 
 El chequeo completo para el cliente es `bash ~/.claude/plugins/marketplaces/claude-catalogo/scripts/chequeo.sh` (ver `docs/CHEQUEO.md` del catálogo).

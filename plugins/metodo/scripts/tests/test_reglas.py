@@ -17,6 +17,7 @@ PLANTILLA = AQUI.parent.parent / "templates" / "REGLAS-DEL-METODO.md"
 
 sys.path.insert(0, str(AQUI.parent))
 ES_WINDOWS = os.name == "nt"
+import excepciones  # noqa: E402
 import reglas  # noqa: E402  (desde 0.85.0 también corre en Windows: candado con msvcrt)
 
 
@@ -35,6 +36,13 @@ def sin_guia(lineas):
             a -= 1
         return lineas[:a] + lineas[b + 1:]
     return lineas
+
+
+def bloque_de_un_cliente():
+    """La plantilla más la línea que dice quién manda (antes de la regla 1), y nada más."""
+    b = reglas.bloque_nuevo(PLANTILLA)
+    i = next(k for k, l in enumerate(b) if l.startswith("1. **"))
+    return b[:i] + [excepciones.MANDA, ""] + b[i:]
 
 
 class ReglasTest(unittest.TestCase):
@@ -77,7 +85,7 @@ class ReglasTest(unittest.TestCase):
         self.assertEqual(texto[:3], propio_arriba)
         self.assertEqual(texto[-3:], propio_abajo)
         a, b = texto.index(reglas.INI), texto.index(reglas.FIN)
-        self.assertEqual(texto[a:b + 1], reglas.bloque_nuevo(PLANTILLA))
+        self.assertEqual(texto[a:b + 1], bloque_de_un_cliente())
         self.assertIn("# Las 26 reglas del método", texto)
         self.assertTrue(any(l.startswith("19. **Una pieza por función") for l in texto))
         self.assertEqual(len(list(self.cfg.glob("CLAUDE.md.antes-reglas-*"))), 1)
@@ -95,7 +103,7 @@ class ReglasTest(unittest.TestCase):
         r = correr(self.cfg)
         self.assertIn("Reglas del método actualizadas a 26 ✓", r.stdout)
         texto = sin_guia(self.ficha.read_text(encoding="utf-8").splitlines())
-        self.assertEqual(texto[texto.index(reglas.INI):texto.index(reglas.FIN) + 1], reglas.bloque_nuevo(PLANTILLA))
+        self.assertEqual(texto[texto.index(reglas.INI):texto.index(reglas.FIN) + 1], bloque_de_un_cliente())
         self.assertEqual(texto[0], "Lo mío.")
         self.assertEqual(texto[-1], "Lo mío de abajo.")
 
