@@ -21,15 +21,41 @@ REAL = AQUI.parent.parent
 # Se prueba una copia del paquete: la lista de excepciones aprobadas viaja adentro y las pruebas tienen que poder cambiarla.
 # (No hay variable para apuntar a otra lista, a propósito: sería una forma de saltearla.)
 _COPIA = tempfile.TemporaryDirectory()
-unittest.addModuleCleanup(_COPIA.cleanup)
 PAQUETE = Path(_COPIA.name).resolve() / "metodo"
 shutil.copytree(str(REAL), str(PAQUETE), ignore=shutil.ignore_patterns("tests", "__pycache__", "skills"))
 SCRIPTS = PAQUETE / "scripts"
 PLANTILLA = SCRIPTS.parent / "templates" / "REGLAS-DEL-METODO.md"
 DATOS = AQUI / "fixtures" / "reglas-propias.json"
+# Otras pruebas de la misma corrida importan los mismos programas desde el paquete real: cada una tiene que ver los suyos, así que los de
+# la copia se ponen solo mientras corre este archivo.
+_PROPIOS = {f.stem for f in SCRIPTS.glob("*.py")}
+
+
+def _sacar_modulos():
+    return {n: sys.modules.pop(n) for n in list(sys.modules) if n in _PROPIOS}
+
+
+_ajenos = _sacar_modulos()
 sys.path.insert(0, str(SCRIPTS))
 import excepciones as exc  # noqa: E402
 import reglas  # noqa: E402
+sys.path.remove(str(SCRIPTS))
+_nuestros = _sacar_modulos()
+sys.modules.update(_ajenos)
+
+
+def setUpModule():
+    _ajenos.clear()
+    _ajenos.update(_sacar_modulos())
+    sys.modules.update(_nuestros)
+    sys.path.insert(0, str(SCRIPTS))
+
+
+def tearDownModule():
+    _sacar_modulos()
+    sys.modules.update(_ajenos)
+    sys.path[:] = [x for x in sys.path if x != str(SCRIPTS)]      # los programas probados también se agregan solos
+    _COPIA.cleanup()
 
 TEXTO_18 = "para las planillas de precios usá siempre el nivel más alto"
 OTRA = "b" * 64
