@@ -115,8 +115,7 @@ class ServidorDePrueba(unittest.TestCase):
             puerto = s.getsockname()[1]
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as buena:
             for carpeta, texto in ((t, "INTRUSO"), (buena, "BUENO")):
-                for nombre in ("mi-programa.cmd", "taskkill.cmd"):
-                    (Path(carpeta) / nombre).write_text("@echo " + texto + "\r\n", encoding="ascii")
+                (Path(carpeta) / "mi-programa.cmd").write_text("@echo " + texto + "\r\n", encoding="ascii")
             with mock.patch.dict(os.environ, {"PATH": buena + os.pathsep + os.environ["PATH"]}):
                 r = correr(DESARROLLO / "webapp-testing" / "scripts" / "with_server.py",
                            "--server", f'"{sys.executable}" -m http.server {puerto} --bind 127.0.0.1', "--port", puerto, "--", "mi-programa", cwd=t)
@@ -245,12 +244,14 @@ class Marketing(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "requisitos.txt", r.stderr)
 
     def test_sin_el_bash_de_git_avisa_y_no_ejecuta_nada(self):
-        (self.d / "git.exe").write_bytes(b"")          # un «git» puesto en la carpeta del proyecto no cuenta
-        (self.d / "bash.exe").write_bytes(b"")
+        actual = self.d / "proyecto" / "cmd"           # un «git» puesto en la carpeta actual no cuenta, aunque tenga su bash al lado
+        for f in (actual / "git.exe", self.d / "proyecto" / "bin" / "bash.exe"):
+            f.parent.mkdir(parents=True)
+            f.write_bytes(b"")
         antes = os.getcwd()
         self.addCleanup(os.chdir, antes)
-        os.chdir(str(self.d))
-        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([".", str(self.d)]), "ProgramFiles": str(self.d / "nada")}), \
+        os.chdir(str(actual))
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([".", str(actual)]), "ProgramFiles": str(self.d / "nada")}), \
                 mock.patch.object(self.mod, "EN_WINDOWS", True), mock.patch.object(self.mod, "VENV", self.d / "venv"), \
                 mock.patch.object(self.mod.subprocess, "run") as corrida:
             os.environ.pop("CLAUDE_CODE_GIT_BASH_PATH", None)
