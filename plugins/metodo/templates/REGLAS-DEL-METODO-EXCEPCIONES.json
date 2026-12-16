@@ -1,0 +1,12 @@
+{
+  "_que_es": "Qué excepciones a las reglas valen. Cerrada por defecto: lo que no está acá, no vale. La lee scripts/excepciones.py; cambiarla lleva el OK de quien mantiene el método.",
+  "_como": "estilo: reglas donde cada persona decide sola su gusto (número y título exacto). aprobadas: {regla, sello} de pedidos aprobados (excepciones.py sello). computadoras: huella de un valor al azar de la computadora de quien mantiene el método (excepciones.py mantiene); mientras esté vacía, la línea «Estas reglas mandan» no se pone en ninguna ficha. Nunca el texto del pedido ni de quién es: este archivo es público.",
+  "estilo": {
+    "24": "Llamá a la persona como ELLA pidió",
+    "26": "La forma de cada respuesta importa tanto como el contenido."
+  },
+  "aprobadas": [],
+  "computadoras": [
+    "145054ae1fa58055af1a302151d71f4d96853e95426bdd5010037792c83e4a55"
+  ]
+}

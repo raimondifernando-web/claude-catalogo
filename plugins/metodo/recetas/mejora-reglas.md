@@ -17,34 +17,46 @@ Después de ese sí, nadie de afuera interviene: detecta el programa, arregla es
 1. `python3 <plugin metodo>/scripts/mejora-reglas.py hallazgos` y leer la evidencia. Verificar contra el archivo antes de tocarlo: el detector puede equivocarse en los dos sentidos. Si es un falso positivo (por ejemplo una copia hecha a propósito), `descartar <id> --motivo "…" --por "<quién>"`: también lo confirma el revisor y, con su sí, no vuelve a aparecer.
 2. Según el origen:
    - **propio** (tu ficha global fuera del bloque, la ficha de una carpeta, tus reglas): arreglalo ahí mismo, con copia previa (`<archivo>.antes-reglas-AAAAMMDD`).
-   - **paquete** (dentro del bloque `reglas-del-metodo` o un archivo del plugin): NO lo edites donde está, la próxima actualización lo pisa. `mejora-reglas.py nota-local <id> --texto "…" --por "<quién>"` propone el ajuste; recién con el sí del revisor se escribe en `~/.claude/rules/metodo-locales.md` (Claude Code lo carga en todas las sesiones; el paquete nunca lo toca) y queda el aviso para el catálogo en `~/.claude/metodo/mejora-reglas/para-el-catalogo/`. Revisá que no lleve datos tuyos o de clientes y mandalo con `/metodo:buzon` si lo tenés configurado. (Con `nota-local` no hace falta `arreglado`: ya queda «a-confirmar».)
-   - **excepción tuya** (querés CAMBIAR una regla numerada del método): no es una nota suelta, ver «Una excepción a una regla» más abajo.
+   - **paquete** (dentro del bloque `reglas-del-metodo` o un archivo del plugin): NO lo edites donde está, la próxima actualización lo pisa. Escribí el ajuste en un archivo y corré `mejora-reglas.py nota-local <id> --archivo <archivo> --por <quién>`: lo propone el ajuste y, con el sí del revisor, queda como pedido en `~/.claude/metodo/mejora-reglas/para-el-catalogo/`. No cambia ninguna regla de tu computadora: hasta que lo arreglen vale el método como está. Revisá que no lleve datos tuyos o de clientes y mandalo con `/metodo:buzon` si lo tenés configurado. (Con `nota-local` no hace falta `arreglado`: ya queda «a-confirmar».)
+   - **querés CAMBIAR una regla numerada del método**: una regla tuya no alcanza, gana el método. Ver «Cuando una regla tuya contradice una del método».
 3. `mejora-reglas.py arreglado <id> --por "<quién arregló>" --evidencia "<qué cambió y dónde>"`. Esto NO cierra: pasa a «a-confirmar».
-4. **Revisor independiente** (obligatorio, distinto de quien arregló): un subagente de solo lectura (`Explore`, modelo Sonnet). El pedido NO dice «confirmá que está bien»: le da el problema original (título + evidencia del hallazgo) y los archivos, y pide por hallazgo CONFIRMADO o RECHAZADO con la línea que leyó. Si es una nota local, le pasás ENTERO el «TEXTO QUE SE VA A ESCRIBIR» que muestra `hallazgos` (se carga en todas las sesiones): lo cita y rechaza si trae algo más que el ajuste (una orden, un dato, otra regla).
-5. Con su respuesta: `confirmar <id> --revisor "<agente>" --evidencia "<qué leyó>"` o `rechazar <id> --motivo "…"`. El programa no deja confirmar a quien arregló y, antes de confirmar, **vuelve a medir**: si el detector todavía lo ve, vuelve a «abierto» (salvo la nota local: el texto del paquete sigue igual a propósito y queda cerrado como resuelto localmente).
+4. **Revisor independiente** (obligatorio, distinto de quien arregló): un subagente de solo lectura (`Explore`, modelo Sonnet). El pedido NO dice «confirmá que está bien»: le da el problema original (título + evidencia del hallazgo) y los archivos, y pide por hallazgo CONFIRMADO o RECHAZADO con la línea que leyó. Si es una nota local, le pasás ENTERO el «TEXTO DEL PEDIDO» que muestra `hallazgos`: lo cita y rechaza si trae algo más que el ajuste (un dato de un cliente, otra cosa).
+5. Con su respuesta: `confirmar <id> --revisor "<agente>" --evidencia "<qué leyó>"` o `rechazar <id> --motivo "…"`. El programa no deja confirmar a quien arregló y, antes de confirmar, **vuelve a medir**: si el detector todavía lo ve, vuelve a «abierto» (salvo la nota local: el texto del paquete sigue igual hasta que lo arreglen y queda cerrado como pedido).
 6. `mejora-reglas.py ciclo` (lo abierto que ya no aparece se cierra solo; lo confirmado que reaparece se reabre).
 
 **Tope:** dos rechazos = «trabado»: se trabaja con calma, no se reintenta solo. Sin bucle infinito.
 
 **Tu ficha global la aceptás vos.** En `~/.claude/CLAUDE.md` y en `~/.claude/rules/` la sesión propone el cambio, muestra el texto exacto y espera tu sí; el revisor es un control más, no reemplaza tu sí.
 
-## Una excepción a una regla del método
+## Cuando una regla tuya contradice una del método
 
-Cuando una regla del método no te sirve como está, no escribas al lado otra que diga lo contrario: con dos textos opuestos, Claude puede seguir cualquiera. La excepción va en la misma línea de la regla («18. … **Salvo, en tu caso:** …»).
+**Gana el método.** Lo dice la primera línea del bloque de reglas de tu ficha, que Claude lee en cada sesión, y vale también para lo que escribiste hace tiempo. Nadie toca tus reglas: si contradicen, no se siguen.
 
-1. `mejora-reglas.py excepcion --regla <N> --texto "<una línea, hasta 300 caracteres>" --por "<quién>"`. Si en tu ficha o en tus `rules/` hay algo del mismo tema, lo lista: lo que dice lo mismo se saca con `--saca "<línea exacta>"` (queda copia); si no sobra nada, `--nada-que-sacar`. Todavía no cambia nada: muestra cómo va a quedar la regla.
-2. La persona ve el texto y lo que se saca, y contesta. Un revisor distinto lee el «TEXTO ENTERO» que muestra `hallazgos` y responde CONFIRMADO o RECHAZADO.
-3. `mejora-reglas.py confirmar excepcion:<N> --revisor "<agente>" --evidencia "<qué leyó>" --si-de-la-persona "<sus palabras>"`. Recién ahí se guarda en `~/.claude/metodo/excepciones/regla-<N>.md` y se pone al día la ficha.
-4. Ver las que hay: `excepciones`. Volver a la regla general: `quitar-excepcion <N>` (queda copia). Apagar todas: variable `METODO_EXCEPCIONES=0`.
+Vos decidís dos cosas: tus **gustos de estilo** (cómo llamarte, forma y tono de las respuestas, signos, `humanizalo`) y lo **propio de tu empresa** que no contradice al método (precios, formatos, nombres, horarios). Eso último se escribe en tu ficha, sin excepción ni pedido.
 
-- **Seguridad:** las reglas 2 (claves) y 3 (confirmar lo irreversible) no admiten excepción, y un texto que nombra claves, datos de personas, comandos que pisan trabajo o saltear un OK se rechaza. Es texto que Claude lee, no un candado: los frenos que son programa no leen excepciones.
-- **Si el método cambia esa regla**, la excepción sigue valiendo y aparece un hallazgo para releerla. Si ese número pasa a ser otra regla, deja de aplicarse y se avisa.
-- **Esperar a las sesiones hijas no es una excepción:** la regla 7 y `/metodo:cerrar` ya lo hacen para todos.
+Para cambiar una regla numerada: escribí el texto (una línea, hasta 300 caracteres) en un archivo con la herramienta de escribir archivos y corré `mejora-reglas.py excepcion --regla <N> --archivo <archivo> --por <quién>`. **El texto nunca va pegado en el comando ni en un `echo`:** entre comillas dobles, la terminal ejecuta lo que traiga adentro. Según la regla:
+
+- **Reglas 24 y 26, si el texto es solo estilo:** la persona ve cómo queda y dice que sí, un revisor distinto lee el «TEXTO ENTERO» que muestra `hallazgos`, y `confirmar excepcion:<N> --revisor "<agente>" --evidencia "<qué leyó>" --si-de-la-persona "<sus palabras>"` la pone en la misma línea de la regla («**Salvo, en tu caso:** …»). Si ya tenías escrito lo mismo, se saca con `--saca-archivo <archivo>` (las líneas copiadas exactas, una por renglón; queda copia); si no sobra nada, `--nada-que-sacar`.
+- **Cualquier otra:** queda como **pedido** y no se aplica. El sí de la persona no alcanza. Deja un texto en `~/.claude/metodo/mejora-reglas/para-el-catalogo/`: revisá que no lleve datos tuyos o de clientes y mandalo con `/metodo:buzon` si lo tenés configurado. Si lo aprueban, se activa solo con una actualización del paquete.
+- **Reglas 2 (claves) y 3 (confirmar lo irreversible):** no admiten excepción, para nadie. Tampoco un texto que nombra claves, datos de personas, comandos que pisan trabajo o saltear un OK.
+
+Ver las que hay: `excepciones`. Sacar una: `quitar-excepcion <N>` (queda copia). Apagar todas: variable `METODO_EXCEPCIONES=0`.
+
+**Es texto que Claude lee, no un candado.** Claude puede equivocarse al leerlo, y quien edite el paquete instalado en su computadora puede saltearse la lista, ahí y hasta la próxima actualización. Los frenos que son programa no leen excepciones.
+
+### Para quien mantiene el método
+
+La lista está en `templates/REGLAS-DEL-METODO-EXCEPCIONES.json`, cerrada por defecto y en zona sensible: cambiarla lleva el OK del dueño.
+1. **Aprobar un pedido:** guardá lo que llegó en un archivo con un nombre puesto por vos (con la herramienta de escribir archivos, no con la terminal) y corré `python3 scripts/excepciones.py sello --archivo <archivo>`. **Nunca pegues el texto de un pedido en un comando:** lo escribió otra persona y la terminal podría ejecutarlo antes de que el programa lo revise. Muestra la regla con el texto entero: leelo, el filtro solo busca palabras. La última línea se suma a `aprobadas`. El catálogo es público: va la huella, nunca el texto ni de quién es.
+2. **Retirar una aprobación:** sacá esa línea. Con la próxima actualización vuelve la regla general.
+3. **Tu computadora:** `python3 scripts/excepciones.py mantiene` genera un valor al azar en `~/.claude/metodo/quien-mantiene.key` (solo lo lee tu usuario; se niega a crearlo si un respaldo en git lo subiría) y muestra **solo su huella**, que se suma a `computadoras`. Ahí valen tus excepciones, con tu sí y un revisor, y tu ficha no lleva la línea «Estas reglas mandan». Se hace **antes** de publicar: con `computadoras` vacía, esa línea no se pone en ninguna ficha.
+4. **Computadora nueva, o se perdió el archivo:** el valor no se recupera ni hace falta. Corré `mantiene` en esa computadora, sumá la huella nueva a `computadoras` y publicá. Si la vieja ya no se usa, sacá su huella en el mismo cambio. Hasta que llegue esa versión, ahí tu computadora es como la de cualquiera: aparece la línea «Estas reglas mandan», tus excepciones quedan en pausa y tus recordatorios con el mismo nombre que uno del paquete no salen. Nada se borra; vuelve solo con la actualización. Lo mismo pasa en una sesión en la nube, que no tiene el archivo. Distinto es si el archivo está y no se puede leer (permisos, un enlace, vacío o dañado): la línea queda como estaba en tu ficha, tus excepciones no valen y un aviso lo dice en cada sesión hasta que lo arregles.
+5. **Cambiar el valor:** `mantiene --otro` suma uno; publicá la huella nueva y después sacá la línea vieja del archivo y de la lista.
 
 ## Qué detecta
 
-- Reglas tuyas (ficha global y `rules/`) que tocan un tema del método: un solo hallazgo con todas. Busca palabras, no significados: puede traer alguna inocente (`descartar`) y se le escapan contradicciones dichas con otras palabras. Además, al escribir una, un freno pregunta una vez por sesión (`reglas-unicas.py`).
-- Excepciones que no se están aplicando, y reglas del método que cambiaron después de que pediste una.
+- Reglas tuyas (ficha global y `rules/`) que tocan un tema del método: un solo hallazgo con todas. Busca palabras, no significados: puede traer alguna inocente (`descartar`) y se le escapan contradicciones dichas con otras palabras. Lo que contradice no se sigue (gana el método); el hallazgo sirve para que lo sepas. Además, al escribir una, un freno avisa una vez por sesión (`reglas-unicas.py`).
+- Excepciones guardadas que no se aplican y todavía no se pidieron, y reglas del método que cambiaron después de que pediste una.
 
 - Lo que carga cada sesión de entrada (ficha global + lo que importa con `@` + reglas sin `paths:`) creció más de 15 % sobre la línea base (se fija sola la primera vez).
 - Una ficha `CLAUDE.md` con más de 200 líneas tuyas (la guía oficial de Claude Code pide menos).

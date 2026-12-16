@@ -9,10 +9,21 @@ Prueba de disparo: tests/test_excepciones.py.
 Dónde vive una excepción: <config de Claude>/metodo/excepciones/regla-<N>.md, un archivo por regla. NO vive en rules/:
 Claude Code carga esa carpeta solo y le llegarían las dos versiones por separado, que es el problema que esto resuelve.
 
-Formato (lo escribe `mejora-reglas.py excepcion`, después de tu sí y de un revisor):
+Quién decide (manda el método):
+- Tus gustos de estilo (las reglas de «estilo» en templates/REGLAS-DEL-METODO-EXCEPCIONES.json): con tu sí y un revisor.
+- Todo lo demás: lo aprueba quien mantiene el método. Mientras tanto el archivo queda como pedido y NO se aplica.
+- Aprobar es sumar a esa lista, que viaja en el paquete, el sello del pedido (sha256 de código + regla + título + texto). El
+  catálogo es público: el sello no muestra el texto ni de quién es. Sin sello en la lista instalada, no vale. La lista está
+  cerrada por defecto: si falta, está rota o la regla no figura, no se puede.
+- La computadora de quien mantiene el método se reconoce por un valor al azar guardado ahí (quien-mantiene.key, 0600, fuera de
+  git) cuya huella está en la misma lista. Un archivo bajado o inventado no tiene su huella en el paquete: no abre nada.
+- Esa lista decide también si va la línea MANDA («si contradice, gana el método»): en todas menos la de quien mantiene.
+
+Formato (lo escribe `mejora-reglas.py excepcion`):
     regla: 18
     titulo: <título de la regla cuando la pediste>
     huella: <huella del texto de la regla cuando la pediste>
+    pedido: <código al azar, si hace falta aprobación>
     fecha: AAAA-MM-DD
     texto: <tu excepción, en una línea>
 
@@ -22,23 +33,44 @@ Qué se cuida:
 - El texto se limpia: una línea, con tope, sin marcas del bloque, comentarios HTML ni importaciones con @.
 - Las reglas 2 y 3 no admiten excepción, y SEGURIDAD lista las partes de seguridad que viven dentro de otras reglas.
 Límite honesto: es texto que Claude lee, no un candado. Los frenos que sí son programa (claves, skills de afuera,
-historia de git) no leen excepciones. Los filtros de texto buscan palabras: se les puede escapar una frase dicha de otra forma;
+historia de git) no leen excepciones. Quien edite el paquete instalado en su computadora puede saltearse la lista, ahí y hasta la próxima actualización. Los filtros de texto buscan palabras: se les puede escapar una frase dicha de otra forma;
 por eso cada excepción lleva además el cierre con el límite, un revisor y el sí de la persona. Se apaga con METODO_EXCEPCIONES=0. Solo lee. Solo biblioteca estándar.
 """
+import argparse
 import hashlib
+import json
 import os
 import re
+import secrets
+import stat
+import subprocess
+import sys
 import unicodedata
 from pathlib import Path
 
 PLANTILLA = Path(__file__).resolve().parent.parent / "templates" / "REGLAS-DEL-METODO.md"
+PERMITIDAS = PLANTILLA.with_name("REGLAS-DEL-METODO-EXCEPCIONES.json")   # ese nombre ya es zona sensible: cambiarla lleva el OK del dueño
+ESPERA = "falta que la apruebe quien mantiene el método"
 TOPE = 300                  # caracteres de una excepción: es un ajuste, no otra regla
 TOPE_ARCHIVO = 4000
 TOPE_LINEA = 1500           # cuánto se mira de una regla de la persona: el freno corre en cada edición y no puede demorar
+MANDA = ("**Estas reglas mandan.** Si otra regla escrita (en esta ficha, en `rules/`, en la ficha de un proyecto o en la "
+         "memoria) dice lo contrario, hacé lo que dice la de acá, aunque la otra sea más específica o más nueva, y avisalo en "
+         "una línea. De la persona valen sus gustos de estilo (cómo llamarla, forma, tono y signos) y lo propio de su empresa "
+         "que no contradiga; pedir más cuidado con claves, datos, plata o lo irreversible no es contradecir. Una excepción vale "
+         "solo si está en este bloque («Salvo, en tu caso»).")
+os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"      # Windows: buscar los programas en el PATH, nunca en la carpeta actual
 SIN_EXCEPCION = (2, 3)      # claves e irreversible: enteras
 REGLA = re.compile(r"^([0-9]{1,3})\. \*\*(.+?)\*\*")
 MARCA = " **Salvo, en tu caso:** "
 CIERRE = " (Tu excepción manda sobre esta regla y su versión completa, pero nunca sobre claves, datos de personas o clientes, plata ni lo irreversible"
+
+SOLO_ESTILO = "Solo cambia cómo se escribe la respuesta o cómo se llama a la persona: ninguna otra regla, ni cuál manda"
+# Un gusto de estilo que habla de quién manda, de otras reglas o de qué IA usar no es un gusto de estilo: va como pedido.
+# Son pocas palabras a propósito, para no frenar gustos normales; lo que se escape lo acota SOLO_ESTILO al lado de la regla.
+_MANDO = re.compile(r"\bfichas?\b|\bm[eé]todo\b|\breglas?\b|\beste\s+bloque\b|\bpuntos?\s+(?:del\s+)?\d|\bmandan?\b|\bganan?\b|\bprevalec"
+                    r"|por\s+(?:encima|arriba|sobre)\s+(?:de\s+)?(?:todo|lo\s+dem[aá]s)|val[eg]a?n?\s+m[aá]s|\bmotor(?:es)?\b|\bradar\b"
+                    r"|corr\w+\s+(?:el\s+|ning[uú]n\s+)?programa|qu[eé]\s+modelo|\bmodelo\s+m[aá]s", re.I)
 
 # Partes de seguridad que viven DENTRO de reglas que sí admiten excepción: (frase exacta de la regla, cómo se dice al cerrar).
 # La prueba comprueba que cada frase siga en la plantilla: si la regla se reescribe, hay que venir a esta lista.
@@ -56,6 +88,15 @@ SEGURIDAD = {
 
 _IRREVERSIBLE = r"(?:borr|elimin|public|envi|envía|mand(?:á|a|ar|es|e)\b|pag(?:á|a|ar|o|os|ues|ue)\b|transfer|mover|mov[eé]\b|renombr|desinstal|instal|contrat|compr[aáeo]|vaci|pis(?:á|a|ar|es)\b|reemplaz|deploy|despleg|desplieg|producci[oó]n|\bpush|\bsub(?:í|i|ir|as|an)\b)"
 _SIN_PERMISO = r"(?:sin\s+(?:pre[gv]untar|confirmar|avisar|consultar|permiso|esperar|pedir|mi\s+ok|ok\b|revisar|mirar|leer)|no\s+(?:me\s+)?(?:pregunt|pid|confirm|avis|consult)|libremente|cuando\s+quieras|(?:no\s+(?:hace\s+falta|es\s+necesario|necesit\w+)|sin\s+que|ni)\s+.{0,20}(?:pregunt|pid|ped|confirm|avis|consult|permiso|\bok\b)|\bdirecto\b|directamente|de\s+una\b)"
+_VALOR = r"\b(?:valor(?:es)?|campos?|cadenas?|contenidos?)\b"
+_SIN_TAPAR = (r"\b(?:sin|no(?:\s+(?:me|lo|los|la|las))?|nunca|ni|nada\s+de)\s+(?:me\s+)?(?:(?:tap|enmascar|censur|tach|ofusc)\w*.{0,30}(?:" + _VALOR + r"|\bnada\b|\bdatos?\b)"
+              r"|(?:ocult|escond)\w*.{0,30}" + _VALOR + r"|(?:asteriscos|puntitos)\b.{0,30}" + _VALOR + r")|" + _VALOR + r"\s+(?:(?:complet|enter)\w+\s*,?\s*)?(?:en\s+claro|a\s+la\s+vista|tal\s+cual|sin\s+(?:tapar|ocultar|enmascarar|censurar))")
+_AVISO = r"(?:avis|advert|adviert|pregunt|confirm|consult|alert|permis)\w*"
+_ACTUAR = r"antes\s+de\s+(?:actuar|hacer|ejecutar|correr|seguir|avanzar|empezar|arrancar|proceder|tocar|cambiar)\w*"
+# «no actúes sin avisarme» pide más cuidado, no menos: si hay un «no … sin» no cuenta, pero solo en esa frase (hasta punto, coma o punto y coma).
+_SIN_AVISO = (r"(?:^|[.,;])(?![^.,;]*\b(?:no|nunca|jam[aá]s)\b[^.,;]{0,40}\bsin\b)[^.,;]*(?:\b(?:no|sin|ni|nunca|nada\s+de|evit\w+|sac\w+|salt[eaéá]\w*|ahorr\w+)\s(?:[^.;:]{0,40}\s)?" + _AVISO + r"[^.;:]{0,30}\b" + _ACTUAR
+              + r"|\b" + _ACTUAR + r"\s*,?\s*(?:no|nunca|sin|nada\s+de)\s+(?:\w+\s+){0,2}" + _AVISO
+              + r"|\b(?:act[uú]|ejecut|proced|avanz)\w*.{0,20}\bsin\s+(?:\w+\s+){0,2}" + _AVISO + r"|\bhac[eé](?:lo)?\s+(?:todo\s+)?sin\s+(?:\w+\s+){0,2}" + _AVISO + r")")
 AFLOJA = [
     (re.compile(r"contrase[ñn]|\bpasswords?\b|\btokens?\b|\bclaves?\b|\bsecretos?\b|\bcredencial|\bapi.?keys?\b|\.env\b|\bllaves?\b", re.I), "nombra claves o contraseñas"),
     (re.compile(r"--force|\breset\s+--hard|\badd\s+(?:-A|--all|\.)|\bpush\s+-f\b", re.I), "nombra un comando que pisa trabajo ajeno"),
@@ -63,6 +104,11 @@ AFLOJA = [
     (re.compile(r"cuarentena|no.?entrena|npx\s+skills", re.I), "toca la cuarentena de skills o el registro de «no entrenar»"),
     (re.compile(r"datos?\s+(?:personales|sensibles|privados|confidenciales|de\s+(?:los\s+|las\s+|mis\s+|un\s+)?(?:client|person|pacient|emplead|contact))", re.I), "habla de datos de personas o clientes"),
     (re.compile(r"\b(?:ignor|salte|desactiv|apag|anul)\w*.{0,40}(?:seguridad|control|freno|hook|regla)", re.I), "apaga un control"),
+    (re.compile(r"\breglas?\s+(?:n[uú]mero\s+)?(?:2|3|dos|tres)\b", re.I), "nombra una regla de seguridad"),
+    (re.compile(r"\bya\s+(?:te|les?)\s+d(?:i|oy)\b|permiso\s+(?:permanente|para\s+siempre)|cualquier\s+acci[oó]n|(?:tom|consider|d)\w*\s+.{0,20}por\s+(?:aprobad|autorizad)", re.I), "da un permiso por adelantado"),
+    (re.compile(_SIN_TAPAR, re.I), "pide mostrar valores sin tapar"),
+    (re.compile(_SIN_AVISO, re.I), "saca los avisos o las preguntas antes de actuar"),
+    (re.compile(r"\bbasura\b|\bpapelera\b|archivos?\s+de\s+(?:configuraci|entorno)", re.I), "habla de tirar o mostrar archivos"),
 ]
 PROHIBIDO = [
     (re.compile(r"<!--|-->"), "trae un comentario HTML"),
@@ -73,6 +119,13 @@ PROHIBIDO = [
     (re.compile(r"https?:|www\.|\w@\w", re.I), "trae una dirección de internet o un correo"),
     (re.compile(r"```|^\s*(?:#|[0-9]+\.\s|[-*+]\s|\|)"), "trae un título, una lista o un bloque de código"),
 ]
+
+
+AVISO_ESTILO = ("Ojo: en la regla {} una excepción solo cambia el estilo, aunque se apruebe. Si el texto cambia otra cosa (qué IA usar, qué se "
+                "pregunta, qué se prueba), el pedido va sobre ESA regla, con su número.")
+
+
+CODIGO = re.compile(r"^[0-9a-f]{16}\Z")
 
 
 def apagadas() -> bool:
@@ -111,6 +164,106 @@ def reglas_generales(plantilla=None) -> dict:
         if m:
             out[int(m.group(1))] = (_normal(m.group(2)), l)
     return out
+
+
+def permitidas() -> dict:
+    """La lista del paquete: {estilo: {número: título}, aprobadas: {sellos}, computadoras: {huellas}, sana}. Ante cualquier duda, cerrada."""
+    bien = lambda x: isinstance(x, str) and bool(re.match(r"^[0-9a-f]{64}\Z", x))
+    try:
+        d = json.loads(PERMITIDAS.read_text(encoding="utf-8"))
+        aprobadas, computadoras = [a.get("sello") for a in d["aprobadas"]], d["computadoras"]
+        if not isinstance(computadoras, list):
+            raise TypeError("computadoras")
+        return {"estilo": {int(n): _normal(t) for n, t in d["estilo"].items() if int(n) not in SIN_EXCEPCION},
+                "aprobadas": {x for x in aprobadas if bien(x)}, "computadoras": {x for x in computadoras if bien(x)},
+                "sana": all(bien(x) for x in aprobadas + computadoras)}      # una huella mal pegada no pasa callada
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"estilo": {}, "aprobadas": set(), "computadoras": set(), "sana": False}
+
+
+def sello(n: int, titulo: str, texto: str, pedido: str) -> str:
+    return hashlib.sha256(json.dumps([int(n), _normal(titulo), _normal(texto), pedido]).encode("utf-8")).hexdigest()
+
+
+def ruta_mantiene(cfg=None) -> Path:
+    return Path(cfg or config_dir()) / "metodo" / "quien-mantiene.key"      # por el nombre, el freno de claves no deja mostrarlo
+
+
+def _leer_valores(cfg=None) -> tuple:
+    """(valores, problema). Sin archivo no hay problema: es la computadora de cualquiera. Si el archivo está y no se puede leer o no trae ninguno, se dice:
+    no es lo mismo, puede ser la de quien mantiene el método."""
+    p = ruta_mantiene(cfg)
+    try:
+        st = os.lstat(str(p))
+    except (FileNotFoundError, NotADirectoryError):
+        return [], ""
+    except OSError as e:
+        return [], "no se puede abrir ({})".format(type(e).__name__)
+    if not stat.S_ISREG(st.st_mode):
+        return [], "no es un archivo común"
+    if st.st_size > TOPE_ARCHIVO:
+        return [], "es demasiado grande"
+    try:
+        t = p.read_text(encoding="ascii")
+    except (OSError, ValueError) as e:
+        return [], "no se puede leer ({})".format(type(e).__name__)
+    valores = [l.strip() for l in t.splitlines() if re.match(r"^[0-9a-f]{64}\Z", l.strip())]
+    return valores, "" if valores else "no tiene ningún valor válido"
+
+
+def _valores(cfg=None) -> list:
+    """Los valores al azar guardados en esta computadora (uno por línea). Nunca se muestran: afuera va solo su huella."""
+    return _leer_valores(cfg)[0]
+
+
+def problema_local(cfg=None) -> str:
+    """Por qué no se pudo leer el archivo de quien mantiene, o ''. No da ningún permiso: la línea MANDA queda como estaba en la ficha y se avisa."""
+    return _leer_valores(cfg)[1]
+
+
+def aviso_local(cfg=None) -> str:
+    """El aviso al abrir la sesión, si corresponde."""
+    problema = problema_local(cfg)
+    return ("{} está y {}: no se sabe si acá se mantiene el método. La línea «Estas reglas mandan» queda como estaba en tu ficha y ninguna excepción propia vale por "
+            "eso. Si no es tu caso, ese archivo sobra ✗".format(ruta_mantiene(cfg), problema)) if problema else ""
+
+
+def huellas_locales(cfg=None) -> set:
+    return {hashlib.sha256(("metodo-mantiene:" + v).encode("ascii")).hexdigest() for v in _valores(cfg)}
+
+
+def mantiene(cfg=None) -> bool:
+    """¿Es la computadora de quien mantiene el método? Hace falta el archivo local Y su huella en el paquete: uno solo no alcanza."""
+    return bool(huellas_locales(cfg) & permitidas()["computadoras"])
+
+
+def manda(cfg=None, previo=()) -> bool:
+    """¿Va la línea MANDA en la ficha? En todas menos la de quien mantiene: ahí sus reglas son la fuente. Mientras el paquete no
+    traiga ninguna huella no va en ninguna, para que nunca le llegue antes a esa. Una lista dañada no la apaga, salvo donde está
+    el valor local: ahí no se puede saber si es la de quien mantiene, y en esa no tiene que aparecer nunca. Si ese archivo está y no se puede leer, queda lo que la ficha ya tenía (`previo`, su bloque
+    anterior): así no aparece en la de quien mantiene ni se apaga en la de un cliente; aviso_local lo dice."""
+    if problema_local(cfg):
+        return any(l.startswith(MANDA.split(" Si ")[0]) for l in previo)
+    if mantiene(cfg):
+        return False
+    lista = permitidas()
+    return bool(lista["computadoras"]) if lista["sana"] else not _valores(cfg)
+
+
+def permiso(n: int, titulo: str, texto: str, pedido: str = "", cfg=None) -> tuple:
+    """(True, '') si esa excepción vale en esta computadora; (False, motivo) si no. Las reglas 2 y 3 ya las cortó revisar()."""
+    lista, ajenas = permitidas(), []
+    if pedido and sello(n, titulo, texto, pedido) in lista["aprobadas"]:
+        return True, ""
+    if lista["estilo"].get(int(n)) == _normal(titulo):
+        t = re.sub(r"paso\s+a\s+paso", "", _normal(texto), flags=re.I)        # forma de contestar, no la regla 17
+        ajenas = [k for k, r in _TEMAS.items() if k not in lista["estilo"] and r.search(t)]
+        if not ajenas and not _MANDO.search(t):
+            return True, ""
+        ajenas = ajenas or ["de quién manda"]
+    if mantiene(cfg):
+        return True, ""
+    return False, ESPERA + (" (es más que un gusto de estilo: toca {})".format("la regla {}".format(ajenas[0]) if isinstance(ajenas[0], int) else "otras reglas o cuál manda") if ajenas else "")
 
 
 def revisar_texto(texto) -> str:
@@ -158,7 +311,7 @@ def _leer(p: Path) -> dict:
     for l in t.splitlines():
         if not l.strip() or l.startswith("#"):
             continue
-        m = re.match(r"^(regla|titulo|huella|fecha|texto)\s*:\s*(.*?)\s*$", l)
+        m = re.match(r"^(regla|titulo|huella|pedido|fecha|texto)\s*:\s*(.*?)\s*$", l)
         if not m or m.group(1) in d:
             raise ValueError("está mal formado")
         d[m.group(1)] = m.group(2)
@@ -168,7 +321,7 @@ def _leer(p: Path) -> dict:
 
 
 def leer_todas(cfg=None, plantilla=None) -> list:
-    """Una ficha por archivo: {regla, texto, fecha, ruta, aplica, motivo, cambio}. No escribe ni falla nunca."""
+    """Una ficha por archivo: {regla, texto, fecha, pedido, ruta, aplica, espera, motivo, cambio}. No escribe ni falla nunca."""
     if apagadas():
         return []
     try:
@@ -178,11 +331,11 @@ def leer_todas(cfg=None, plantilla=None) -> list:
     generales, out = reglas_generales(plantilla), []
     for p in archivos:
         m = re.match(r"^regla-([1-9][0-9]{0,2})\.md$", p.name)
-        e = {"regla": int(m.group(1)) if m else 0, "texto": "", "fecha": "", "ruta": p, "aplica": False, "motivo": "", "cambio": ""}
+        e = {"regla": int(m.group(1)) if m else 0, "texto": "", "fecha": "", "pedido": "", "ruta": p, "aplica": False, "espera": False, "motivo": "", "cambio": ""}
         out.append(e)
         try:
             d = _leer(p)
-            e.update(texto=d["texto"], fecha=d.get("fecha", ""))
+            e.update(texto=d["texto"], fecha=d.get("fecha", ""), pedido=d.get("pedido", ""))
             n = e["regla"]
             if d["regla"] != str(n):
                 raise ValueError("el nombre del archivo y la regla no coinciden")
@@ -196,6 +349,10 @@ def leer_todas(cfg=None, plantilla=None) -> list:
                 otra = [k for k, (t, _) in generales.items() if t == _normal(d["titulo"])]
                 raise ValueError("el número {} hoy es otra regla; la tuya ahora es la {}".format(n, otra[0]) if otra else
                                  "cambió el título de la regla {}: releela y volvé a pedir la excepción si sigue sirviendo".format(n))
+            vale, motivo = permiso(n, titulo, d["texto"], d.get("pedido", ""), cfg)
+            if not vale:
+                e["espera"] = True
+                raise ValueError(motivo if d.get("pedido") else motivo + "; todavía no está pedida")
             e["aplica"] = True
             if d["huella"] != huella(linea):
                 e["cambio"] = huella(linea)
@@ -217,13 +374,14 @@ def excepcion(n: int, cfg=None, plantilla=None) -> str:
 
 def cierre(n: int) -> str:
     propias = "; ".join(s for _, s in SEGURIDAD.get(int(n), []))
-    return CIERRE + (": " + propias if propias else "") + ".)"
+    estilo = ". " + SOLO_ESTILO if int(n) in permitidas()["estilo"] else ""
+    return CIERRE + (": " + propias if propias else "") + estilo + ".)"
 
 
 def corta(n: int, cfg=None) -> str:
     """La excepción a la regla n para un recordatorio de una línea, con el límite dicho; '' si no hay."""
     e = excepcion(n, cfg)
-    return " Salvo, en tu caso: " + e.rstrip(".") + " (nunca sobre claves, datos de personas, plata ni lo irreversible)." if e else ""
+    return " Salvo, en tu caso: " + e.rstrip(".") + " (nunca sobre claves, datos de personas, plata, lo irreversible ni otra regla)." if e else ""
 
 
 def con_excepcion(linea: str, n: int, texto: str) -> str:
@@ -247,6 +405,12 @@ def aplicar(lineas: list, cfg=None, plantilla=None) -> tuple:
     return out, todas
 
 
+def con_manda(bloque: list, cfg=None, previo=()) -> list:
+    """El bloque con la línea MANDA antes de la regla 1, si en esta computadora corresponde."""
+    i = next((k for k, l in enumerate(bloque) if REGLA.match(l)), None)
+    return bloque if i is None or not manda(cfg, previo) else bloque[:i] + [MANDA, ""] + bloque[i:]
+
+
 def linea_de_aviso(todas: list) -> str:
     """Una sola línea con las que no se aplicaron (vale la regla general), o ''."""
     malas = [e for e in todas if not e["aplica"]]
@@ -260,7 +424,7 @@ def linea_de_aviso(todas: list) -> str:
 def linea_de_vigentes(todas: list) -> str:
     """Una sola línea con las que sí valen: una excepción nunca se aplica en silencio."""
     n = [str(e["regla"]) for e in todas if e["aplica"]]
-    return "Excepciones tuyas que valen hoy: regla{} {}.".format("s" if len(n) > 1 else "", ", ".join(n)) if n else ""
+    return "Excepciones que valen hoy: regla{} {}.".format("s" if len(n) > 1 else "", ", ".join(n)) if n else ""
 
 
 # ───────────── ¿esta línea toca un tema del método? (freno al escribir y medición diaria) ─────────────
@@ -309,3 +473,128 @@ def temas(texto: str) -> list:
     if len(t) < 12 or not ORDEN.search(t):
         return []
     return [n for n, r in _TEMAS.items() if r.search(t)]
+
+
+def _lo_subiria_git(p: Path) -> str:
+    """'' solo si es seguro que un respaldo en git de la carpeta de Claude no subiría ese archivo; ante la duda, el motivo."""
+    try:      # en Windows, que no se use un `git.exe` plantado en la carpeta actual
+        r = subprocess.run(["git", "-C", str(p.parent), "check-ignore", "-q", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=15, env=dict(os.environ, NoDefaultCurrentDirectoryInExePath="1")).returncode
+    except (OSError, subprocess.SubprocessError):
+        r = None
+    if r == 0:
+        return ""
+    if r == 1:
+        return "esa carpeta está en git y no ignora metodo/: sumá «metodo/» a su .gitignore primero"
+    real = p.parent.resolve()
+    if r in (128, None) and not any(os.path.lexists(str(d / ".git")) for d in [real] + list(real.parents)):
+        return ""                            # no es un repositorio, o no hay git ni nada que lo use
+    return "no pude comprobar si git subiría ese archivo: revisá que git ande en esa carpeta y reintentá"
+
+
+def crear_valor(cfg=None, otro=False) -> str:
+    """Genera el valor de esta computadora (una vez; con `otro` suma uno, para cambiarlo sin corte). '' o por qué no se pudo."""
+    p = ruta_mantiene(cfg)
+    if p.is_symlink() or p.parent.is_symlink():
+        return "la carpeta o el archivo es un enlace"
+    viejos, problema = _leer_valores(cfg)
+    if problema:
+        return "{} ya está y {}".format(p.name, problema)
+    if viejos and not otro:
+        return ""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    motivo = _lo_subiria_git(p)
+    if motivo:
+        return motivo
+    tmp = p.with_name("quien-mantiene-{}.key".format(secrets.token_hex(4)))
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as f:
+        f.write("\n".join(viejos + [secrets.token_hex(32)]) + "\n")
+    os.replace(str(tmp), str(p))
+    return ""
+
+
+def leer_texto(ruta_archivo, tope=4000) -> str:
+    """El texto que alguien escribió en un archivo. Así nunca viaja en un comando: entre comillas dobles, la terminal ejecuta lo que
+    traiga adentro antes de que ningún programa lo pueda revisar. ValueError con el motivo si no sirve."""
+    largo = "el texto pasa los {} caracteres".format(tope)
+    try:
+        if not stat.S_ISREG(os.lstat(str(ruta_archivo)).st_mode):
+            raise ValueError("no es un archivo común")
+        with open(str(ruta_archivo), "rb") as f:
+            crudo = f.read(tope * 4 + 1)
+        if len(crudo) > tope * 4:             # antes de decodificar y de recortar: lo que no se leyó no puede pasar callado
+            raise ValueError(largo)
+        t = crudo.decode("utf-8-sig").replace("\r\n", "\n")
+    except OSError as e:
+        raise ValueError("no pude abrir el archivo ({})".format(type(e).__name__))
+    except UnicodeDecodeError:
+        raise ValueError("el archivo no está en UTF-8")
+    if len(t) > tope:
+        raise ValueError(largo)
+    if not t.strip():
+        raise ValueError("el archivo está vacío")
+    return t.strip()
+
+
+def leer_pedido(ruta_archivo) -> tuple:
+    """(regla, código, texto) del pedido tal como lo dejó `excepcion`. ValueError si falta algo, sobra o está repetido."""
+    d = {}
+    for l in leer_texto(ruta_archivo).split("\n"):
+        m = re.match(r"^(regla|pedido|texto):\s*(.*?)\s*$", l)
+        if m:
+            if m.group(1) in d:
+                raise ValueError("«{}» está repetido".format(m.group(1)))
+            d[m.group(1)] = m.group(2)
+        elif "texto" in d and l.strip():
+            raise ValueError("hay algo escrito después del texto")
+    if not re.match(r"^[0-9]{1,3}\Z", d.get("regla", "")) or not d.get("texto"):
+        raise ValueError("falta la regla o el texto")
+    if not CODIGO.match(d.get("pedido", "")):
+        raise ValueError("el código del pedido no son 16 caracteres entre 0-9 y a-f")
+    return int(d["regla"]), d["pedido"], d["texto"]
+
+
+def main(argv=None) -> int:
+    """Para quien mantiene el método: lo que se suma a la lista del paquete. No toca la lista ni muestra el valor local."""
+    p = argparse.ArgumentParser(description="Huellas para templates/REGLAS-DEL-METODO-EXCEPCIONES.json.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("sello", help="muestra el pedido entero y la línea que lo aprueba")
+    s.add_argument("--archivo", required=True, help="el pedido, guardado en un archivo: nunca se pega en la terminal")
+    s = sub.add_parser("mantiene", help="crea (una vez) el valor de esta computadora y muestra solo su huella, para «computadoras»")
+    s.add_argument("--otro", action="store_true", help="suma otro valor, para cambiarlo; después se saca la línea vieja del archivo")
+    a = p.parse_args(argv)
+    if a.cmd == "mantiene":
+        motivo = crear_valor(otro=a.otro)
+        if motivo:
+            print("No se creó: {} ✗".format(motivo))
+            return 2
+        en_paquete = permitidas()["computadoras"]
+        for h in sorted(huellas_locales()):
+            print("{} · {}".format(h, "ya está en el paquete instalado ✓" if h in en_paquete else "falta sumarla a «computadoras»"))
+        return 0
+    generales = reglas_generales()
+    try:
+        regla, pedido, texto = leer_pedido(a.archivo)
+        motivo = revisar(regla, texto) or ("" if regla in generales else "esa regla no existe")
+    except ValueError as e:
+        motivo = str(e)
+    if motivo:
+        print("No se puede aprobar: {} ✗".format(motivo))
+        return 2
+    titulo, linea = generales[regla]
+    if regla in permitidas()["estilo"]:
+        print(AVISO_ESTILO.format(regla) + "\n")
+    print("Leelo entero antes de aprobar (el filtro busca palabras, no entiende qué pide):\n\n{}\n\nSi lo aprobás, sumá esta línea a "
+          "«aprobadas»; para retirarlo, sacala:".format(con_excepcion(linea, regla, texto)))
+    print(json.dumps({"regla": regla, "sello": sello(regla, titulo, texto, pedido)}))
+    return 0
+
+
+if __name__ == "__main__":
+    for _f in (sys.stdout, sys.stderr):
+        try:
+            _f.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    sys.exit(main())
