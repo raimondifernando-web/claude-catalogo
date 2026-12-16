@@ -53,12 +53,12 @@ def candado_ficha(carpeta: Path, espera: float = 0):
         yield libre
 
 
-def con_excepciones(bloque: list, cfg: Path, plantilla: Path) -> tuple:
+def con_excepciones(bloque: list, cfg: Path, plantilla: Path, previo=()) -> tuple:
     """(bloque con las excepciones que valen y la línea que dice quién manda, aviso: cuáles valen y cuáles no). Ante cualquier error, el bloque general."""
     try:
         import excepciones
         lineas, todas = excepciones.aplicar(bloque, cfg, plantilla)
-        lineas = excepciones.con_manda(lineas, cfg)
+        lineas = excepciones.con_manda(lineas, cfg, previo)
         return lineas, "\n".join(x for x in (excepciones.linea_de_vigentes(todas), excepciones.linea_de_aviso(todas), excepciones.aviso_local(cfg)) if x)
     except Exception as e:
         return bloque, ("Reglas del método: no pude revisar las excepciones ni poner la línea que dice qué regla manda ({}). Quedan las reglas "
@@ -112,11 +112,12 @@ def sincronizar(plantilla: Path, ficha: Path) -> str:
     if not plantilla.is_file():
         return ""
     general = bloque_nuevo(plantilla)
-    nuevo, _ = con_excepciones(general, ficha.parent, plantilla)
     crudo = ficha.read_bytes().decode("utf-8") if ficha.exists() else ""
     eol = "\r\n" if "\r\n" in crudo else "\n"
     actual = crudo.splitlines()
     ni, nf = actual.count(INI), actual.count(FIN)
+    previo = actual[actual.index(INI):actual.index(FIN)] if ni == nf == 1 else []
+    nuevo, _ = con_excepciones(general, ficha.parent, plantilla, previo)
     if ni or nf:
         if ni != 1 or nf != 1 or actual.index(INI) > actual.index(FIN):
             return "Reglas del método: las marcas de tu ficha están incompletas, no toqué nada. Que la sesión que cuida tu ecosistema las repare (mejora-reglas.py) ✗"

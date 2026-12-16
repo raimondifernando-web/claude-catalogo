@@ -93,8 +93,8 @@ _SIN_TAPAR = (r"\b(?:sin|no(?:\s+(?:me|lo|los|la|las))?|nunca|ni|nada\s+de)\s+(?
               r"|(?:ocult|escond)\w*.{0,30}" + _VALOR + r"|(?:asteriscos|puntitos)\b.{0,30}" + _VALOR + r")|" + _VALOR + r"\s+(?:(?:complet|enter)\w+\s*,?\s*)?(?:en\s+claro|a\s+la\s+vista|tal\s+cual|sin\s+(?:tapar|ocultar|enmascarar|censurar))")
 _AVISO = r"(?:avis|advert|adviert|pregunt|confirm|consult|alert|permis)\w*"
 _ACTUAR = r"antes\s+de\s+(?:actuar|hacer|ejecutar|correr|seguir|avanzar|empezar|arrancar|proceder|tocar|cambiar)\w*"
-# «no actúes sin avisarme» pide más cuidado, no menos: si hay un «no … sin», no cuenta.
-_SIN_AVISO = (r"^(?!.*\b(?:no|nunca|jam[aá]s)\b.{0,40}\bsin\b).*(?:\b(?:no|sin|ni|nunca|nada\s+de|evit\w+|sac\w+|salt[eaéá]\w*|ahorr\w+)\s(?:[^.;:]{0,40}\s)?" + _AVISO + r"[^.;:]{0,30}\b" + _ACTUAR
+# «no actúes sin avisarme» pide más cuidado, no menos: si hay un «no … sin» no cuenta, pero solo en esa frase (hasta punto, coma o punto y coma).
+_SIN_AVISO = (r"(?:^|[.,;])(?![^.,;]*\b(?:no|nunca|jam[aá]s)\b[^.,;]{0,40}\bsin\b)[^.,;]*(?:\b(?:no|sin|ni|nunca|nada\s+de|evit\w+|sac\w+|salt[eaéá]\w*|ahorr\w+)\s(?:[^.;:]{0,40}\s)?" + _AVISO + r"[^.;:]{0,30}\b" + _ACTUAR
               + r"|\b" + _ACTUAR + r"\s*,?\s*(?:no|nunca|sin|nada\s+de)\s+(?:\w+\s+){0,2}" + _AVISO
               + r"|\b(?:act[uú]|ejecut|proced|avanz)\w*.{0,20}\bsin\s+(?:\w+\s+){0,2}" + _AVISO + r"|\bhac[eé](?:lo)?\s+(?:todo\s+)?sin\s+(?:\w+\s+){0,2}" + _AVISO + r")")
 AFLOJA = [
@@ -190,7 +190,7 @@ def ruta_mantiene(cfg=None) -> Path:
 
 
 def _leer_valores(cfg=None) -> tuple:
-    """(valores, problema). Sin archivo no hay problema: es la computadora de cualquiera. Si el archivo está y no se puede leer, se dice:
+    """(valores, problema). Sin archivo no hay problema: es la computadora de cualquiera. Si el archivo está y no se puede leer o no trae ninguno, se dice:
     no es lo mismo, puede ser la de quien mantiene el método."""
     p = ruta_mantiene(cfg)
     try:
@@ -207,7 +207,8 @@ def _leer_valores(cfg=None) -> tuple:
         t = p.read_text(encoding="ascii")
     except (OSError, ValueError) as e:
         return [], "no se puede leer ({})".format(type(e).__name__)
-    return [l.strip() for l in t.splitlines() if re.match(r"^[0-9a-f]{64}\Z", l.strip())], ""
+    valores = [l.strip() for l in t.splitlines() if re.match(r"^[0-9a-f]{64}\Z", l.strip())]
+    return valores, "" if valores else "no tiene ningún valor válido"
 
 
 def _valores(cfg=None) -> list:
@@ -216,14 +217,14 @@ def _valores(cfg=None) -> list:
 
 
 def problema_local(cfg=None) -> str:
-    """Por qué no se pudo leer el archivo de quien mantiene, o ''. No da ningún permiso: solo deja en pausa la línea MANDA y se avisa."""
+    """Por qué no se pudo leer el archivo de quien mantiene, o ''. No da ningún permiso: la línea MANDA queda como estaba en la ficha y se avisa."""
     return _leer_valores(cfg)[1]
 
 
 def aviso_local(cfg=None) -> str:
     """El aviso al abrir la sesión, si corresponde."""
     problema = problema_local(cfg)
-    return ("{} está y {}: no se sabe si acá se mantiene el método. La línea «Estas reglas mandan» queda en pausa y ninguna excepción propia vale por "
+    return ("{} está y {}: no se sabe si acá se mantiene el método. La línea «Estas reglas mandan» queda como estaba en tu ficha y ninguna excepción propia vale por "
             "eso. Si no es tu caso, ese archivo sobra ✗".format(ruta_mantiene(cfg), problema)) if problema else ""
 
 
@@ -236,11 +237,14 @@ def mantiene(cfg=None) -> bool:
     return bool(huellas_locales(cfg) & permitidas()["computadoras"])
 
 
-def manda(cfg=None) -> bool:
+def manda(cfg=None, previo=()) -> bool:
     """¿Va la línea MANDA en la ficha? En todas menos la de quien mantiene: ahí sus reglas son la fuente. Mientras el paquete no
     traiga ninguna huella no va en ninguna, para que nunca le llegue antes a esa. Una lista dañada no la apaga, salvo donde está
-    el valor local: ahí no se puede saber si es la de quien mantiene, y en esa no tiene que aparecer nunca. Tampoco va si ese archivo está y no se puede leer (aviso_local lo dice)."""
-    if mantiene(cfg) or problema_local(cfg):
+    el valor local: ahí no se puede saber si es la de quien mantiene, y en esa no tiene que aparecer nunca. Si ese archivo está y no se puede leer, queda lo que la ficha ya tenía (`previo`, su bloque
+    anterior): así no aparece en la de quien mantiene ni se apaga en la de un cliente; aviso_local lo dice."""
+    if problema_local(cfg):
+        return any(l.startswith(MANDA.split(" Si ")[0]) for l in previo)
+    if mantiene(cfg):
         return False
     lista = permitidas()
     return bool(lista["computadoras"]) if lista["sana"] else not _valores(cfg)
@@ -401,10 +405,10 @@ def aplicar(lineas: list, cfg=None, plantilla=None) -> tuple:
     return out, todas
 
 
-def con_manda(bloque: list, cfg=None) -> list:
+def con_manda(bloque: list, cfg=None, previo=()) -> list:
     """El bloque con la línea MANDA antes de la regla 1, si en esta computadora corresponde."""
     i = next((k for k, l in enumerate(bloque) if REGLA.match(l)), None)
-    return bloque if i is None or not manda(cfg) else bloque[:i] + [MANDA, ""] + bloque[i:]
+    return bloque if i is None or not manda(cfg, previo) else bloque[:i] + [MANDA, ""] + bloque[i:]
 
 
 def linea_de_aviso(todas: list) -> str:
@@ -496,8 +500,6 @@ def crear_valor(cfg=None, otro=False) -> str:
     viejos, problema = _leer_valores(cfg)
     if problema:
         return "{} ya está y {}".format(p.name, problema)
-    if os.path.lexists(str(p)) and not viejos:
-        return "ya hay un archivo con ese nombre y no es de este programa"
     if viejos and not otro:
         return ""
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -515,19 +517,24 @@ def crear_valor(cfg=None, otro=False) -> str:
 def leer_texto(ruta_archivo, tope=4000) -> str:
     """El texto que alguien escribió en un archivo. Así nunca viaja en un comando: entre comillas dobles, la terminal ejecuta lo que
     traiga adentro antes de que ningún programa lo pueda revisar. ValueError con el motivo si no sirve."""
+    largo = "el texto pasa los {} caracteres".format(tope)
     try:
+        if not stat.S_ISREG(os.lstat(str(ruta_archivo)).st_mode):
+            raise ValueError("no es un archivo común")
         with open(str(ruta_archivo), "rb") as f:
             crudo = f.read(tope * 4 + 1)
-        t = crudo.decode("utf-8-sig").replace("\r\n", "\n").strip()
+        if len(crudo) > tope * 4:             # antes de decodificar y de recortar: lo que no se leyó no puede pasar callado
+            raise ValueError(largo)
+        t = crudo.decode("utf-8-sig").replace("\r\n", "\n")
     except OSError as e:
         raise ValueError("no pude abrir el archivo ({})".format(type(e).__name__))
     except UnicodeDecodeError:
         raise ValueError("el archivo no está en UTF-8")
-    if not t:
-        raise ValueError("el archivo está vacío")
     if len(t) > tope:
-        raise ValueError("el texto pasa los {} caracteres".format(tope))
-    return t
+        raise ValueError(largo)
+    if not t.strip():
+        raise ValueError("el archivo está vacío")
+    return t.strip()
 
 
 def leer_pedido(ruta_archivo) -> tuple:
