@@ -324,8 +324,16 @@ def auditar(skill_dir, lock, rep, piezas):
     # 3) auditor oficial nuestro (lee cada hallazgo contra el propósito: acá solo se listan)
     salida = re.sub(r"\x1b\[[0-9;]*m", "", sh(["python3", "-I", str(AUDITOR), str(skill_dir)])) if AUDITOR else ""
     veredicto = re.search(r"Verdict:\s*(\S+\s*\S*)", salida)
-    hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (\S+?)(?::(\d+))?\s*$", salida, re.M)
+    hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (.+?)(?::(\d+))?\s*$", salida, re.M)
     hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + l if l else ''}" for sev, cat, f, l in hall]
+    # Falla cerrado: si el auditor no aprueba, o si no se entiende todo lo que informó, la skill se lee. Nunca sale «limpia».
+    total = re.search(r"CRITICAL:\s*(\d+)\s+🟡 HIGH:\s*(\d+)", salida)
+    if AUDITOR and not veredicto:
+        leer.append("el auditor no dio su veredicto: leela entera antes de decidir")
+    elif AUDITOR and "PASS" not in veredicto.group(1):
+        leer.append("el auditor no la aprobó: leé cada hallazgo antes de decidir")
+    if AUDITOR and veredicto and (not total or int(total.group(1)) + int(total.group(2)) != len(hall)):
+        leer.append("no pude leer todo el resultado del auditor: corrélo aparte sobre la carpeta de la cuarentena y leé la skill entera")
     # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
     exe, motivo = skillspector()
     if exe:

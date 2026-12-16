@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.88.1 — 2026-12-16
+**El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete, en Mac, Linux y Windows.
+- **Qué cambia:** si el auditor no aprueba una skill de afuera, o si el informe no entiende todo lo que el auditor dijo, la decisión es siempre «leer antes», nunca «limpia».
+- **Qué te conviene hacer:** si trajiste una skill con una versión anterior y todavía no la instalaste, traela de nuevo.
+- **Prueba:** `test_skills_externas.py`.
+
 ## 0.88.0 — 2026-12-15
 **Tus reglas y las del método dejan de contradecirse.** Llega solo con el paquete; no hay nada que instalar. Ninguna regla tuya se toca sin tu sí.
 - **Una excepción tuya va en la misma línea de la regla.** Si una regla del método no te sirve como está, pedila como excepción: queda «18. … **Salvo, en tu caso:** …». Antes quedaban dos textos opuestos en lugares distintos y Claude podía seguir cualquiera. Al crearla te muestra qué regla vieja tuya dice lo mismo, para sacarla (con copia y tu sí). La misma excepción la leen el radar, la guía de modelos, los recordatorios de forma y de nombre, y las reglas que llegan al actuar. Al abrir cada sesión, una línea dice cuáles valen.
