@@ -1499,11 +1499,25 @@ Disparador: encadenado (lo pide el freno de `radar.py recordar` al abrir una ses
               ", ".join(f["id"] for f in (radar.get("ruteo_claude") or {}).get("producir") or [])))
         return 2
     if a.json:
-        print(json.dumps({k: r[k] for k in ("fila", "nivel", "ia", "modelo", "esfuerzo", "como", "motivo", "avisos", "linea")},
+        print(json.dumps({**{k: r[k] for k in ("fila", "nivel", "ia", "modelo", "esfuerzo", "como", "motivo", "avisos", "linea")},
+                          **({"excepcion": excepcion_18()} if excepcion_18() else {})},
                          ensure_ascii=False))
         return 0
     print(r["linea"])
+    propia = excepcion_18()
+    if propia:
+        print(propia)
     return 0
+
+
+def excepcion_18():
+    """La excepción de la persona a la regla 18, para que el radar no le lleve la contra. '' si no hay."""
+    try:
+        import excepciones
+        e = excepciones.excepcion(18)
+        return "Tu excepción a la regla 18 manda si aplica a esta tarea: %s.%s" % (e.rstrip("."), excepciones.cierre(18)) if e else ""
+    except Exception:
+        return ""
 
 
 def _freno_apagado():
@@ -1534,7 +1548,7 @@ Disparador: automático (hook PreToolUse del plugin metodo, hooks/hooks.json, ma
            if e else "Etapas: %s." % ", ".join(x["id"] for x in etapas_validas(radar)))
     return ("Antes de abrir la sesión, decidí IA, modelo y esfuerzo con el radar: corré `radar.py ruteo <etapa>` "
             "(mira el cupo de hoy y si conviene otra IA) y agregá al pedido su línea «Ruteo: <IA>/<modelo>/<esfuerzo> porque <motivo>»; "
-            "poné `model` y `effort` iguales. %s Este freno sale una sola vez por sesión." % sug)
+            "poné `model` y `effort` iguales. %s Este freno sale una sola vez por sesión." % sug) + (" " + excepcion_18()).rstrip()
 
 
 # --------------------------------------------------------------------------- #

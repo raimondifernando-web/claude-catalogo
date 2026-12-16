@@ -24,6 +24,11 @@ ordena un programa: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cierre-mudanza.py" <
 `<carpeta>/.claude/cerrando.json`, comprueba cada uno contra los datos que la app guarda en disco y dice qué sigue; si se corta a la mitad,
 `CM estado` muestra el paso exacto. La app NO deja abrir una sesión en una vuelta que empezó otro aviso u otra sesión: por eso la sesión nueva se
 abre **primero**, mientras la vuelta es tuya (tu `/cerrar`). Hacelo ANTES del Paso 0 y de los pasos 1-9:
+0. **Con una hija trabajando no se cierra (regla 7).** `CM congelar` lo mide solo: si alguna sesión que abriste sigue trabajando, da ✗ con su nombre y no congela nada.
+   Decíselo al usuario en una línea («Espero a que termine <título> y cierro»), esperá a que termine su turno (la app te avisa; si tarda, `ScheduleWakeup`) y repetilo.
+   **Nunca uses `detach_session` con una hija para poder cerrar.** Se suelta únicamente la sesión nueva que te reemplaza (punto 2), o una que el usuario te pida soltar por
+   su nombre; las permanentes que ya soltó a propósito no son hijas: no se tocan. Si después de esperar la app no te deja abrir la sesión nueva en esa vuelta, pedile que
+   escriba `/cerrar` otra vez.
 1. `CM congelar` → ✓ (si no detecta tu sesión, pasale `--vieja <id>` con el id de `get_session("self")`). Desde ahora, si otra sesión le escribe a esta, un control automático
    frena el mensaje y le dice que lo deje como carta en la carpeta (`cartas.py dejar …`); la sesión nueva las lee al arrancar.
 2. `start_session`, una sola llamada: `initiation: "user_asked"` (tu `/cerrar` es el pedido), `context: "fresh"`, `use_worktree: false` (la sesión nueva trabaja en la MISMA
@@ -40,8 +45,7 @@ Si `start_session` falla o la app lo rechaza: decí cuál y por qué, corré `CM
 sesiones (las ves en la barra lateral de la app) o copias de trabajo con rama propia, **no se abandonan**.
 1. Llamá `list_sessions` con `{"linked": true}` (herramienta de la app de escritorio; si viene diferida, buscala con
    ToolSearch; en terminal o Cowork no existe: anotá «no aplica»). Si alguna sesión que abriste figura trabajando
-   (no «idle»), **no la cortes**: en el paso 10, `CM hijas` la suelta de esta sesión (`detach_session`) y su informe llega como carta a la sesión nueva. Solo esperás si
-   `cerrar-check` la marca ✗ por trabajo sin guardar.
+   (no «idle»), **no la cortes ni la sueltes: esperá a que termine** (Paso A, punto 0) y leé su informe. El cierre sigue recién ahí.
 2. Si todas están «idle», **leé el último mensaje de cada una y mirá su entrega en el disco** (regla 1) antes de cerrar:
    una hija «idle» puede tener un resultado que nadie revisó.
 3. Corré `git branch --no-merged main` y `git worktree list` en cada repo que tocaste. Cada rama o copia abierta se
@@ -201,7 +205,7 @@ Solo le llega a la persona, en UNA línea y en criollo, lo que **solo ella** pue
    1. `CM guardado` → ✓ (el `REANUDAR.md` es posterior a la congelada, o sea que la sesión nueva no puede leer algo a medias).
    2. `CM hijas` → imprime una acción por cada hija viva y verifica. Ejecutalas vos, sin preguntarle a nadie (el `/cerrar` del usuario es su OK): **terminada** → `archive_session(id)`;
       **esperando** (solo espera un OK o una prueba de la persona) → `SendMessage` a la hija para que deje su pedido y el PR en `PENDIENTES.md` (sin vigilar el PR) y se archive;
-      **trabajando** → `detach_session(id)` y avisarle que su informe lo deje como carta en la carpeta. Una hija con trabajo sin guardar sale con la acción de resolverlo primero
+      **trabajando** (empezó otra vuelta durante el cierre) → esperala y repetí el comando; nunca `detach_session` para poder cerrar. Una hija con trabajo sin guardar sale con la acción de resolverlo primero
       (Paso 0). Repetí el comando hasta ✓. Las hijas **no se heredan**: el REANUDAR no les afirma estado.
    3. `CM archivar` → ✓.
    4. **Recién ahora**, avisale a la sesión nueva con `send_message` de la app (siempre lo permite; confirmá «delivered» o «queued»): «Traspaso listo: ejecutá la skill /arrancar en esta carpeta.»
