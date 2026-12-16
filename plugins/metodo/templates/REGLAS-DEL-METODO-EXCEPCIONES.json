@@ -1,0 +1,10 @@
+{
+  "_que_es": "Qué excepciones a las reglas valen. Cerrada por defecto: lo que no está acá, no vale. La lee scripts/excepciones.py; cambiarla lleva el OK de quien mantiene el método.",
+  "_como": "estilo: reglas donde cada persona decide sola su gusto (número y título exacto). aprobadas: {regla, sello} de pedidos aprobados (excepciones.py sello). computadoras: sello de la Mac de quien mantiene el método (excepciones.py esta-computadora). Nunca el texto del pedido ni de quién es: este archivo es público.",
+  "estilo": {
+    "24": "Llamá a la persona como ELLA pidió",
+    "26": "La forma de cada respuesta importa tanto como el contenido."
+  },
+  "aprobadas": [],
+  "computadoras": []
+}

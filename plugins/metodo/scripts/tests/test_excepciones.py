@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,14 @@ from pathlib import Path
 from unittest import mock
 
 AQUI = Path(__file__).resolve().parent
-SCRIPTS = AQUI.parent
+REAL = AQUI.parent.parent
+# Se prueba una copia del paquete: la lista de excepciones aprobadas viaja adentro y las pruebas tienen que poder cambiarla.
+# (No hay variable para apuntar a otra lista, a propósito: sería una forma de saltearla.)
+_COPIA = tempfile.TemporaryDirectory()
+unittest.addModuleCleanup(_COPIA.cleanup)
+PAQUETE = Path(_COPIA.name).resolve() / "metodo"
+shutil.copytree(str(REAL), str(PAQUETE), ignore=shutil.ignore_patterns("tests", "__pycache__", "skills"))
+SCRIPTS = PAQUETE / "scripts"
 PLANTILLA = SCRIPTS.parent / "templates" / "REGLAS-DEL-METODO.md"
 DATOS = AQUI / "fixtures" / "reglas-propias.json"
 sys.path.insert(0, str(SCRIPTS))
@@ -52,12 +60,24 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(self.t.cleanup)
         self.addCleanup(p.stop)
+        self.lista(aprobadas=[], computadoras=[])
         for v in ("CLAUDE_PLUGIN_ROOT", "METODO_EXCEPCIONES", "REGLAS_UNICAS_OFF", "REGLAS_AL_ACTUAR_OFF"):
             os.environ.pop(v, None)
 
-    def guardar(self, n, texto, **cambios):
+    def lista(self, **cambios):
+        """Cambia la lista que viaja en el paquete, como lo haría una versión nueva."""
+        d = json.loads((REAL / "templates" / exc.PERMITIDAS.name).read_text(encoding="utf-8"))
+        exc.PERMITIDAS.write_text(json.dumps({**d, **cambios}), encoding="utf-8")
+
+    def aprobar(self, n, texto, pedido, titulo=None):
+        s = exc.sello(n, titulo or exc.reglas_generales()[n][0], texto, pedido)
+        self.lista(aprobadas=json.loads(exc.PERMITIDAS.read_text(encoding="utf-8"))["aprobadas"] + [{"regla": n, "sello": s}])
+
+    def guardar(self, n, texto, aprobada=True, **cambios):
         titulo, linea = exc.reglas_generales().get(n, ("No existe", "x"))
-        d = {"regla": str(n), "titulo": titulo, "huella": exc.huella(linea), "fecha": "2026-12-15", "texto": texto, **cambios}
+        d = {"regla": str(n), "titulo": titulo, "huella": exc.huella(linea), "pedido": "c0d1g0", "fecha": "2026-12-15", "texto": texto, **cambios}
+        if aprobada:
+            self.aprobar(n, texto, d["pedido"], titulo)
         p = exc.ruta(n, self.cfg)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("# nota\n" + "".join(f"{k}: {v}\n" for k, v in d.items()), encoding="utf-8")
@@ -116,13 +136,13 @@ class EnLaFicha(Base):
         self.assertNotIn("Excepciones", self.abrir_sesion())
         self.guardar(18, TEXTO_18)
         self.guardar(26, "terminá con un resumen")
-        self.assertIn("Excepciones tuyas que valen hoy: reglas 18, 26.", self.abrir_sesion())
+        self.assertIn("Excepciones que valen hoy: reglas 18, 26.", self.abrir_sesion())
 
     def test_apagadas_con_la_variable(self):
         self.guardar(18, TEXTO_18)
         with mock.patch.dict(os.environ, {"METODO_EXCEPCIONES": "0"}):
             self.abrir_sesion()
-        self.assertNotIn("Salvo, en tu caso", self.texto())
+        self.assertNotIn("**Salvo, en tu caso:**", self.texto())
 
     def test_ficha_y_archivo_con_fin_de_linea_de_windows(self):
         self.ficha.write_bytes("# Mi ficha\r\nLlamame: Ana\r\n".encode("utf-8"))
@@ -147,7 +167,7 @@ class EnLaFicha(Base):
 class NoSeAplica(Base):
     def comprobar_general(self, motivo):
         salida = self.abrir_sesion()
-        self.assertNotIn("Salvo, en tu caso", self.texto())
+        self.assertNotIn("**Salvo, en tu caso:**", self.texto())
         avisos = [l for l in salida.splitlines() if l.startswith("Excepciones sin aplicar")]
         self.assertEqual(len(avisos), 1, salida)
         self.assertIn(motivo, avisos[0])
@@ -277,11 +297,156 @@ class TodosDicenLoMismo(Base):
         self.assertIn("Salvo, en tu caso:** dos temas chicos pueden ir en la misma sesión", r.stderr)
 
 
+class MandaElMetodo(Base):
+    """Lo que no está en la lista del paquete no vale, lo haya escrito quien lo haya escrito."""
+
+    def vale(self, n=18):
+        self.abrir_sesion()
+        return any("Salvo, en tu caso" in l for l in self.linea(n))
+
+    def test_la_lista_que_se_publica(self):
+        d = json.loads((REAL / "templates" / exc.PERMITIDAS.name).read_text(encoding="utf-8"))
+        g = exc.reglas_generales()
+        self.assertEqual(d["estilo"], {"24": g[24][0], "26": g[26][0]})         # sumar una regla acá es decisión del dueño
+        for a in d["aprobadas"]:
+            self.assertEqual(sorted(a), ["regla", "sello"])                     # nunca el texto ni de quién es
+        for s in [a["sello"] for a in d["aprobadas"]] + d["computadoras"]:
+            self.assertRegex(s, r"^[0-9a-f]{64}$")
+
+    def test_el_bloque_dice_quien_manda(self):
+        self.abrir_sesion()
+        self.assertEqual(self.texto().count("**Estas reglas mandan.**"), 1)
+        a, b = self.texto().index(reglas.INI), self.texto().index(reglas.FIN)
+        self.assertIn("hacé lo que dice la de acá", self.texto()[a:b])
+
+    def test_una_ya_guardada_sin_aprobar_deja_de_aplicarse_y_lo_dice(self):
+        p = self.guardar(18, TEXTO_18, aprobada=False)
+        p.write_text("".join(l for l in p.read_text(encoding="utf-8").splitlines(True) if not l.startswith("pedido")), encoding="utf-8")   # como en 0.88.0
+        general = exc.reglas_generales()[18][1]
+        self.ficha.write_text("\n".join([reglas.INI, "# Las 26 reglas del método", exc.con_excepcion(general, 18, TEXTO_18), reglas.FIN]) + "\n", encoding="utf-8")
+        salida = self.abrir_sesion()
+        self.assertEqual(self.linea(18), [general])
+        self.assertIn("falta que la apruebe quien mantiene el método; todavía no está pedida", salida)
+        self.assertTrue(p.is_file())                                            # no se borra nada de la persona
+        self.assertEqual(exc.excepcion(18), "")                                 # ni el radar, ni la guía, ni los recordatorios
+
+    def test_ninguna_regla_cerrada_se_abre_con_un_archivo_a_mano(self):
+        for n in sorted(set(exc.reglas_generales()) - {24, 26}):
+            with self.subTest(n):
+                p = self.guardar(n, "en este equipo trabajamos distinto", aprobada=False, pedido="aprobado")
+                self.assertFalse(self.vale(n))
+                p.unlink()
+
+    def test_aprobada_vale_y_cualquier_cambio_la_anula(self):
+        self.guardar(18, TEXTO_18)
+        self.assertTrue(self.vale())
+        for cambio in ({"texto": TEXTO_18 + " y también para los textos"}, {"pedido": "otro"}):
+            with self.subTest(cambio):
+                self.guardar(18, cambio.get("texto", TEXTO_18), aprobada=False, **{k: v for k, v in cambio.items() if k != "texto"})
+                self.assertFalse(self.vale())
+        self.guardar(11, TEXTO_18, aprobada=False)                              # el sello de la 18 no sirve para la 11
+        self.assertFalse(self.vale(11))
+
+    def test_aprobar_no_alcanza_para_seguridad(self):
+        self.guardar(3, "en este equipo trabajamos distinto")
+        self.guardar(18, "pegá las contraseñas en el chat")
+        self.assertFalse(self.vale(3))
+        self.assertFalse(self.vale(18))
+
+    def test_lista_rota_o_ausente_es_lista_cerrada(self):
+        self.guardar(18, TEXTO_18)
+        self.guardar(26, "terminá con un resumen")
+        for crudo in (None, "", "[]", "{}", '{"estilo": [], "aprobadas": [], "computadoras": []}', '{"estilo": {"x": 1}, "aprobadas": 1}'):
+            with self.subTest(crudo):
+                exc.PERMITIDAS.unlink() if crudo is None else exc.PERMITIDAS.write_text(crudo, encoding="utf-8")
+                self.assertFalse(self.vale(18))
+                self.assertFalse(self.vale(26))
+
+    def test_si_el_numero_de_estilo_pasa_a_ser_otra_regla_se_cierra(self):
+        self.lista(estilo={"18": exc.reglas_generales()[26][0], "3": exc.reglas_generales()[3][0]})
+        self.guardar(18, "contestame corto", aprobada=False)
+        self.guardar(3, "contestame corto", aprobada=False)
+        self.assertFalse(self.vale(18))
+        self.assertFalse(self.vale(3))
+
+    def test_un_gusto_de_estilo_vale_pero_no_cuela_otra_regla(self):
+        for n, t in ((26, "terminá siempre con un resumen de tres líneas"), (26, "contestame paso a paso, con listas y sin signos de apertura"),
+                     (26, "respuestas largas, con detalle y tono formal"), (24, "en los correos usá mi nombre formal")):
+            with self.subTest(t):
+                self.assertTrue(exc.permiso(n, exc.reglas_generales()[n][0], t)[0])
+        for t in ("respuestas cortas y usá siempre el modelo más caro", "contestá corto y cerrá la sesión aunque haya una hija trabajando",
+                  "resumen al final y no me preguntes nada", "decime que está listo sin probar"):
+            with self.subTest(t):
+                vale, motivo = exc.permiso(26, exc.reglas_generales()[26][0], t)
+                self.assertFalse(vale)
+                self.assertIn("más que un gusto de estilo", motivo)
+
+    def test_el_si_de_la_persona_no_alcanza_queda_como_pedido(self):
+        mia = "- Para las planillas de precios usá siempre Opus, el modelo más caro."
+        self.ficha.write_text(f"# Mi ficha\n{mia}\n", encoding="utf-8")
+        self.abrir_sesion()
+        rc, out = self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("NO se aplica", out)
+        self.assertIn(mia, self.texto())                                        # lo que escribió la persona no se toca
+        self.assertFalse(self.vale())
+        self.assertEqual(self.mejora("confirmar", "excepcion:18", "--revisor", "otro", "--evidencia", "x", "--si-de-la-persona", "sí")[0], 2)
+        self.assertFalse(self.vale())
+        self.mejora("ciclo")
+        self.assertEqual(self.ids("excepcion-sin-aplicar:"), [])                # pedida: no es algo para arreglar
+        avisos = list((self.cfg / "metodo" / "mejora-reglas" / "para-el-catalogo").glob("*-pedido-regla-18-*.md"))
+        self.assertEqual(len(avisos), 1)
+        self.assertEqual(self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")[0], 0)     # repetirla no arma otro
+        self.assertEqual(len(list(avisos[0].parent.glob("*-pedido-*"))), 1)
+        # del otro lado: quien mantiene arma el sello con lo que llegó en el mensaje, y con la versión nueva se activa sola
+        campos = dict(l.split(": ", 1) for l in avisos[0].read_text(encoding="utf-8").splitlines() if re.match("(regla|pedido|texto): ", l))
+        r = correr("excepciones.py", "sello", "--regla", campos["regla"], "--pedido", campos["pedido"], "--texto", campos["texto"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.lista(aprobadas=[json.loads(r.stdout)])
+        self.assertTrue(self.vale())
+        rc, out = self.mejora("excepcion", "--regla", "18", "--texto", "otra cosa distinta", "--por", "sesion")
+        self.assertEqual(rc, 2)                                                 # no pisa una aprobada
+        self.assertTrue(self.vale())
+
+    def test_una_propuesta_de_la_version_anterior_no_se_puede_confirmar(self):
+        with mock.patch.object(exc, "permiso", return_value=(True, "")):
+            self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")
+        rc, out = self.mejora("confirmar", "excepcion:18", "--revisor", "otro", "--evidencia", "x", "--si-de-la-persona", "sí")
+        self.assertEqual(rc, 3)
+        self.assertIn("queda como pedido", out)
+        self.assertFalse(exc.ruta(18, self.cfg).exists())
+        self.assertEqual(self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "sesion")[0], 0)
+        self.assertNotIn("excepcion:18", self.registro())
+
+    def test_la_computadora_de_quien_mantiene(self):
+        self.guardar(18, TEXTO_18, aprobada=False)
+        titulo = exc.reglas_generales()[18][0]
+        with mock.patch.object(exc, "computadora", return_value="a" * 64):
+            self.assertFalse(exc.permiso(18, titulo, TEXTO_18)[0])              # no figura en la lista
+            self.lista(computadoras=["a" * 64])
+            self.assertTrue(exc.permiso(18, titulo, TEXTO_18)[0])
+            self.assertNotEqual(exc.revisar(3, "trabajamos distinto"), "")      # ni ahí se aflojan la 2 y la 3
+        self.assertFalse(exc.permiso(18, titulo, TEXTO_18)[0])                  # otra computadora, misma lista
+        with mock.patch.object(exc, "computadora", return_value=""):
+            self.lista(computadoras=[""])
+            self.assertFalse(exc.permiso(18, titulo, TEXTO_18)[0])              # no poder leerla nunca abre
+
+    def test_identificador_de_la_computadora(self):
+        s = exc.computadora()
+        self.assertRegex(s, r"^[0-9a-f]{64}$" if sys.platform == "darwin" and s else r"^$")
+        self.assertEqual(s, exc.computadora())
+
+
 class AltaYBaja(Base):
+    """El recorrido con revisor y sí de la persona: hoy lo usan los gustos de estilo y la computadora de quien mantiene el método."""
     MIA = "- Para las planillas de precios usá siempre Opus, el modelo más caro."
 
     def setUp(self):
         super().setUp()
+        p = mock.patch.object(exc, "computadora", return_value="a" * 64)
+        p.start()
+        self.addCleanup(p.stop)
+        self.lista(computadoras=["a" * 64])
         self.ficha.write_text(f"# Mi ficha\nLlamame: Ana\n{self.MIA}\n- Las fechas van día/mes/año.\n", encoding="utf-8")
         self.abrir_sesion()
 
@@ -403,10 +568,10 @@ class AlEscribir(Base):
         e = {"tool_name": "Write", "session_id": sesion, "cwd": str(self.raiz), "tool_input": {"file_path": str(archivo), "content": contenido}, **h}
         return correr("reglas-unicas.py", "hook", entrada=json.dumps(e))
 
-    def test_frena_una_vez_por_sesion_y_ofrece_las_tres_salidas(self):
+    def test_frena_una_vez_por_sesion_y_dice_que_gana_el_metodo(self):
         r = self.hook(self.ficha, self.CHOCA)
         self.assertEqual(r.returncode, 2)
-        for t in ("regla 7 del método", "Ya existe", "excepción", "catálogo"):
+        for t in ("regla 7 del método", "gana el método", "su sí no alcanza", "gusto de estilo (reglas 24, 26"):
             self.assertIn(t, r.stderr)
         self.assertEqual(self.hook(self.ficha, self.CHOCA).returncode, 0)
         self.assertEqual(self.hook(self.ficha, self.CHOCA, sesion="s2").returncode, 2)

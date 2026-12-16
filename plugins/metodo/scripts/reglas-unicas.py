@@ -26,8 +26,8 @@ Solo mira las líneas nuevas o cambiadas; una línea que describe sin ordenar (�
 propósito termina en `<!-- ia-ok: motivo -->`.
 
 Tercera revisión (mismo hook): una regla TUYA que toca el tema de una regla del método, escrita en tu ficha global o en tus
-rules/, frena UNA vez por sesión y por regla, y ofrece tres salidas: ya existe, es una excepción tuya (va en la misma línea de
-la regla, ver excepciones.py) o es un pedido para el catálogo. Busca palabras, no entiende significados: puede avisar de más
+rules/, frena UNA vez por sesión y por regla: si ya existe no se repite, si contradice gana el método (y se puede pedir un cambio,
+ver excepciones.py), si suma se escribe. Busca palabras, no entiende significados: puede avisar de más
 y una contradicción dicha con otras palabras se le escapa. Por eso pregunta y, al reintentar, deja pasar.
 
 Uso:
@@ -150,8 +150,8 @@ def mensaje_ordenes(lineas: list) -> str:
     for _n, l in lineas[:3]:
         out.append("  • «" + (l[:110] + ("…" if len(l) > 110 else "")) + "»")
     out.append("Qué hacer: escribí la regla sin el nombre («lo decide el radar», `radar.py ruteo …`). Si la orden por nombre es a "
-               "propósito, terminá la línea con `<!-- ia-ok: motivo -->`; si es una preferencia de la persona que cambia la regla 18, va como "
-               "excepción (`mejora-reglas.py excepcion --regla 18 …`). No se guardó el cambio.")
+               "propósito, terminá la línea con `<!-- ia-ok: motivo -->`; si contradice la regla 18 gana el método, y cambiarla "
+               "se pide (`mejora-reglas.py excepcion --regla 18 …`). No se guardó el cambio.")
     return "\n".join(out)
 
 
@@ -447,7 +447,7 @@ def puerta_cerrada(h: dict, p: Path, cfg: Path) -> str:
         return ""
     if donde.startswith(str(base / "metodo" / "excepciones").lower() + os.sep):
         return ("Una excepción a una regla del método no se escribe a mano: entra en la ficha de todas las sesiones. Va por "
-                "`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`, con el sí de la persona y un revisor. "
+                "`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`, que la deja como pedido o, si es un gusto de estilo, espera el sí de la persona. Escrita a mano no vale. "
                 "Para sacarla: `mejora-reglas.py quitar-excepcion N`.")
     if donde == str(base / "metodo" / "no-entrena.txt").lower():
         actual = leer(p) if p.is_file() else ""
@@ -462,18 +462,18 @@ def puerta_cerrada(h: dict, p: Path, cfg: Path) -> str:
 def mensaje_choques(lista: list) -> str:
     import excepciones
     generales = excepciones.reglas_generales()
-    out = ["Esta regla toca un tema que el método ya cubre. Dos textos sobre lo mismo se contradicen y Claude puede seguir cualquiera:"]
+    out = ["Esta regla toca un tema que el método ya cubre. Si lo contradice, gana el método aunque quede escrita:"]
     for n, l in lista[:4]:
         out.append(f"  • «{l[:110]}{'…' if len(l) > 110 else ''}»\n    regla {n} del método: {generales.get(n, ('', ''))[0]}")
-    out.append("Compará los dos textos enteros y elegí una salida (si hay duda, preguntale a la persona en una línea):\n"
-               "  1. Ya existe: la regla del método dice lo mismo → no la escribas.\n"
-               "  2. Es una excepción de la persona → `mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`: queda en la misma "
-               "línea de la regla, no como otro texto.\n"
-               "  3. Está mal la regla del método para todos → `mejora-reglas.py anotar … --origen paquete` (va como pedido al catálogo, "
-               "sale de esta computadora: sin nombres ni datos de clientes).")
+    propias = ", ".join(str(n) for n in sorted(excepciones.permitidas()["estilo"])) or "ninguna"
+    out.append("Compará los dos textos enteros:\n"
+               "  1. Dice lo mismo → no la escribas.\n"
+               "  2. Contradice → no la escribas, y decile a la persona que vale la del método. Si la necesita, se pide: `mejora-reglas.py "
+               "excepcion --regla N --texto \"…\" --por \"…\"`. No se aplica hasta que la apruebe quien mantiene el método; su sí no alcanza.\n"
+               f"  3. Es un gusto de estilo (reglas {propias}: cómo llamarla, forma de las respuestas) → el mismo comando, y vale con su sí.")
     if any(n in excepciones.SIN_EXCEPCION for n, _ in lista):
         out.append("Las reglas 2 (claves) y 3 (confirmar lo irreversible) no admiten excepción: se pueden reforzar, no aflojar.")
-    out.append("Si al compararlas no chocan (es de otro tema o suma algo), reintentá igual: en esta sesión no te vuelve a frenar por esa regla.")
+    out.append("Si no contradice (es de otro tema, es propio de su empresa o suma algo), reintentá igual: en esta sesión no te vuelve a frenar por esa regla.")
     return "\n".join(out)
 
 

@@ -22,10 +22,10 @@ ajuste y, recién con el sí del revisor, se escribe en <config>/rules/metodo-lo
 carga en todas las sesiones y el paquete nunca toca) y queda el aviso para el catálogo en
 <config>/metodo/mejora-reglas/para-el-catalogo/. Descartar un falso positivo también pasa por el revisor.
 
-Una EXCEPCIÓN tuya a una regla numerada no es una nota suelta: `excepcion --regla N` la guarda en
-<config>/metodo/excepciones/regla-N.md y reglas.py la pone en la misma línea de la regla, para que no queden dos textos que se
-contradicen. Pide tu sí, un revisor, y sacar de tu ficha la regla vieja que decía lo mismo (con copia previa). Las reglas 2 y 3
-(claves, confirmar lo irreversible) no admiten excepción. `quitar-excepcion N` vuelve a la regla general.
+Si una regla tuya contradice una del método, gana el método. `excepcion --regla N` guarda en <config>/metodo/excepciones/regla-N.md:
+- un gusto de estilo (cómo llamarte, forma de las respuestas): vale con tu sí y un revisor, en la misma línea de la regla;
+- cualquier otra regla: queda como PEDIDO y no se aplica hasta que lo apruebe quien mantiene el método (ver excepciones.py).
+Las reglas 2 y 3 (claves, confirmar lo irreversible) no admiten excepción. `quitar-excepcion N` vuelve a la regla general.
 
 Nunca edita solo una ficha ni una regla (arreglar es juzgar, no medir). No usa red ni IA. Solo biblioteca estándar.
 
@@ -47,6 +47,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 import tempfile
 import time
@@ -373,6 +374,8 @@ def choques(cfg: Path):
         h["lineas"] = claves
         hall.append(h)
     for e in exc.leer_todas(cfg):
+        if e["espera"] and e["pedido"]:
+            continue                    # pedida y sin respuesta: no hay nada que arreglar en esta computadora
         if not e["aplica"]:
             hall.append(hallazgo("excepcion-sin-aplicar:" + h8(e["ruta"].name + e["motivo"]),
                                  f"Tu excepción de {e['ruta'].name} no se está aplicando: {e['motivo'] or 'nombre de archivo inválido'}",
@@ -698,8 +701,8 @@ def cmd_descartar(a) -> int:
 
 CABECERA_LOCAL = ("# Ajustes locales al método\n\nDisparador: automático — Claude Code carga este archivo en todas las sesiones "
                   "(regla de usuario sin `paths:`). Lo escribe `mejora-reglas.py` solo después del sí del revisor; el paquete "
-                  "`metodo` nunca lo pisa.\nAcá van notas tuyas que suman. Si querés CAMBIAR una regla numerada del método, pedilo como "
-                  "excepción (`mejora-reglas.py excepcion --regla N`): queda en la misma línea de la regla y no se contradicen.\n")
+                  "`metodo` nunca lo pisa.\nAcá van notas tuyas que suman. Si una contradice una regla numerada del método, gana el método; "
+                  "para cambiarla se pide (`mejora-reglas.py excepcion --regla N`).\n")
 COPIAS_LOCALES = 5
 
 
@@ -767,7 +770,7 @@ def _sin_vineta(linea: str) -> str:
 
 
 def cmd_excepcion(a) -> int:
-    """Propone una excepción a una regla numerada. No escribe nada todavía: falta el sí de la persona y el revisor."""
+    """Un gusto de estilo queda propuesto (falta el sí de la persona y el revisor); lo demás queda como pedido, sin aplicarse."""
     cfg, n, texto = config_dir(), a.regla, " ".join(a.texto.split())
     generales = exc.reglas_generales()
     if n not in generales:
@@ -777,6 +780,9 @@ def cmd_excepcion(a) -> int:
     if motivo:
         print(f"Esa excepción no se puede guardar: {motivo} ✗")
         return 2
+    vale, motivo = exc.permiso(n, generales[n][0], texto)
+    if not vale:
+        return guardar_pedido(cfg, n, texto, generales[n], motivo)
     saca = [s for s in (a.saca or []) if s.strip()]
     for s in saca:
         donde = _ubicar(cfg, s)
@@ -811,6 +817,42 @@ def cmd_excepcion(a) -> int:
     return 0
 
 
+def _texto_de_excepcion(n: int, titulo: str, huella: str, texto: str, pedido: str = "") -> str:
+    return (f"# Excepción a la regla {n} del método. La escribe mejora-reglas.py; para sacarla: quitar-excepcion {n}\n"
+            f"regla: {n}\ntitulo: {titulo}\nhuella: {huella}\n" + (f"pedido: {pedido}\n" if pedido else "") + f"fecha: {hoy()}\ntexto: {texto}\n")
+
+
+def guardar_pedido(cfg: Path, n: int, texto: str, general: tuple, motivo: str) -> int:
+    """Guarda el pedido (no se aplica) y deja el texto para mandarlo. Las reglas escritas por la persona no se tocan."""
+    destino = exc.ruta(n, cfg)
+    if destino.is_symlink() or destino.parent.is_symlink():
+        print("La carpeta de excepciones es un enlace ✗")
+        return 2
+    with Candado():
+        hay = next((e for e in exc.leer_todas(cfg) if e["ruta"].name == destino.name), None)
+        if hay and hay["aplica"]:
+            print(f"La regla {n} ya tiene una excepción que vale. Para pedir otra, sacá esa primero: quitar-excepcion {n} ✗")
+            return 2
+        if hay and hay["espera"] and hay["pedido"] and hay["texto"] == texto:
+            print(f"Ese pedido ya está hecho y {motivo}. Mientras tanto vale la regla general ✓")
+            return 0
+        codigo = secrets.token_hex(8)
+        if destino.is_file():
+            marca = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            escribir_atomico(destino.with_name(destino.name + ".antes-" + marca), leer(destino))
+        escribir_atomico(destino, _texto_de_excepcion(n, general[0], exc.huella(general[1]), texto, codigo))
+        aviso = carpeta() / "para-el-catalogo" / f"{hoy()}-pedido-regla-{n}-{codigo}.md"
+        escribir_atomico(aviso, f"# Pedido de excepción a la regla {n} ({general[0]})\n\nANTES DE MANDARLO: revisá que no lleve datos tuyos o "
+                                f"de tus clientes.\nregla: {n}\npedido: {codigo}\ntexto: {texto}\n")
+        reg = cargar()
+        if reg.pop(f"excepcion:{n}", None):        # una propuesta vieja de la misma regla ya no tiene a quién esperar
+            guardar(reg)
+    _poner_al_dia()
+    print(f"Pedido guardado ✓ — NO se aplica: {motivo}. Mientras tanto vale la regla general {n}, también sobre lo que la persona tenga escrito.")
+    print(f"Para mandarlo: /metodo:buzon, si está configurado, con el texto de {mostrar(aviso)}. Si lo aprueban, se activa solo con una actualización.")
+    return 0
+
+
 def escribir_excepcion(e: dict) -> str:
     """Guarda la excepción, saca de las reglas de la persona la línea que decía lo mismo (con copia) y pone al día la ficha.
     Devuelve '' o el motivo por el que no tocó nada."""
@@ -824,6 +866,8 @@ def escribir_excepcion(e: dict) -> str:
     generales = exc.reglas_generales()
     if n not in generales or exc.huella(generales[n][1]) != e["huella"]:
         return "la regla cambió desde que se propuso: volvé a proponerla con el texto nuevo a la vista"
+    if not exc.permiso(n, generales[n][0], e["texto"])[0]:
+        return f"esa regla no admite una excepción propia: repetí `excepcion --regla {n}` y queda como pedido"
     import reglas
     with reglas.candado_ficha(cfg, 5) as libre:      # el mismo candado del armador: nadie cambia la ficha entre leerla y escribirla
         motivo = _guardar_excepcion(cfg, n, e, destino) if libre else "otra sesión está escribiendo tu ficha: probá de nuevo"
@@ -855,8 +899,7 @@ def _guardar_excepcion(cfg: Path, n: int, e: dict, destino: Path) -> str:
         escribir_atomico(p.with_name(p.name + ".antes-excepcion-" + marca), textos[p])
     if destino.is_file():
         escribir_atomico(destino.with_name(destino.name + ".antes-" + marca), leer(destino))
-    escribir_atomico(destino, f"# Excepción tuya a la regla {n} del método. La escribe mejora-reglas.py; para sacarla: quitar-excepcion {n}\n"
-                              f"regla: {n}\ntitulo: {e['titulo_regla']}\nhuella: {e['huella']}\nfecha: {hoy()}\ntexto: {e['texto']}\n")
+    escribir_atomico(destino, _texto_de_excepcion(n, e["titulo_regla"], e["huella"], e["texto"]))
     for p, quita in cambios.items():      # después de guardar la excepción: si algo se corta, la regla vieja no se pierde
         escribir_atomico(p, "".join(l for i, l in enumerate(textos[p].splitlines(keepends=True)) if i not in quita), p.stat().st_mode & 0o777)
     return ""
@@ -877,7 +920,7 @@ def _poner_al_dia() -> None:
 def cmd_excepciones(a) -> int:
     todas = exc.leer_todas(config_dir())
     for e in todas:
-        estado = "vale" if e["aplica"] else "NO se aplica: " + (e["motivo"] or "nombre de archivo inválido")
+        estado = "vale" if e["aplica"] else "NO se aplica, vale la regla general: " + (e["motivo"] or "nombre de archivo inválido")
         print(f"regla {e['regla']} · {estado}{' · la regla cambió después: releela' if e['cambio'] else ''}\n    {e['texto'] if e['aplica'] else mostrar(e['ruta'])}")
     if not todas:
         print("Sin excepciones: valen todas las reglas del método" + (" (apagadas con METODO_EXCEPCIONES=0)." if exc.apagadas() else "."))

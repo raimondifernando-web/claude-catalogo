@@ -9,10 +9,20 @@ Prueba de disparo: tests/test_excepciones.py.
 Dónde vive una excepción: <config de Claude>/metodo/excepciones/regla-<N>.md, un archivo por regla. NO vive en rules/:
 Claude Code carga esa carpeta solo y le llegarían las dos versiones por separado, que es el problema que esto resuelve.
 
-Formato (lo escribe `mejora-reglas.py excepcion`, después de tu sí y de un revisor):
+Quién decide (manda el método):
+- Tus gustos de estilo (las reglas de «estilo» en templates/REGLAS-DEL-METODO-EXCEPCIONES.json): con tu sí y un revisor.
+- Todo lo demás: lo aprueba quien mantiene el método. Mientras tanto el archivo queda como pedido y NO se aplica.
+- Aprobar es sumar a esa lista, que viaja en el paquete, el sello del pedido (sha256 de código + regla + título + texto). El
+  catálogo es público: el sello no muestra el texto ni de quién es. Sin sello en la lista instalada, no vale. La lista está
+  cerrada por defecto: si falta, está rota o la regla no figura, no se puede.
+- La computadora de quien mantiene el método se reconoce por el sello de su identificador de fábrica, en la misma lista: no hay
+  archivo ni variable que copiar.
+
+Formato (lo escribe `mejora-reglas.py excepcion`):
     regla: 18
     titulo: <título de la regla cuando la pediste>
     huella: <huella del texto de la regla cuando la pediste>
+    pedido: <código al azar, si hace falta aprobación>
     fecha: AAAA-MM-DD
     texto: <tu excepción, en una línea>
 
@@ -22,16 +32,22 @@ Qué se cuida:
 - El texto se limpia: una línea, con tope, sin marcas del bloque, comentarios HTML ni importaciones con @.
 - Las reglas 2 y 3 no admiten excepción, y SEGURIDAD lista las partes de seguridad que viven dentro de otras reglas.
 Límite honesto: es texto que Claude lee, no un candado. Los frenos que sí son programa (claves, skills de afuera,
-historia de git) no leen excepciones. Los filtros de texto buscan palabras: se les puede escapar una frase dicha de otra forma;
+historia de git) no leen excepciones. Quien edite el paquete instalado en su computadora puede saltearse la lista, ahí y hasta la próxima actualización. Los filtros de texto buscan palabras: se les puede escapar una frase dicha de otra forma;
 por eso cada excepción lleva además el cierre con el límite, un revisor y el sí de la persona. Se apaga con METODO_EXCEPCIONES=0. Solo lee. Solo biblioteca estándar.
 """
+import argparse
 import hashlib
+import json
 import os
 import re
+import subprocess
+import sys
 import unicodedata
 from pathlib import Path
 
 PLANTILLA = Path(__file__).resolve().parent.parent / "templates" / "REGLAS-DEL-METODO.md"
+PERMITIDAS = PLANTILLA.with_name("REGLAS-DEL-METODO-EXCEPCIONES.json")   # ese nombre ya es zona sensible: cambiarla lleva el OK del dueño
+ESPERA = "falta que la apruebe quien mantiene el método"
 TOPE = 300                  # caracteres de una excepción: es un ajuste, no otra regla
 TOPE_ARCHIVO = 4000
 TOPE_LINEA = 1500           # cuánto se mira de una regla de la persona: el freno corre en cada edición y no puede demorar
@@ -113,6 +129,49 @@ def reglas_generales(plantilla=None) -> dict:
     return out
 
 
+def permitidas() -> dict:
+    """La lista del paquete: {estilo: {número: título}, aprobadas: {sellos}, computadoras: {sellos}}. Ante cualquier duda, cerrada."""
+    sellos = lambda v: {x for x in v if isinstance(x, str) and re.match(r"^[0-9a-f]{64}\Z", x)} if isinstance(v, list) else set()
+    try:
+        d = json.loads(PERMITIDAS.read_text(encoding="utf-8"))
+        return {"estilo": {int(n): _normal(t) for n, t in d["estilo"].items() if int(n) not in SIN_EXCEPCION},
+                "aprobadas": sellos([a.get("sello") for a in d["aprobadas"]]), "computadoras": sellos(d["computadoras"])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"estilo": {}, "aprobadas": set(), "computadoras": set()}
+
+
+def sello(n: int, titulo: str, texto: str, pedido: str) -> str:
+    return hashlib.sha256(json.dumps([int(n), _normal(titulo), _normal(texto), pedido]).encode("utf-8")).hexdigest()
+
+
+def computadora() -> str:
+    """Sello del identificador de fábrica de esta Mac; '' en otro sistema. Se lee acá y no sale de acá."""
+    if sys.platform != "darwin":
+        return ""
+    try:
+        r = subprocess.run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=5)
+        m = re.search(rb'"IOPlatformUUID" = "([0-9A-Fa-f-]{36})"', r.stdout)
+        return hashlib.sha256(b"metodo-mantiene:" + m.group(1).upper()).hexdigest() if m else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def permiso(n: int, titulo: str, texto: str, pedido: str = "") -> tuple:
+    """(True, '') si esa excepción vale en esta computadora; (False, motivo) si no. Las reglas 2 y 3 ya las cortó revisar()."""
+    lista, ajenas = permitidas(), []
+    if pedido and sello(n, titulo, texto, pedido) in lista["aprobadas"]:
+        return True, ""
+    if lista["estilo"].get(int(n)) == _normal(titulo):
+        t = re.sub(r"paso\s+a\s+paso", "", _normal(texto), flags=re.I)        # forma de contestar, no la regla 17
+        ajenas = [k for k, r in _TEMAS.items() if k not in lista["estilo"] and r.search(t)]
+        if not ajenas:
+            return True, ""
+    if lista["computadoras"] and computadora() in lista["computadoras"]:
+        return True, ""
+    return False, ESPERA + (" (es más que un gusto de estilo: toca la regla {})".format(ajenas[0]) if ajenas else "")
+
+
 def revisar_texto(texto) -> str:
     """'' si el texto sirve para insertarlo en la línea de la regla; si no, el motivo en criollo."""
     t = str(texto or "")
@@ -158,7 +217,7 @@ def _leer(p: Path) -> dict:
     for l in t.splitlines():
         if not l.strip() or l.startswith("#"):
             continue
-        m = re.match(r"^(regla|titulo|huella|fecha|texto)\s*:\s*(.*?)\s*$", l)
+        m = re.match(r"^(regla|titulo|huella|pedido|fecha|texto)\s*:\s*(.*?)\s*$", l)
         if not m or m.group(1) in d:
             raise ValueError("está mal formado")
         d[m.group(1)] = m.group(2)
@@ -168,7 +227,7 @@ def _leer(p: Path) -> dict:
 
 
 def leer_todas(cfg=None, plantilla=None) -> list:
-    """Una ficha por archivo: {regla, texto, fecha, ruta, aplica, motivo, cambio}. No escribe ni falla nunca."""
+    """Una ficha por archivo: {regla, texto, fecha, pedido, ruta, aplica, espera, motivo, cambio}. No escribe ni falla nunca."""
     if apagadas():
         return []
     try:
@@ -178,11 +237,11 @@ def leer_todas(cfg=None, plantilla=None) -> list:
     generales, out = reglas_generales(plantilla), []
     for p in archivos:
         m = re.match(r"^regla-([1-9][0-9]{0,2})\.md$", p.name)
-        e = {"regla": int(m.group(1)) if m else 0, "texto": "", "fecha": "", "ruta": p, "aplica": False, "motivo": "", "cambio": ""}
+        e = {"regla": int(m.group(1)) if m else 0, "texto": "", "fecha": "", "pedido": "", "ruta": p, "aplica": False, "espera": False, "motivo": "", "cambio": ""}
         out.append(e)
         try:
             d = _leer(p)
-            e.update(texto=d["texto"], fecha=d.get("fecha", ""))
+            e.update(texto=d["texto"], fecha=d.get("fecha", ""), pedido=d.get("pedido", ""))
             n = e["regla"]
             if d["regla"] != str(n):
                 raise ValueError("el nombre del archivo y la regla no coinciden")
@@ -196,6 +255,10 @@ def leer_todas(cfg=None, plantilla=None) -> list:
                 otra = [k for k, (t, _) in generales.items() if t == _normal(d["titulo"])]
                 raise ValueError("el número {} hoy es otra regla; la tuya ahora es la {}".format(n, otra[0]) if otra else
                                  "cambió el título de la regla {}: releela y volvé a pedir la excepción si sigue sirviendo".format(n))
+            vale, motivo = permiso(n, titulo, d["texto"], d.get("pedido", ""))
+            if not vale:
+                e["espera"] = True
+                raise ValueError(motivo if d.get("pedido") else motivo + "; todavía no está pedida")
             e["aplica"] = True
             if d["huella"] != huella(linea):
                 e["cambio"] = huella(linea)
@@ -260,7 +323,7 @@ def linea_de_aviso(todas: list) -> str:
 def linea_de_vigentes(todas: list) -> str:
     """Una sola línea con las que sí valen: una excepción nunca se aplica en silencio."""
     n = [str(e["regla"]) for e in todas if e["aplica"]]
-    return "Excepciones tuyas que valen hoy: regla{} {}.".format("s" if len(n) > 1 else "", ", ".join(n)) if n else ""
+    return "Excepciones que valen hoy: regla{} {}.".format("s" if len(n) > 1 else "", ", ".join(n)) if n else ""
 
 
 # ───────────── ¿esta línea toca un tema del método? (freno al escribir y medición diaria) ─────────────
@@ -309,3 +372,34 @@ def temas(texto: str) -> list:
     if len(t) < 12 or not ORDEN.search(t):
         return []
     return [n for n, r in _TEMAS.items() if r.search(t)]
+
+
+def main(argv=None) -> int:
+    """Para quien mantiene el método: arma lo que se suma a la lista del paquete. No escribe nada."""
+    p = argparse.ArgumentParser(description="Sellos para templates/REGLAS-DEL-METODO-EXCEPCIONES.json.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("sello", help="la línea que aprueba un pedido")
+    s.add_argument("--regla", type=int, required=True)
+    s.add_argument("--pedido", required=True)
+    s.add_argument("--texto", required=True)
+    sub.add_parser("esta-computadora", help="el sello de esta Mac, para la lista «computadoras»")
+    a = p.parse_args(argv)
+    if a.cmd == "esta-computadora":
+        print(computadora() or "No pude leer el identificador de esta computadora (solo Mac) ✗")
+        return 0 if computadora() else 2
+    generales = reglas_generales()
+    motivo = revisar(a.regla, a.texto) or ("" if a.regla in generales else "esa regla no existe")
+    if motivo:
+        print("No se puede aprobar: {} ✗".format(motivo))
+        return 2
+    print(json.dumps({"regla": a.regla, "sello": sello(a.regla, generales[a.regla][0], a.texto, a.pedido)}))
+    return 0
+
+
+if __name__ == "__main__":
+    for _f in (sys.stdout, sys.stderr):
+        try:
+            _f.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    sys.exit(main())
