@@ -345,6 +345,7 @@ class MandaElMetodo(Base):
             self.assertEqual(sorted(a), ["regla", "sello"])                     # nunca el texto ni de quién es
         for s in [a["sello"] for a in d["aprobadas"]] + d["computadoras"]:
             self.assertRegex(s, r"^[0-9a-f]{64}$")
+        self.assertTrue(d["computadoras"])                                      # vacía, la línea MANDA no llegaría a nadie
 
     def test_el_bloque_dice_quien_manda(self):
         self.abrir_sesion()

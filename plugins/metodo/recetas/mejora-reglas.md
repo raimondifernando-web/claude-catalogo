@@ -50,7 +50,8 @@ La lista está en `templates/REGLAS-DEL-METODO-EXCEPCIONES.json`, cerrada por de
 1. **Aprobar un pedido:** `python3 scripts/excepciones.py sello --regla <N> --pedido <código> --texto "<texto exacto>"`. Muestra la regla con el texto entero: leelo, el filtro solo busca palabras. La última línea se suma a `aprobadas`. El catálogo es público: va la huella, nunca el texto ni de quién es.
 2. **Retirar una aprobación:** sacá esa línea. Con la próxima actualización vuelve la regla general.
 3. **Tu computadora:** `python3 scripts/excepciones.py mantiene` genera un valor al azar en `~/.claude/metodo/quien-mantiene.key` (solo lo lee tu usuario; se niega a crearlo si un respaldo en git lo subiría) y muestra **solo su huella**, que se suma a `computadoras`. Ahí valen tus excepciones, con tu sí y un revisor, y tu ficha no lleva la línea «Estas reglas mandan». Se hace **antes** de publicar: con `computadoras` vacía, esa línea no se pone en ninguna ficha.
-4. **Cambiar el valor:** `mantiene --otro` suma uno; publicá la huella nueva y después sacá la línea vieja del archivo y de la lista.
+4. **Computadora nueva, o se perdió el archivo:** el valor no se recupera ni hace falta. Corré `mantiene` en esa computadora, sumá la huella nueva a `computadoras` y publicá. Si la vieja ya no se usa, sacá su huella en el mismo cambio. Hasta que llegue esa versión, ahí tu computadora es como la de cualquiera: aparece la línea «Estas reglas mandan», tus excepciones quedan en pausa y tus recordatorios con el mismo nombre que uno del paquete no salen. Nada se borra; vuelve solo con la actualización. Lo mismo pasa en una sesión en la nube, que no tiene el archivo.
+5. **Cambiar el valor:** `mantiene --otro` suma uno; publicá la huella nueva y después sacá la línea vieja del archivo y de la lista.
 
 ## Qué detecta
 
