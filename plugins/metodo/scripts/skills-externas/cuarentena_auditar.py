@@ -324,10 +324,13 @@ def auditar(skill_dir, lock, rep, piezas):
     # 3) auditor oficial nuestro (lee cada hallazgo contra el propósito: acá solo se listan)
     salida = re.sub(r"\x1b\[[0-9;]*m", "", sh([sys.executable if os.name == "nt" else "python3", "-I", str(AUDITOR), str(skill_dir)])) if AUDITOR else ""
     veredicto = re.search(r"Verdict:\s*(\S+\s*\S*)", salida)
-    hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (\S+?)(?::(\d+))?\s*$", salida, re.M)
-    if os.name == "nt" and not (AUDITOR and veredicto):   # falla cerrado: sin el auditor, nada sale como «limpia»
-        leer.append("el auditor de seguridad no dio su veredicto: leela entera antes de decidir")
+    hall = re.findall(r"^(?:🔴|🟡) (\w+) \[([A-Z-]+)\] (.+?)(?::(\d+))?\s*$", salida, re.M)
     hall_txt = [f"{sev} {cat} en {Path(f).name}{':' + l if l else ''}" for sev, cat, f, l in hall]
+    # Falla cerrado: lo que el auditor no aprueba se lee, aunque un hallazgo no se haya podido listar abajo.
+    if AUDITOR and veredicto and "PASS" not in veredicto.group(1):
+        leer.append("el auditor no la aprobó: correlo aparte y leé cada hallazgo" if not hall_txt else "el auditor no la aprobó: leé sus hallazgos")
+    elif not veredicto and (AUDITOR or os.name == "nt"):
+        leer.append("el auditor de seguridad no dio su veredicto: leela entera antes de decidir")
     # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
     exe, motivo = skillspector()
     if exe:
@@ -388,6 +391,9 @@ def main():
     for d in dirs:
         print(auditar(d, lock, rep, piezas) + "\n")
     enl = enlaces_borrados()
+    base = os.environ.get("CUARENTENA_GITHUB_BASE")
+    if base:
+        print(f"### ⚠ Origen cambiado\n- CUARENTENA_GITHUB_BASE está puesta (es solo para pruebas): «owner/repo» no se bajó de GitHub sino de {escapar(base)}\n")
     if enl:
         print("### ⛔ Enlaces simbólicos que traía la fuente (borrados antes de copiar; el CLI los habría desreferenciado)")
         for ruta, destino in enl:

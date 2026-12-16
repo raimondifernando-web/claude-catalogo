@@ -6,16 +6,18 @@ Por qué no alcanza `env -i`: Windows guarda la carpeta personal y los temporale
 LOCALAPPDATA, HOMEDRIVE/HOMEPATH, TEMP/TMP), y si faltan el sistema devuelve las REALES. Acá se arma el entorno entero, con todas
 apuntando a la cuarentena, y `comprobar` lo verifica desde adentro ANTES de bajar nada: si una sola variable sobra, falta o apunta
 afuera, sale con error y la cuarentena no trae nada.
-Límite: NO es una caja cerrada. Un programa que se ejecutara ahí y supiera la ruta completa de un archivo tuyo podría abrirlo, igual
-que en Mac. Por eso la cuarentena nunca ejecuta lo que trae: solo lo copia y lo lee.
+Límite: NO es una caja cerrada. Un programa que se ejecutara ahí podría averiguar dónde está tu carpeta (la cuarentena vive adentro, y
+el sistema se lo dice a quien pregunta) y abrirla, igual que en Mac. Por eso la cuarentena nunca ejecuta lo que trae: lo copia y lo lee.
 
 Uso: comprobar <Q> <node> <git>              · sale 0 si el aislamiento está completo
      git <Q> <node> <git> <argumentos…>      · corre git aislado
      node <Q> <node> <git> <argumentos…>     · corre node aislado
      copiar <carpeta> <Q> <node> <git>       · copia una fuente local a <Q>/src sin seguir enlaces ni junctions
-     enlaces <Q> <node> <git>                · anota y saca de <Q>/src los enlaces que trae el repo (git los deja como archivos de texto)"""
+     enlaces <Q> <node> <git>                · anota y saca de <Q>/src los enlaces que trae el repo (git los deja como archivos de texto)
+     revisar <Q> <node> <git>                · sale 0 si los revisores van a poder ver todo lo que quedó en <Q>/work"""
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -50,6 +52,7 @@ def entorno(q, node, git):
         "TEMP": str(tmp), "TMP": str(tmp), "TMPDIR": str(tmp),
         "DISABLE_TELEMETRY": "1", "NO_COLOR": "1", "CI": "1",
         "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_LFS_SKIP_SMUDGE": "1",
+        "GIT_CEILING_DIRECTORIES": str(q.parent),   # si tu carpeta personal es un repo de git, que no lea su configuración
         "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": vacio, "GIT_CONFIG_SYSTEM": vacio,
     }
 
@@ -161,6 +164,37 @@ def sacar_enlaces(q, node, git):
     anotar(q, enlaces)
 
 
+LARGO_MAXIMO = 240   # Windows corta en 260: más allá, Python dice «no existe» sin dar error y el archivo no saldría en el informe
+RESERVADO = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[\d¹²³]|lpt[\d¹²³])(\..*)?", re.IGNORECASE)
+
+
+def no_se_ven(raiz, recorrer=None):
+    """Lo que hay en la carpeta que un revisor podría no ver o ver distinto. Vacía = se ve todo."""
+    raiz, mal = str(raiz), []
+    pendientes = [raiz]
+    while pendientes:
+        actual = pendientes.pop()
+        with os.scandir(recorrer(actual) if recorrer else actual) as hijos:
+            for h in hijos:
+                ruta = actual + os.sep + h.name
+                modo = os.lstat(recorrer(ruta) if recorrer else ruta).st_mode
+                if len(ruta) >= LARGO_MAXIMO:
+                    mal.append("una ruta demasiado larga")
+                if RESERVADO.fullmatch(h.name) or h.name[-1] in ". " or ":" in h.name:
+                    mal.append("un nombre que Windows no abre bien")
+                if stat.S_ISDIR(modo) and not es_enlace(recorrer(ruta) if recorrer else ruta):
+                    pendientes.append(ruta)
+                elif not stat.S_ISREG(modo):
+                    mal.append("algo que no es archivo ni carpeta")
+    return sorted(set(mal))
+
+
+def sin_tope(ruta):
+    """La misma ruta (completa), escrita de la forma en que Windows no aplica el tope de 260 ni «corrige» los nombres raros.
+    Sin os.path.abspath: esa función saca el punto final y cambia «aux», que es justo lo que hay que ver."""
+    return "\\\\?\\" + str(ruta).replace("/", "\\")
+
+
 def main(a):
     orden, a = a[0], a[1:]
     fuente = a.pop(0) if orden == "copiar" else None
@@ -176,6 +210,12 @@ def main(a):
     if orden == "enlaces":
         sacar_enlaces(q, node, git)
         return 0
+    if orden == "revisar":
+        raiz = os.path.abspath(str(Path(q) / "work"))
+        mal = no_se_ven(raiz, sin_tope if os.name == "nt" else None)
+        if mal:
+            print("La skill trae {} y los revisores podrían no verlo: no sigo ✗".format(" y ".join(mal)))
+        return 1 if mal else 0
     if orden in ("git", "node"):
         return correr(q, node, git, [git if orden == "git" else node] + a[3:]).returncode
     raise SystemExit(__doc__)

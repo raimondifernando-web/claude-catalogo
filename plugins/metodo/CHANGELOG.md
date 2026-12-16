@@ -1,11 +1,12 @@
 # metodo — qué cambia para vos
 
 ## 0.88.2 — 2026-12-16
-**Traer una skill de afuera a la cuarentena ya anda en Windows.** Llega solo con el paquete. En Mac y Linux no cambia nada.
-- **Qué hace falta en Windows:** Git for Windows, Python de python.org y Node.js. Si falta algo, te lo dice.
-- **Cómo cuida tus cosas:** lo que corre para traer la skill arranca con un entorno armado de cero: no recibe tus variables ni tus claves, y su «carpeta personal» y sus temporales son carpetas vacías adentro de la cuarentena. Antes de bajar nada lo comprueba; si falta una sola protección, no trae nada.
-- **Nada de lo que trae la skill se ejecuta:** los scripts de instalación quedan apagados y los enlaces a carpetas de afuera se sacan y bloquean la skill.
-- **Límite, sin adornos: no es una caja cerrada.** Windows no impide que un programa que ya conoce la ruta completa de un archivo tuyo lo abra; en Mac pasa lo mismo. La protección es que nadie le da esa ruta y que no se ejecuta lo traído. Por eso hay que leer el informe antes de instalar algo.
+**Traer una skill de afuera a la cuarentena ya anda en Windows, y el informe es más estricto en todos los sistemas.** Llega solo con el paquete.
+- **Qué hace falta en Windows:** Git for Windows, Python de python.org, PyYAML y Node.js. Si falta algo, te lo dice.
+- **Cómo cuida tus cosas:** git y el instalador que traen la skill arrancan con un entorno armado de cero: sin tus variables ni tus claves, y con una «carpeta personal» y unos temporales vacíos, adentro de la cuarentena. Antes de bajar la skill lo comprueba; si falta una sola protección, no la trae. (La primera vez se baja el instalador, con la versión fijada y verificada: eso usa tu `npm` de siempre.)
+- **Nada de lo que trae la skill se ejecuta:** solo se copia y se lee. Los enlaces a carpetas de afuera se sacan y bloquean la skill.
+- **Límite, sin adornos: no es una caja cerrada.** Un programa que se ejecutara ahí podría averiguar dónde está tu carpeta y abrirla; en Mac pasa lo mismo. La protección es que no se ejecuta nada de lo traído. Por eso hay que leer el informe antes de instalar algo.
+- **En todos los sistemas:** si el auditor no aprueba una skill, el informe pide leerla siempre, y muestra bien los hallazgos. Si ya habías traído una que no instalaste, conviene traerla de nuevo.
 - **No corre en Windows:** el segundo escáner (SkillSpector). El informe lo dice.
 - **Pruebas:** `test_cuarentena_windows.py`, en el Windows de GitHub, con una skill trampa y una persona inventada. Falta probarlo en una computadora de uso diario.
 
