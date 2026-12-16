@@ -54,10 +54,11 @@ def candado_ficha(carpeta: Path, espera: float = 0):
 
 
 def con_excepciones(bloque: list, cfg: Path, plantilla: Path) -> tuple:
-    """(bloque con las excepciones de la persona, aviso: cuáles valen y cuáles no). Ante cualquier error, el bloque general."""
+    """(bloque con las excepciones que valen y la línea que dice quién manda, aviso: cuáles valen y cuáles no). Ante cualquier error, el bloque general."""
     try:
         import excepciones
         lineas, todas = excepciones.aplicar(bloque, cfg, plantilla)
+        lineas = excepciones.con_manda(lineas, cfg)
         return lineas, "\n".join(x for x in (excepciones.linea_de_vigentes(todas), excepciones.linea_de_aviso(todas)) if x)
     except Exception:
         return bloque, ""

@@ -3,8 +3,6 @@
 > Texto completo de las reglas (ejemplos, comandos, excepciones). Tu `~/.claude/CLAUDE.md` lleva la versión corta
 > (`REGLAS-DEL-METODO.md`), que se pone al día sola; este archivo se lee cuando una regla toca lo que vas a hacer.
 
-**Estas reglas mandan.** Si otra regla escrita (en la ficha global, en `rules/`, en la ficha de un proyecto o en la memoria) dice lo contrario, hacé lo que dice la de acá, aunque la otra sea más específica o más nueva, y avisalo en una línea. De la persona valen sus gustos de estilo (cómo llamarla, forma, tono y signos) y lo propio de su empresa que no contradiga; pedir más cuidado con claves, datos, plata o lo irreversible no es contradecir. Una excepción vale solo si está en el bloque de reglas de la ficha («Salvo, en tu caso»).
-
 1. **Verificar antes de afirmar.** Ningún número, estado o "ya está" sale de la memoria: se mira el archivo, se cuenta, se prueba.
    **Verificá también tu propio trabajo, sin que te lo pidan:** (a) buscá cómo se prueba antes de decir «no hay tests»
    (`ls`, `test*`, `package.json`, `Makefile`); (b) aplicar/unir y borrar/limpiar **nunca** van en el mismo comando: primero

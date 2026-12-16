@@ -18,9 +18,8 @@ vuelve a medir), completo y sin depender de nadie de afuera:
   4. volver a medir  cada ciclo: lo abierto que ya no aparece se cierra solo; lo confirmado que reaparece se reabre.
 
 Lo que viene del paquete `metodo` NO se edita donde está (la próxima actualización lo pisa): `nota-local` propone el
-ajuste y, recién con el sí del revisor, se escribe en <config>/rules/metodo-locales.md (archivo tuyo, que Claude Code
-carga en todas las sesiones y el paquete nunca toca) y queda el aviso para el catálogo en
-<config>/metodo/mejora-reglas/para-el-catalogo/. Descartar un falso positivo también pasa por el revisor.
+ajuste y, con el sí del revisor, queda como pedido para el catálogo en <config>/metodo/mejora-reglas/para-el-catalogo/. No escribe
+en ninguna regla (hasta 0.88.0 iba a un archivo de rules/: era otra forma de cambiar el método sin aprobación). Descartar un falso positivo también pasa por el revisor.
 
 Si una regla tuya contradice una del método, gana el método. `excepcion --regla N` guarda en <config>/metodo/excepciones/regla-N.md:
 - un gusto de estilo (cómo llamarte, forma de las respuestas): vale con tu sí y un revisor, en la misma línea de la regla;
@@ -346,7 +345,7 @@ def _reglas_unicas():
 
 
 def reglas_propias(cfg: Path):
-    """[(archivo, línea de la persona)] de lo que carga toda sesión: ficha global y rules/ (metodo-locales.md incluido)."""
+    """[(archivo, línea de la persona)] de lo que carga toda sesión: ficha global y rules/."""
     ru, out = _reglas_unicas(), []
     reglas = sorted((cfg / "rules").rglob("*.md")) if (cfg / "rules").is_dir() else []
     for a in [cfg / "CLAUDE.md"] + reglas:
@@ -405,7 +404,7 @@ def pisadas(cfg: Path, dias: int = 30):
     en el bloque de hoy era tuya: se perdió y vuelve como nota local."""
     ficha = cfg / "CLAUDE.md"
     _, actual = partes_ficha(leer(ficha))
-    conocidas = plantillas_conocidas(cfg) | {exc.sin_excepcion(l.strip()) for l in actual}
+    conocidas = plantillas_conocidas(cfg) | {exc.sin_excepcion(l.strip()) for l in actual} | {exc.MANDA}
     limite = dt.datetime.now().timestamp() - dias * 86400
     perdidas = []
     for copia in sorted(cfg.glob("CLAUDE.md.antes-reglas-*")):
@@ -550,7 +549,7 @@ def cmd_hallazgos(a) -> int:
         print(f"{e.get('estado'):<11} {e.get('origen', 'propio'):<8} {k}{marca}\n    {e.get('titulo')}\n    evidencia: {e.get('evidencia')}")
         if e.get("estado") == "a-confirmar":
             if e.get("nota_pendiente"):
-                print("    TEXTO QUE SE VA A ESCRIBIR en rules/metodo-locales.md (el revisor lo lee entero y lo cita):")
+                print("    TEXTO DEL PEDIDO para el catálogo (el revisor lo lee entero y lo cita):")
                 for linea in str(e["nota_pendiente"]).splitlines() or [""]:
                     print(f"    | {linea}")
             elif e.get("accion") == "excepcion":
@@ -607,8 +606,8 @@ def cmd_confirmar(a) -> int:
         if not a.revisor.strip() or a.revisor.strip().lower() == str(e.get("arreglado_por", "")).strip().lower():
             print("Falta: el revisor tiene que ser distinto de quien arregló (un segundo par de ojos) ✗")
             return 2
-        # Con nota local el texto del paquete sigue igual (el ajuste va a rules/metodo-locales.md):
-        # volver a medir lo vería siempre. Se cierra como resuelto localmente y no se reabre solo.
+        # Con nota local el texto del paquete sigue igual hasta que lo arreglen: volver a medir lo vería siempre.
+        # Se cierra como pedido y no se reabre solo.
         if e.get("accion") not in ("descartar", "excepcion") and not e.get("nota_pendiente") and _sigue_medido(e):
             e.update(estado="abierto", rechazos=e.get("rechazos", 0) + 1, medicion="lo-ve")
             if e["rechazos"] >= RECHAZOS_TRABA:
@@ -699,38 +698,19 @@ def cmd_descartar(a) -> int:
     return 0
 
 
-CABECERA_LOCAL = ("# Ajustes locales al método\n\nDisparador: automático — Claude Code carga este archivo en todas las sesiones "
-                  "(regla de usuario sin `paths:`). Lo escribe `mejora-reglas.py` solo después del sí del revisor; el paquete "
-                  "`metodo` nunca lo pisa.\nAcá van notas tuyas que suman. Si una contradice una regla numerada del método, gana el método; "
-                  "para cambiarla se pide (`mejora-reglas.py excepcion --regla N`).\n")
-COPIAS_LOCALES = 5
-
-
 def escribir_nota_local(e: dict, texto: str) -> str:
-    """Escribe el ajuste aprobado en <config>/rules/metodo-locales.md (con copia previa) y deja el aviso para el
-    catálogo. Se llama con el candado tomado, desde `confirmar`."""
-    destino = config_dir() / "rules" / "metodo-locales.md"
-    viejo = leer(destino)
-    if viejo:
-        copia = destino.with_name(destino.name + ".antes-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
-        escribir_atomico(copia, viejo, 0o600)
-        for v in sorted(destino.parent.glob(destino.name + ".antes-*"))[:-COPIAS_LOCALES]:
-            try:
-                v.unlink()
-            except OSError:
-                pass
+    """Deja el ajuste aprobado por el revisor como pedido para el catálogo. No escribe en ninguna regla de esta computadora."""
     titulo = corto(e.get("titulo"), 200)
-    escribir_atomico(destino, (viejo or CABECERA_LOCAL).rstrip("\n") + f"\n\n## {hoy()} · {titulo}\n{texto.strip()}\n", 0o644)
     aviso = carpeta() / "para-el-catalogo" / f"{hoy()}-{re.sub(r'[^a-z0-9]+', '-', e.get('id', 'x').lower())}.md"
     escribir_atomico(aviso, f"# Para el catálogo: {titulo}\n\nfecha: {hoy()}\norigen: paquete metodo\n"
                             "ANTES DE MANDARLO: revisá que no lleve datos tuyos o de tus clientes.\n"
-                            f"evidencia: {corto(e.get('evidencia'), 400)}\nlo que se ajustó en local: {texto.strip()}\n")
-    e["nota_local"] = {"fecha": hoy(), "archivo": str(destino), "aviso": str(aviso)}
-    return f"ajuste escrito en {mostrar(destino)}; aviso para el catálogo en {mostrar(aviso)} (revisalo y mandalo con /metodo:buzon)"
+                            f"evidencia: {corto(e.get('evidencia'), 400)}\nlo que se propone: {texto.strip()}\n")
+    e["nota_local"] = {"fecha": hoy(), "aviso": str(aviso)}
+    return f"pedido para el catálogo en {mostrar(aviso)} (revisalo y mandalo con /metodo:buzon). Mientras tanto vale el método como está"
 
 
 def cmd_nota_local(a) -> int:
-    """Para lo que viene del paquete: el arreglo queda PENDIENTE y se escribe recién cuando el revisor lo confirma."""
+    """Para lo que viene del paquete: queda propuesto y, con el sí del revisor, sale como pedido para el catálogo."""
     with Candado():
         reg = cargar()
         e = _buscar(reg, a.id)
@@ -740,11 +720,11 @@ def cmd_nota_local(a) -> int:
             print(f"{a.id} está «{e.get('estado')}», no «abierto» ✗")
             return 2
         e.update(estado="a-confirmar", nota_pendiente=a.texto.strip()[:4000], arreglado_por=a.por.strip(),
-                 arreglo="ajuste local propuesto: " + corto(a.texto, 300), arreglado=hoy())
-        nota(e, f"ajuste local propuesto por {a.por}")
+                 arreglo="ajuste propuesto: " + corto(a.texto, 300), arreglado=hoy())
+        nota(e, f"ajuste propuesto por {a.por}")
         guardar(reg)
-    print(f"{a.id}: ajuste local propuesto ✓ — se escribe en ~/.claude/rules/metodo-locales.md recién cuando el revisor "
-          "(alguien distinto) lo confirme.")
+    print(f"{a.id}: ajuste propuesto ✓ — cuando el revisor (alguien distinto) lo confirme, queda como pedido para el catálogo. "
+          "No cambia ninguna regla de esta computadora.")
     return 0
 
 

@@ -62,6 +62,7 @@ UMBRAL_TEXTO = 0.55        # parte de la unidad MÁS CORTA que aparece idéntica
 UMBRAL_CODIGO = 0.75       # parte de los comandos/rutas de la más corta que están en la otra
 MIN_CODIGO = 3             # y al menos tantos comandos/rutas distintos en común
 LEER_MAX = 2_000_000
+REVISAR_MAX = 400_000      # el freno corre en cada edición, con 15 s de tope: más que esto no se revisa, y se avisa
 INI = "<!-- reglas-del-metodo:inicio -->"
 FIN = "<!-- reglas-del-metodo:fin -->"
 ECO = re.compile(r"<!--\s*eco\s*:", re.I)
@@ -462,15 +463,21 @@ def puerta_cerrada(h: dict, p: Path, cfg: Path) -> str:
 def mensaje_choques(lista: list) -> str:
     import excepciones
     generales = excepciones.reglas_generales()
-    out = ["Esta regla toca un tema que el método ya cubre. Si lo contradice, gana el método aunque quede escrita:"]
+    propio = excepciones.mantiene()
+    out = ["Esta regla toca un tema que el método ya cubre. " + ("Dos textos sobre lo mismo se contradicen:" if propio else
+                                                                "Si lo contradice, gana el método aunque quede escrita:")]
     for n, l in lista[:4]:
         out.append(f"  • «{l[:110]}{'…' if len(l) > 110 else ''}»\n    regla {n} del método: {generales.get(n, ('', ''))[0]}")
-    propias = ", ".join(str(n) for n in sorted(excepciones.permitidas()["estilo"])) or "ninguna"
-    out.append("Compará los dos textos enteros:\n"
-               "  1. Dice lo mismo → no la escribas.\n"
-               "  2. Contradice → no la escribas, y decile a la persona que vale la del método. Si la necesita, se pide: `mejora-reglas.py "
-               "excepcion --regla N --texto \"…\" --por \"…\"`. No se aplica hasta que la apruebe quien mantiene el método; su sí no alcanza.\n"
-               f"  3. Es un gusto de estilo (reglas {propias}: cómo llamarla, forma de las respuestas) → el mismo comando, y vale con su sí.")
+    if propio:
+        out.append("Compará los dos textos enteros. En esta computadora se mantiene el método: si contradice, cambiá la regla general o hacé "
+                   "una excepción (`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`), con el sí de la persona y un revisor.")
+    else:
+        estilo = ", ".join(str(n) for n in sorted(excepciones.permitidas()["estilo"])) or "ninguna"
+        out.append("Compará los dos textos enteros:\n"
+                   "  1. Dice lo mismo → no la escribas.\n"
+                   "  2. Contradice → no la escribas, y decile a la persona que vale la del método. Si la necesita, se pide: `mejora-reglas.py "
+                   "excepcion --regla N --texto \"…\" --por \"…\"`. No se aplica hasta que la apruebe quien mantiene el método; su sí no alcanza.\n"
+                   f"  3. Es un gusto de estilo (reglas {estilo}: cómo llamarla, forma de las respuestas) → el mismo comando, y vale con su sí.")
     if any(n in excepciones.SIN_EXCEPCION for n, _ in lista):
         out.append("Las reglas 2 (claves) y 3 (confirmar lo irreversible) no admiten excepción: se pueden reforzar, no aflojar.")
     out.append("Si no contradice (es de otro tema, es propio de su empresa o suma algo), reintentá igual: en esta sesión no te vuelve a frenar por esa regla.")
@@ -509,16 +516,26 @@ def cmd_hook() -> int:
         if not es_archivo_de_reglas(p, cfg):
             return 0
         actual = leer(p) if p.is_file() else ""
+        cwd = Path(h.get("cwd") or os.getcwd())
+        otros = [a for a in archivos_de_reglas(cfg, cwd) if a.resolve() != p.resolve()]
         propuesto = nuevo_texto(h, actual)
-        if propuesto == actual:
+        # Un archivo de reglas enorme no entra en el tiempo del freno: se dice, en vez de dejarlo pasar callado.
+        grandes = [a for a in otros + [p] if a.is_file() and a.stat().st_size > REVISAR_MAX]
+        if len(propuesto) > REVISAR_MAX and p not in grandes:
+            grandes.append(p)
+        otros = [a for a in otros if a not in grandes]
+        if grandes and primera_vez(h, "archivo-grande"):
+            sys.stderr.write("No puedo revisar {}: pasa los {} KB, demasiado para un archivo de reglas (lo carga cada sesión). Avisale a la "
+                             "persona y achicalo. Si igual hay que guardar este cambio, reintentá: en esta sesión no te vuelve a frenar.\n".format(
+                                 ", ".join(corto(str(a)) for a in grandes[:3]), REVISAR_MAX // 1000))
+            return 2
+        if p in grandes or propuesto == actual:
             return 0
         previas_l = {_normal(x) for x in actual.splitlines()}
         nuevas_ia = [(n, l) for n, l in ordenes_ia(propuesto) if l not in previas_l]
         if nuevas_ia:
             sys.stderr.write(mensaje_ordenes(nuevas_ia) + "\n")
             return 2
-        cwd = Path(h.get("cwd") or os.getcwd())
-        otros = [a for a in archivos_de_reglas(cfg, cwd) if a.resolve() != p.resolve()]
         base = cargar_base(cfg)
         if base is None:                       # primera vez: lo que ya había queda como conocido, sin pedirle nada al usuario
             try:

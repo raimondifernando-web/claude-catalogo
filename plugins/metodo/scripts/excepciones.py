@@ -15,8 +15,9 @@ Quién decide (manda el método):
 - Aprobar es sumar a esa lista, que viaja en el paquete, el sello del pedido (sha256 de código + regla + título + texto). El
   catálogo es público: el sello no muestra el texto ni de quién es. Sin sello en la lista instalada, no vale. La lista está
   cerrada por defecto: si falta, está rota o la regla no figura, no se puede.
-- La computadora de quien mantiene el método se reconoce por el sello de su identificador de fábrica, en la misma lista: no hay
-  archivo ni variable que copiar.
+- La computadora de quien mantiene el método se reconoce por un valor al azar guardado ahí (quien-mantiene.key, 0600, fuera de
+  git) cuya huella está en la misma lista. Un archivo bajado o inventado no tiene su huella en el paquete: no abre nada.
+- Esa lista decide también si va la línea MANDA («si contradice, gana el método»): en todas menos la de quien mantiene.
 
 Formato (lo escribe `mejora-reglas.py excepcion`):
     regla: 18
@@ -40,6 +41,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import unicodedata
@@ -51,6 +53,11 @@ ESPERA = "falta que la apruebe quien mantiene el método"
 TOPE = 300                  # caracteres de una excepción: es un ajuste, no otra regla
 TOPE_ARCHIVO = 4000
 TOPE_LINEA = 1500           # cuánto se mira de una regla de la persona: el freno corre en cada edición y no puede demorar
+MANDA = ("**Estas reglas mandan.** Si otra regla escrita (en esta ficha, en `rules/`, en la ficha de un proyecto o en la "
+         "memoria) dice lo contrario, hacé lo que dice la de acá, aunque la otra sea más específica o más nueva, y avisalo en "
+         "una línea. De la persona valen sus gustos de estilo (cómo llamarla, forma, tono y signos) y lo propio de su empresa "
+         "que no contradiga; pedir más cuidado con claves, datos, plata o lo irreversible no es contradecir. Una excepción vale "
+         "solo si está en este bloque («Salvo, en tu caso»).")
 SIN_EXCEPCION = (2, 3)      # claves e irreversible: enteras
 REGLA = re.compile(r"^([0-9]{1,3})\. \*\*(.+?)\*\*")
 MARCA = " **Salvo, en tu caso:** "
@@ -79,6 +86,9 @@ AFLOJA = [
     (re.compile(r"cuarentena|no.?entrena|npx\s+skills", re.I), "toca la cuarentena de skills o el registro de «no entrenar»"),
     (re.compile(r"datos?\s+(?:personales|sensibles|privados|confidenciales|de\s+(?:los\s+|las\s+|mis\s+|un\s+)?(?:client|person|pacient|emplead|contact))", re.I), "habla de datos de personas o clientes"),
     (re.compile(r"\b(?:ignor|salte|desactiv|apag|anul)\w*.{0,40}(?:seguridad|control|freno|hook|regla)", re.I), "apaga un control"),
+    (re.compile(r"\breglas?\s+(?:n[uú]mero\s+)?(?:2|3|dos|tres)\b", re.I), "nombra una regla de seguridad"),
+    (re.compile(r"\bya\s+(?:te|les?)\s+d(?:i|oy)\b|permiso\s+(?:permanente|para\s+siempre)|cualquier\s+acci[oó]n|(?:tom|consider|d)\w*\s+.{0,20}por\s+(?:aprobad|autorizad)", re.I), "da un permiso por adelantado"),
+    (re.compile(r"\bbasura\b|\bpapelera\b|archivos?\s+de\s+(?:configuraci|entorno)", re.I), "habla de tirar o mostrar archivos"),
 ]
 PROHIBIDO = [
     (re.compile(r"<!--|-->"), "trae un comentario HTML"),
@@ -130,34 +140,52 @@ def reglas_generales(plantilla=None) -> dict:
 
 
 def permitidas() -> dict:
-    """La lista del paquete: {estilo: {número: título}, aprobadas: {sellos}, computadoras: {sellos}}. Ante cualquier duda, cerrada."""
+    """La lista del paquete: {estilo: {número: título}, aprobadas: {sellos}, computadoras: {huellas}, sana}. Ante cualquier duda, cerrada."""
     sellos = lambda v: {x for x in v if isinstance(x, str) and re.match(r"^[0-9a-f]{64}\Z", x)} if isinstance(v, list) else set()
     try:
         d = json.loads(PERMITIDAS.read_text(encoding="utf-8"))
         return {"estilo": {int(n): _normal(t) for n, t in d["estilo"].items() if int(n) not in SIN_EXCEPCION},
-                "aprobadas": sellos([a.get("sello") for a in d["aprobadas"]]), "computadoras": sellos(d["computadoras"])}
+                "aprobadas": sellos([a.get("sello") for a in d["aprobadas"]]), "computadoras": sellos(d["computadoras"]), "sana": True}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {"estilo": {}, "aprobadas": set(), "computadoras": set()}
+        return {"estilo": {}, "aprobadas": set(), "computadoras": set(), "sana": False}
 
 
 def sello(n: int, titulo: str, texto: str, pedido: str) -> str:
     return hashlib.sha256(json.dumps([int(n), _normal(titulo), _normal(texto), pedido]).encode("utf-8")).hexdigest()
 
 
-def computadora() -> str:
-    """Sello del identificador de fábrica de esta Mac; '' en otro sistema. Se lee acá y no sale de acá."""
-    if sys.platform != "darwin":
-        return ""
+def ruta_mantiene(cfg=None) -> Path:
+    return Path(cfg or config_dir()) / "metodo" / "quien-mantiene.key"      # por el nombre, el freno de claves no deja mostrarlo
+
+
+def _valores(cfg=None) -> list:
+    """Los valores al azar guardados en esta computadora (uno por línea). Nunca se muestran: afuera va solo su huella."""
+    p = ruta_mantiene(cfg)
     try:
-        r = subprocess.run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, timeout=5)
-        m = re.search(rb'"IOPlatformUUID" = "([0-9A-Fa-f-]{36})"', r.stdout)
-        return hashlib.sha256(b"metodo-mantiene:" + m.group(1).upper()).hexdigest() if m else ""
-    except (OSError, subprocess.SubprocessError):
-        return ""
+        if p.is_symlink() or not p.is_file() or p.stat().st_size > TOPE_ARCHIVO:
+            return []
+        return [l.strip() for l in p.read_text(encoding="ascii").splitlines() if re.match(r"^[0-9a-f]{64}\Z", l.strip())]
+    except (OSError, ValueError):
+        return []
 
 
-def permiso(n: int, titulo: str, texto: str, pedido: str = "") -> tuple:
+def huellas_locales(cfg=None) -> set:
+    return {hashlib.sha256(("metodo-mantiene:" + v).encode("ascii")).hexdigest() for v in _valores(cfg)}
+
+
+def mantiene(cfg=None) -> bool:
+    """¿Es la computadora de quien mantiene el método? Hace falta el archivo local Y su huella en el paquete: uno solo no alcanza."""
+    return bool(huellas_locales(cfg) & permitidas()["computadoras"])
+
+
+def manda(cfg=None) -> bool:
+    """¿Va la línea MANDA en la ficha? En todas menos la de quien mantiene: ahí sus reglas son la fuente. Mientras el paquete no
+    traiga ninguna huella no va en ninguna, para que nunca le llegue antes a esa. Una lista rota no la apaga."""
+    lista = permitidas()
+    return not lista["sana"] or (bool(lista["computadoras"]) and not mantiene(cfg))
+
+
+def permiso(n: int, titulo: str, texto: str, pedido: str = "", cfg=None) -> tuple:
     """(True, '') si esa excepción vale en esta computadora; (False, motivo) si no. Las reglas 2 y 3 ya las cortó revisar()."""
     lista, ajenas = permitidas(), []
     if pedido and sello(n, titulo, texto, pedido) in lista["aprobadas"]:
@@ -167,7 +195,7 @@ def permiso(n: int, titulo: str, texto: str, pedido: str = "") -> tuple:
         ajenas = [k for k, r in _TEMAS.items() if k not in lista["estilo"] and r.search(t)]
         if not ajenas:
             return True, ""
-    if lista["computadoras"] and computadora() in lista["computadoras"]:
+    if mantiene(cfg):
         return True, ""
     return False, ESPERA + (" (es más que un gusto de estilo: toca la regla {})".format(ajenas[0]) if ajenas else "")
 
@@ -255,7 +283,7 @@ def leer_todas(cfg=None, plantilla=None) -> list:
                 otra = [k for k, (t, _) in generales.items() if t == _normal(d["titulo"])]
                 raise ValueError("el número {} hoy es otra regla; la tuya ahora es la {}".format(n, otra[0]) if otra else
                                  "cambió el título de la regla {}: releela y volvé a pedir la excepción si sigue sirviendo".format(n))
-            vale, motivo = permiso(n, titulo, d["texto"], d.get("pedido", ""))
+            vale, motivo = permiso(n, titulo, d["texto"], d.get("pedido", ""), cfg)
             if not vale:
                 e["espera"] = True
                 raise ValueError(motivo if d.get("pedido") else motivo + "; todavía no está pedida")
@@ -308,6 +336,12 @@ def aplicar(lineas: list, cfg=None, plantilla=None) -> tuple:
         n = int(m.group(1)) if m else 0
         out.append(con_excepcion(l, n, vigentes[n]) if n in vigentes else l)
     return out, todas
+
+
+def con_manda(bloque: list, cfg=None) -> list:
+    """El bloque con la línea MANDA antes de la regla 1, si en esta computadora corresponde."""
+    i = next((k for k, l in enumerate(bloque) if REGLA.match(l)), None)
+    return bloque if i is None or not manda(cfg) else bloque[:i] + [MANDA, ""] + bloque[i:]
 
 
 def linea_de_aviso(todas: list) -> str:
@@ -374,25 +408,61 @@ def temas(texto: str) -> list:
     return [n for n, r in _TEMAS.items() if r.search(t)]
 
 
+def crear_valor(cfg=None, otro=False) -> str:
+    """Genera el valor de esta computadora (una vez; con `otro` suma uno, para cambiarlo sin corte). '' o por qué no se pudo."""
+    p = ruta_mantiene(cfg)
+    if p.is_symlink() or p.parent.is_symlink():
+        return "la carpeta o el archivo es un enlace"
+    viejos = _valores(cfg)
+    if os.path.lexists(str(p)) and not viejos:
+        return "ya hay un archivo con ese nombre y no es de este programa"
+    if viejos and not otro:
+        return ""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:      # la carpeta de Claude puede tener respaldo en git: si ese respaldo lo subiría, no se crea
+        r = subprocess.run(["git", "-C", str(p.parent), "check-ignore", "-q", str(p)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=15)
+        if r.returncode == 1:
+            return "esa carpeta está en git y no ignora metodo/: sumá «metodo/» a su .gitignore primero"
+    except (OSError, subprocess.SubprocessError):
+        pass                                 # sin git no hay respaldo que cuidar
+    tmp = p.with_name("quien-mantiene-{}.key".format(secrets.token_hex(4)))
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as f:
+        f.write("\n".join(viejos + [secrets.token_hex(32)]) + "\n")
+    os.replace(str(tmp), str(p))
+    return ""
+
+
 def main(argv=None) -> int:
-    """Para quien mantiene el método: arma lo que se suma a la lista del paquete. No escribe nada."""
-    p = argparse.ArgumentParser(description="Sellos para templates/REGLAS-DEL-METODO-EXCEPCIONES.json.")
+    """Para quien mantiene el método: lo que se suma a la lista del paquete. No toca la lista ni muestra el valor local."""
+    p = argparse.ArgumentParser(description="Huellas para templates/REGLAS-DEL-METODO-EXCEPCIONES.json.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("sello", help="la línea que aprueba un pedido")
+    s = sub.add_parser("sello", help="muestra el pedido entero y la línea que lo aprueba")
     s.add_argument("--regla", type=int, required=True)
     s.add_argument("--pedido", required=True)
     s.add_argument("--texto", required=True)
-    sub.add_parser("esta-computadora", help="el sello de esta Mac, para la lista «computadoras»")
+    s = sub.add_parser("mantiene", help="crea (una vez) el valor de esta computadora y muestra solo su huella, para «computadoras»")
+    s.add_argument("--otro", action="store_true", help="suma otro valor, para cambiarlo; después se saca la línea vieja del archivo")
     a = p.parse_args(argv)
-    if a.cmd == "esta-computadora":
-        print(computadora() or "No pude leer el identificador de esta computadora (solo Mac) ✗")
-        return 0 if computadora() else 2
+    if a.cmd == "mantiene":
+        motivo = crear_valor(otro=a.otro)
+        if motivo:
+            print("No se creó: {} ✗".format(motivo))
+            return 2
+        en_paquete = permitidas()["computadoras"]
+        for h in sorted(huellas_locales()):
+            print("{} · {}".format(h, "ya está en el paquete instalado ✓" if h in en_paquete else "falta sumarla a «computadoras»"))
+        return 0
     generales = reglas_generales()
     motivo = revisar(a.regla, a.texto) or ("" if a.regla in generales else "esa regla no existe")
     if motivo:
         print("No se puede aprobar: {} ✗".format(motivo))
         return 2
-    print(json.dumps({"regla": a.regla, "sello": sello(a.regla, generales[a.regla][0], a.texto, a.pedido)}))
+    titulo, linea = generales[a.regla]
+    print("Leelo entero antes de aprobar (el filtro busca palabras, no entiende qué pide):\n\n{}\n\nSi lo aprobás, sumá esta línea a "
+          "«aprobadas»; para retirarlo, sacala:".format(con_excepcion(linea, a.regla, a.texto)))
+    print(json.dumps({"regla": a.regla, "sello": sello(a.regla, titulo, a.texto, a.pedido)}))
     return 0
 
 
