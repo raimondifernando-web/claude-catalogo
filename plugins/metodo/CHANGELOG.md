@@ -1,5 +1,14 @@
 # metodo — qué cambia para vos
 
+## 0.88.2 — 2026-12-16
+**Traer una skill de afuera a la cuarentena ya anda en Windows.** Llega solo con el paquete. En Mac y Linux no cambia nada.
+- **Qué hace falta en Windows:** Git for Windows, Python de python.org y Node.js. Si falta algo, te lo dice.
+- **Cómo cuida tus cosas:** lo que corre para traer la skill arranca con un entorno armado de cero: no recibe tus variables ni tus claves, y su «carpeta personal» y sus temporales son carpetas vacías adentro de la cuarentena. Antes de bajar nada lo comprueba; si falta una sola protección, no trae nada.
+- **Nada de lo que trae la skill se ejecuta:** los scripts de instalación quedan apagados y los enlaces a carpetas de afuera se sacan y bloquean la skill.
+- **Límite, sin adornos: no es una caja cerrada.** Windows no impide que un programa que ya conoce la ruta completa de un archivo tuyo lo abra; en Mac pasa lo mismo. La protección es que nadie le da esa ruta y que no se ejecuta lo traído. Por eso hay que leer el informe antes de instalar algo.
+- **No corre en Windows:** el segundo escáner (SkillSpector). El informe lo dice.
+- **Pruebas:** `test_cuarentena_windows.py`, en el Windows de GitHub, con una skill trampa y una persona inventada. Falta probarlo en una computadora de uso diario.
+
 ## 0.88.0 — 2026-12-15
 **Tus reglas y las del método dejan de contradecirse.** Llega solo con el paquete; no hay nada que instalar. Ninguna regla tuya se toca sin tu sí.
 - **Una excepción tuya va en la misma línea de la regla.** Si una regla del método no te sirve como está, pedila como excepción: queda «18. … **Salvo, en tu caso:** …». Antes quedaban dos textos opuestos en lugares distintos y Claude podía seguir cualquiera. Al crearla te muestra qué regla vieja tuya dice lo mismo, para sacarla (con copia y tu sí). La misma excepción la leen el radar, la guía de modelos, los recordatorios de forma y de nombre, y las reglas que llegan al actuar. Al abrir cada sesión, una línea dice cuáles valen.
