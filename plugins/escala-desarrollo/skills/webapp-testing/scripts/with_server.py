@@ -15,7 +15,6 @@ Usage:
 """
 
 import os
-import shutil
 import subprocess
 import socket
 import time
@@ -41,10 +40,29 @@ def is_server_ready(port, timeout=30):
     return False
 
 
+def find_program(name):
+    """Windows only: full path of a program in PATH (npm/npx are .cmd files), never one sitting in the current folder."""
+    if os.path.dirname(name):
+        return name
+    exts = [e for e in os.environ.get('PATHEXT', '.COM;.EXE;.BAT;.CMD').split(';') if e]
+    names = [name] if name.lower().endswith(tuple(e.lower() for e in exts)) else [name + e for e in exts]
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    for folder in os.environ.get('PATH', '').split(os.pathsep):
+        folder = folder.strip('"')
+        if os.path.isabs(folder) and os.path.normcase(os.path.realpath(folder)) != here:
+            for candidate in names:
+                if os.path.isfile(os.path.join(folder, candidate)):
+                    return os.path.join(folder, candidate)
+    raise FileNotFoundError(f"{name} not found in PATH")
+
+
 def stop_server(process):
     """Stop a server. On Windows `process` is cmd.exe: terminate() would leave the real server running and its port taken."""
+    if process.poll() is not None:
+        return  # already gone: its PID may belong to another program by now
     if os.name == 'nt':
-        subprocess.run(['taskkill', '/F', '/T', '/PID', str(process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        taskkill = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'taskkill.exe')
+        subprocess.run([taskkill, '/F', '/T', '/PID', str(process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         process.terminate()
     try:
@@ -107,9 +125,8 @@ def main():
 
         # Run the command
         print(f"Running: {' '.join(args.command)}\n")
-        # On Windows npm/npx are .cmd files: they need their full path
         if os.name == 'nt':
-            args.command[0] = shutil.which(args.command[0]) or args.command[0]
+            args.command[0] = find_program(args.command[0])
         result = subprocess.run(args.command)
         sys.exit(result.returncode)
 

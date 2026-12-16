@@ -46,7 +46,7 @@ class Copias(unittest.TestCase):
 
     def test_el_tema_no_puede_sacar_la_copia_de_su_carpeta(self):
         antes = sorted(p.name for p in self.repo.parent.iterdir())
-        for tema in ("..\\x", "a\\b", "a/b", "..", "C:x", "CON", "nul", "com1", "aux.txt", "obra."):
+        for tema in ("..\\x", "a\\b", "a/b", "..", "C:x", "CON", "nul", "com1", "lpt¹", "aux.txt", "obra."):
             with self.subTest(tema=tema):
                 rc, out = self.cdt("nueva", tema)
                 self.assertNotEqual(rc, 0)

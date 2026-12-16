@@ -16,6 +16,8 @@ LISTO="$VENV/.instalado-$VER"   # se escribe al final: una instalación cortada 
 if [ -f "$LISTO" ] && [ -x "$PY" ] && "$PY" -I -c "import importlib.metadata as m,sys;sys.exit(m.version('headroom-ai')!='$VER')" 2>/dev/null; then
   echo "Headroom $VER ya instalado ✓"; exit 0
 fi
+# «--clear» vacía la carpeta: solo si es un entorno de Python (o no hay nada)
+if [ -n "$(ls -A "$VENV" 2>/dev/null)" ] && [ ! -f "$VENV/pyvenv.cfg" ]; then echo "Falta: $VENV ya existe y no es un entorno de Python; no la toco  ✗"; exit 1; fi
 mkdir -p "$(dirname "$VENV")"
 rm -f "$LISTO"
 if [ -n "$UV" ]; then

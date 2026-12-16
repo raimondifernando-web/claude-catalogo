@@ -21,6 +21,7 @@ VENV = Path(os.environ.get("MAIGRET_VENV", Path.home() / ".cache/revisar-perfile
 CASOS = Path.home() / ".cache/revisar-perfiles/casos"
 AQUI = Path(__file__).resolve().parent
 EN_WINDOWS = os.name == "nt"
+MARCA = ".instalado-0.6.7"   # la pone instalar.sh al terminar: sin ella la instalación quedó a medias
 
 for _flujo in (sys.stdout, sys.stderr):   # Windows: la consola va en cp1252 y un acento o un emoji la tira
     try:
@@ -30,14 +31,18 @@ for _flujo in (sys.stdout, sys.stderr):   # Windows: la consola va en cp1252 y u
 
 
 def bash_de_verdad():
-    """En Windows, el bash de Git: «bash» a secas puede ser el de WSL, que es otra máquina."""
+    """En Windows, el bash de Git: «bash» a secas puede ser el de WSL, que es otra máquina. None si no está."""
     if not EN_WINDOWS:
         return "bash"
-    git = shutil.which("git")
+    # A mano y no con shutil.which, que en Windows mira primero la carpeta actual: ahí «git» puede ser cualquier cosa.
+    actual = os.path.realpath(os.getcwd())
+    carpetas = [c.strip('"') for c in os.environ.get("PATH", "").split(os.pathsep)]
+    git = next((Path(c) / "git.exe" for c in carpetas
+                if os.path.isabs(c) and os.path.realpath(c) != actual and (Path(c) / "git.exe").is_file()), None)
     candidatos = [os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"),
-                  Path(git).resolve().parents[1] / "bin/bash.exe" if git else None,
+                  git.resolve().parents[1] / "bin/bash.exe" if git else None,
                   Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe"]
-    return next((str(c) for c in candidatos if c and Path(c).is_file()), "falta-git-bash")
+    return next((str(c) for c in candidatos if c and Path(c).is_file()), None)
 
 
 def entorno(home):
@@ -60,14 +65,15 @@ def norm(t):
 
 def correr(usuarios, caso, timeout):
     exe = VENV / ("Scripts/maigret.exe" if EN_WINDOWS else "bin/maigret")
-    if not exe.exists():
+    lista = lambda: exe.exists() and (VENV / MARCA).exists()
+    if not lista():
+        bash = bash_de_verdad()
+        if not bash:
+            sys.exit("Falta Git for Windows (trae el bash que usa la instalación) ✗")
         # la carpeta va explícita y con «/»: el bash de Git puede tener otra idea de cuál es la carpeta personal
         env_inst = dict(os.environ, MAIGRET_VENV=VENV.as_posix())
-        try:
-            r = subprocess.run([bash_de_verdad(), (AQUI / "instalar.sh").as_posix()], env=env_inst)
-        except OSError:
-            sys.exit("Falta Git for Windows (trae el bash que usa la instalación) ✗")
-        if r.returncode or not exe.exists():
+        r = subprocess.run([bash, (AQUI / "instalar.sh").as_posix()], env=env_inst)
+        if r.returncode or not lista():
             sys.exit("No se pudo instalar Maigret ✗")
     home = caso / ".home"
     home.mkdir(parents=True, exist_ok=True)

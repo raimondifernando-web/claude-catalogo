@@ -255,7 +255,7 @@ def nueva(a):
     tema = a.tema.strip().replace(" ", "-")
     if not re.fullmatch(r"\w[\w.-]*", tema) or ".." in tema:   # en Windows «\» y «C:» también cambian de carpeta
         raise SystemExit("Falta: el tema es una palabra corta, con letras, números o guiones ✗")
-    if tema.endswith(".") or re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", tema, re.IGNORECASE):
+    if tema.endswith(".") or re.fullmatch(r"(con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(\..*)?", tema, re.IGNORECASE):
         raise SystemExit("Falta: el tema no puede terminar en punto ni ser un nombre reservado de Windows (con, aux, nul…) ✗")
     destino = proyecto / DIR / tema
     if destino.exists():

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PLUGINS = Path(__file__).resolve().parents[3]
 HANDOFF = PLUGINS / "base-segura" / "skills" / "session-handoff" / "scripts"
@@ -107,6 +108,23 @@ class ServidorDePrueba(unittest.TestCase):
                 self.assertNotEqual(s.connect_ex(("127.0.0.1", puerto)), 0, "el servidor quedó corriendo")
 
 
+    @unittest.skipUnless(EN_WINDOWS, "en Windows, los programas se buscan primero en la carpeta actual")
+    def test_no_corre_un_programa_que_este_en_la_carpeta_del_proyecto(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            puerto = s.getsockname()[1]
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as buena:
+            for carpeta, texto in ((t, "INTRUSO"), (buena, "BUENO")):
+                for nombre in ("mi-programa.cmd", "taskkill.cmd"):
+                    (Path(carpeta) / nombre).write_text("@echo " + texto + "\r\n", encoding="ascii")
+            with mock.patch.dict(os.environ, {"PATH": buena + os.pathsep + os.environ["PATH"]}):
+                r = correr(DESARROLLO / "webapp-testing" / "scripts" / "with_server.py",
+                           "--server", f'"{sys.executable}" -m http.server {puerto} --bind 127.0.0.1', "--port", puerto, "--", "mi-programa", cwd=t)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("BUENO", r.stdout)
+        self.assertNotIn("INTRUSO", r.stdout)
+
+
 class ClavesEnElHistorial(unittest.TestCase):
     def test_encuentra_una_clave_en_un_archivo_con_acentos_y_no_la_muestra(self):
         falsa = "AKIA" + "ABCDEFGHIJKLMNOP"
@@ -195,7 +213,9 @@ class ProgramasDeOtrosAutores(unittest.TestCase):
             for nombre in ("attribution_analyzer", "funnel_analyzer", "campaign_roi_calculator"):
                 with self.subTest(nombre):
                     salida = self.con_el_ajuste(skill / "scripts" / (nombre + ".py"), "campañas.json", cwd=t)
-            self.assertIn("Campaña de otoño ✓", salida)
+                    self.assertTrue(salida.strip())
+                    if nombre == "campaign_roi_calculator":   # es el que muestra el nombre de cada campaña
+                        self.assertIn("Campaña de otoño ✓", salida)
 
 
 class Marketing(unittest.TestCase):
@@ -223,6 +243,65 @@ class Marketing(unittest.TestCase):
         r = subprocess.run([bash, "-c", 'cd "$(dirname "$0")" && ls requisitos.txt', (self.mod.AQUI / "instalar.sh").as_posix()],
                            capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "requisitos.txt", r.stderr)
+
+    def test_sin_el_bash_de_git_avisa_y_no_ejecuta_nada(self):
+        (self.d / "git.exe").write_bytes(b"")          # un «git» puesto en la carpeta del proyecto no cuenta
+        (self.d / "bash.exe").write_bytes(b"")
+        antes = os.getcwd()
+        self.addCleanup(os.chdir, antes)
+        os.chdir(str(self.d))
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([".", str(self.d)]), "ProgramFiles": str(self.d / "nada")}), \
+                mock.patch.object(self.mod, "EN_WINDOWS", True), mock.patch.object(self.mod, "VENV", self.d / "venv"), \
+                mock.patch.object(self.mod.subprocess, "run") as corrida:
+            os.environ.pop("CLAUDE_CODE_GIT_BASH_PATH", None)
+            self.assertIsNone(self.mod.bash_de_verdad())
+            with self.assertRaises(SystemExit) as salida:
+                self.mod.correr(["ana"], self.d / "caso", 1)
+        self.assertIn("Git for Windows", str(salida.exception))
+        corrida.assert_not_called()
+
+    def test_una_instalacion_cortada_no_se_usa(self):
+        carpeta = "Scripts" if EN_WINDOWS else "bin"
+        punto_exe = ".exe" if EN_WINDOWS else ""
+        venv = self.d / "venv"
+        (venv / carpeta).mkdir(parents=True)
+        (venv / carpeta / ("maigret" + punto_exe)).write_bytes(b"")
+        with mock.patch.object(self.mod, "VENV", venv), mock.patch.object(self.mod, "bash_de_verdad", return_value="bash"), \
+                mock.patch.object(self.mod.subprocess, "run", return_value=mock.Mock(returncode=0)) as corrida:
+            with self.assertRaises(SystemExit):   # sigue sin la marca: no se usa
+                self.mod.correr(["ana"], self.d / "caso", 1)
+        self.assertEqual(corrida.call_count, 1)
+        self.assertIn("instalar.sh", corrida.call_args[0][0][1])
+
+        casa = self.d / "casa"
+        (casa / ".cache/headroom/venv" / carpeta).mkdir(parents=True)
+        (casa / ".cache/headroom/venv" / carpeta / ("python" + punto_exe)).write_bytes(b"")
+        r = subprocess.run([sys.executable, str(MARKETING / "achicar-datos-grandes" / "scripts" / "achicar.py"), "x.json"], capture_output=True,
+                           encoding="utf-8", errors="replace", env=dict(os.environ, HOME=str(casa), USERPROFILE=str(casa)))
+        self.assertIn("instalar.sh", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_las_versiones_de_la_marca_son_las_que_se_instalan(self):
+        for skill, programa in (("revisar-perfiles", "revisar.py"), ("achicar-datos-grandes", "achicar.py")):
+            s = MARKETING / skill / "scripts"
+            version = re.search(r'^VER="(.+)"', (s / "instalar.sh").read_text(encoding="utf-8"), re.M).group(1)
+            self.assertIn(".instalado-" + version, (s / programa).read_text(encoding="utf-8"))
+
+    @unittest.skipIf(EN_WINDOWS, "el instalador se prueba con el bash de Mac o Linux")
+    def test_el_instalador_no_vacia_una_carpeta_que_no_es_suya(self):
+        ajena = self.d / "ajena"
+        ajena.mkdir()
+        (ajena / "mio.txt").write_text("x", encoding="utf-8")
+        for skill, var in (("revisar-perfiles", "MAIGRET_VENV"), ("achicar-datos-grandes", "HEADROOM_VENV")):
+            with self.subTest(skill):
+                falso = self.d / "uvfalso"
+                falso.mkdir(exist_ok=True)
+                (falso / "uv").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+                (falso / "uv").chmod(0o755)
+                r = subprocess.run(["/bin/bash", str(MARKETING / skill / "scripts" / "instalar.sh")], capture_output=True, text=True,
+                                   env={"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(self.d), var: str(ajena)})
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual([p.name for p in ajena.iterdir()], ["mio.txt"])
 
     def test_lee_un_perfil_con_acentos_y_emojis(self):
         (self.d / "report_ana_simple.json").write_text('{"Sitio": {"bio": "Diseño ✓ 🐦"}}', encoding="utf-8")

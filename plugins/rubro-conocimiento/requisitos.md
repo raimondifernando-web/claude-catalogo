@@ -16,7 +16,7 @@ Ninguna pide claves en archivos ni en el chat.
 
 ### Dejar la sincronización de Obsidian prendida en Windows
 Solo si usás `obsidian-headless` **sin** la app de Obsidian: las dos sincronizando la misma bóveda en la misma computadora chocan.
-1. Hacé una copia de la bóveda y probá una vez a mano: `ob sync --path "C:\Users\<vos>\Notas"`.
+1. Hacé una copia de la bóveda. Después, en tu terminal: `ob login` (pide tu cuenta; la contraseña la escribís vos), `ob sync-setup --vault "<tu bóveda>" --path "C:\Users\<vos>\Notas"` y una prueba a mano: `ob sync --path "C:\Users\<vos>\Notas"`.
 2. Tecla Windows + R, escribí `shell:startup` y Enter: se abre la carpeta de lo que arranca con tu sesión.
 3. Creá ahí un archivo `obsidian-sync.cmd` con esta línea (cambiá la ruta):
    ```

@@ -39,7 +39,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/revisar.py <usuario> --nombre "Nombre Apelli
 ```
 - En Windows, `py -3` en vez de `python3`.
 - La primera vez instala Maigret 0.6.7 solo (`scripts/instalar.sh`: entorno aislado en
-  `~/.cache/revisar-perfiles`, hashes verificados). Si falta `uv`, el script lo dice; no hay más pasos.
+  `~/.cache/revisar-perfiles`, hashes verificados). Si falta algo (`uv` en Mac; Git
+  for Windows o Python 3.12 a 3.14 en Windows), el script lo dice; no hay más pasos.
 - Corre con `env -i` (sin claves ni variables), sin actualizar la lista de sitios desde internet
   (`--no-autoupdate`: la lista queda fija con la versión) y con lectura de datos de perfil (`--enrich`).
 - Prueba a la vez un usuario inventado al azar: lo que también «existe» para él se marca **ruido**.
