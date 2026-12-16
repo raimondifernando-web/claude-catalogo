@@ -20,7 +20,7 @@ case "|${CUARENTENA_SO:-}|$(uname -s 2>/dev/null || true)|${OSTYPE:-}|${OS:-}|" 
     WIN=1; . "$AQUI/../_python-windows.sh"
     command -v cygpath >/dev/null 2>&1 || { echo "Falta: en Windows esto corre con Git Bash (Git for Windows) ✗"; exit 1; }
     elegir_python_windows || { echo "Falta: Python 3 de python.org en Windows ✗"; exit 1; }
-    "${PYC[@]}" -I -c 'import yaml' 2>/dev/null || { echo "Falta: PyYAML, que lee el encabezado de las skills ✗ Corré: ${PYC[*]} -m pip install pyyaml==6.0.3"; exit 1; }
+    "${PYC[@]}" -I -c 'import site, sys; sys.path.append(site.getusersitepackages()); import yaml' 2>/dev/null || { echo "Falta: PyYAML, que lee el encabezado de las skills ✗ Corré: ${PYC[*]} -m pip install pyyaml==6.0.3"; exit 1; }
     AQUI=$(cygpath -m "$AQUI") ;;
 esac
 VERSION_FIJA=1.7.2

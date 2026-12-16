@@ -177,6 +177,20 @@ class ElInforme(unittest.TestCase):
         self.assertIn("Origen cambiado", self.informe({}, CUARENTENA_GITHUB_BASE="https://otro.example"))
 
 
+class PyYAMLSoloDelUsuario(unittest.TestCase):
+    """«-I» no mira los paquetes instalados solo para el usuario, que es donde pip los deja si no sos administrador."""
+    def test_se_encuentra_igual(self):
+        codigo = ("import builtins, importlib.util, site, sys\nreal = builtins.__import__\n"
+                  "def falso(n, *a, **k):\n    if n == 'yaml' and sys.argv[2] not in sys.path: raise ImportError(n)\n    return real(n, *a, **k)\n"
+                  "site.getusersitepackages = lambda: sys.argv[2]\nbuiltins.__import__ = falso\n"
+                  "s = importlib.util.spec_from_file_location('a', sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\n"
+                  "r = m.frontmatter('---\\nname: x\\n---\\n'); print(r[0].get('name'))")
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "yaml.py").write_text("YAMLError = ValueError\ndef safe_load(x):\n    return {'name': 'x'}\n", encoding="ascii")
+            r = subprocess.run([sys.executable, "-I", "-c", codigo, str(EXTERNAS / "cuarentena_auditar.py"), t], capture_output=True, encoding="utf-8")
+        self.assertEqual(r.stdout.strip(), "x", r.stderr)
+
+
 @unittest.skipIf(EN_WINDOWS, "simula las señales de Windows desde Mac o Linux")
 class ReconoceWindows(unittest.TestCase):
     def test_con_una_sola_senal_alcanza_y_no_se_puede_apagar(self):

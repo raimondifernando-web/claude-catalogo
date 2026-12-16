@@ -178,7 +178,12 @@ def frontmatter(texto):
     if not m:
         return None, "sin encabezado"
     try:
-        import yaml
+        try:
+            import yaml
+        except ImportError:   # «-I» no mira los paquetes que instalaste solo para tu usuario
+            import site
+            sys.path.append(site.getusersitepackages())
+            import yaml
         d = yaml.safe_load(m.group(1))
         return (d if isinstance(d, dict) else None), (None if isinstance(d, dict) else "encabezado no es un mapa")
     except Exception as e:
