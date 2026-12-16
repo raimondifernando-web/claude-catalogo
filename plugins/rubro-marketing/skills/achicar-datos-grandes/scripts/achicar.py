@@ -9,7 +9,15 @@ Si Headroom no está instalado, corre scripts/instalar.sh primero.
 """
 import os, sys, json, argparse, subprocess
 
-VENV_PY = os.path.expanduser("~/.cache/headroom/venv/bin/python")
+VENV = os.path.expanduser("~/.cache/headroom/venv/")
+VENV_PY = VENV + ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+MARCA = VENV + ".instalado-0.40.0"   # la pone instalar.sh al terminar: sin ella la instalación quedó a medias
+
+for _flujo in (sys.stdout, sys.stderr):   # Windows: la consola va en cp1252 y un acento o un emoji la tira
+    try:
+        _flujo.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 def main():
     ap = argparse.ArgumentParser()
@@ -19,8 +27,8 @@ def main():
     # Telemetría apagada y sin conexiones propias, siempre. Se relanza dentro del entorno aislado.
     env = dict(os.environ, HEADROOM_BEACON="off", HEADROOM_OFFLINE="true", ACHICAR_DENTRO="1")
     if not os.environ.get("ACHICAR_DENTRO"):
-        if not os.path.exists(VENV_PY):
-            sys.exit("Headroom no está instalado. Corré: bash " + os.path.join(os.path.dirname(os.path.abspath(__file__)), "instalar.sh") + "  ✗")
+        if not (os.path.exists(VENV_PY) and os.path.exists(MARCA)):
+            sys.exit("Headroom no está instalado (o quedó a medias). Corré: bash " + os.path.join(os.path.dirname(os.path.abspath(__file__)), "instalar.sh").replace(os.sep, "/") + "  ✗")
         sys.exit(subprocess.call([VENV_PY, "-I", os.path.abspath(__file__)] + sys.argv[1:], env=env))
     from headroom import densify
     data = open(a.archivo, encoding="utf-8").read()

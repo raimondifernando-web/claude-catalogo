@@ -1,5 +1,15 @@
 # rubro-marketing
 
+## 0.5.2 — 2026-12-16
+- Retoques del instalador de `revisar-perfiles` y `achicar-datos-grandes`: entiende una ruta con varias barras al final, avisa si la carpeta está detrás de un enlace, y en Windows usa rutas que funcionan con cualquier configuración de Git.
+
+## 0.5.1 — 2026-12-15
+**`revisar-perfiles` y `achicar-datos-grandes`, preparadas para Windows.** Se instalan con el Python de tu computadora, verificando cada archivo. Falta la prueba completa en una Windows de verdad.
+- Si la instalación se corta a la mitad, la próxima vez se rehace entera. Por eso, la primera vez después de esta versión vuelven a instalarse solas o te dan el comando, también en Mac.
+- **El instalador nunca vacía una carpeta que no creó él.** Si le indicás una que ya existe y tiene algo, o si en la suya hay cosas tuyas, se niega, te lo explica y no toca nada. Tampoco acepta rutas con `..`.
+- `achicar-datos-grandes` usa siempre su carpeta (`~/.cache/headroom`). La variable `HEADROOM_VENV` se fue: instalaba en otra carpeta que el programa después no miraba.
+- Los agentes ya no nombran una carpeta que solo existe en la computadora de tu consultor.
+
 ## 0.5.0 — 2026-12-07
 - Nueva skill `revisar-perfiles`: dice en qué sitios existe un nombre de usuario (de tu marca, una empresa o un proveedor) y verifica cuenta por cuenta si es de quien se busca (confirmada, posible, de otro), con el porqué. Usa Maigret (MIT) instalado aparte y con versión fija la primera vez que se usa; los resultados quedan en tu computadora y no van a otra IA. Antes de buscar a una persona avisa qué pide la Ley 25.326. No sirve para evaluar candidatos laborales.
 

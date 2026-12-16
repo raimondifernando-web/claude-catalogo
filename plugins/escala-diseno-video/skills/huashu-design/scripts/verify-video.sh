@@ -10,6 +10,8 @@
 #                        [--allow-black-open] # 片头刻意黑场开场时跳过片头黑帧检查
 #
 # Exit code: 0 = 全PASS；1 = 有FAIL
+# Windows (python.org): no hay `python3`, hay `py -3`, y escribe con fin de línea de Windows
+python3 -c '' >/dev/null 2>&1 || python3() { py -3 "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
 
 set -u
 FILE="${1:-}"

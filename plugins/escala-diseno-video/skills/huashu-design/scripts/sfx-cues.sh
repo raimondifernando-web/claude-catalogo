@@ -9,6 +9,8 @@
 #
 # 音量基准（轻SFX垫口播下）：whoosh类-16 / tick类-15 / impact类-12；纯动画成品可整体+4dB
 # cue密度参考 audio-design-rules.md 配方（b-roll垫底≈1个/9s，只打结构性节点）
+# Windows (python.org): no hay `python3`, hay `py -3`, y escribe con fin de línea de Windows
+python3 -c '' >/dev/null 2>&1 || python3() { py -3 "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
 
 set -e
 SFX_DIR="$(cd "$(dirname "$0")/../assets/sfx" && pwd)"

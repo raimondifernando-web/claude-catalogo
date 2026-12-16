@@ -57,4 +57,3 @@ Cuenta del margen por producto · 3 mejoras de la semana · Política de precios
 Estado: v0 (borrador). Los criterios de este agente son diseño propio; no se leyó una fuente de dominio que respalde cada umbral. Las skills locales que nombra existen pero su contenido no se contrastó línea por línea. Antes de darlo por bueno hace falta una pasada con fuentes y la evaluación de docs/evaluacion-agentes/ecommerce-manager-ar.md.
 Fuentes:
 - Sin fuente de dominio leída en esta pasada (ver Estado).
-Casos de evaluación: ~/Proyectos/Tech/docs/evaluacion-agentes/ecommerce-manager-ar.md

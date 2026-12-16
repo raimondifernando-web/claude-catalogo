@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -148,6 +149,10 @@ class EnElAvisoDeApertura(Base):
         env, cfg = self.entorno()
         (cfg / "projects" / "p").mkdir(parents=True)
         (cfg / "projects" / "p" / "s.jsonl").write_text('{"name":"mcp__n8n-oficial__x"}\n', encoding="utf-8")
+        # el detector del vigía ya «corrió» recién: si no, queda en segundo plano escribiendo en la carpeta que esta prueba borra al final
+        (cfg / "vigia").mkdir()
+        reciente = json.dumps({"ultimo": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        (cfg / "vigia/lanzamiento.json").write_text(reciente, encoding="utf-8")
         aviso = AQUI.parent / "vigia" / "aviso.py"
         entrada = json.dumps({"cwd": str(self.cwd), "source": "startup", "session_id": "t1"})
         subprocess.run([sys.executable, str(AQUI.parent / "salud_conectores.py"), "refrescar", "--cwd", str(self.cwd)], env=env, timeout=60)
@@ -158,6 +163,7 @@ class EnElAvisoDeApertura(Base):
         entrada2 = json.dumps({"cwd": str(self.cwd), "source": "startup", "session_id": "t2"})
         r = subprocess.run([sys.executable, str(aviso)], input=entrada2, env=env, capture_output=True, text=True, timeout=60)
         self.assertNotIn("Conectores por firmar", r.stdout)
+        self.assertEqual((cfg / "vigia/lanzamiento.json").read_text(encoding="utf-8"), reciente, "quedó algo corriendo en segundo plano")
 
 
 class Seguridad(Base):

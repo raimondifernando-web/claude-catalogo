@@ -22,6 +22,8 @@ Esta skill necesita programas de fondo que no vienen con Claude Code. **Antes de
 | Python 3 | `command -v python3` | «Para esto hace falta instalar **Python 3 (Herramientas de línea de comandos de Apple)**. Está en tu portal, fase «Herramientas de base».» |
 | git (solo para auditar un repositorio por URL) | `command -v git` | «Para auditar directo desde GitHub hace falta **git** (viene con las Herramientas de línea de comandos de Apple). Mientras tanto, descargá la carpeta de la skill y auditala local.» |
 
+**En Windows:** `py -3` en lugar de `python3` (el `python3` que trae Windows abre la tienda). Si falta algo, no mandes al portal ni a las herramientas de Apple: proponé el comando de la sección «En Windows» de `requisitos.md` de `base-segura` y corrélo con su «sí».
+
 El script está junto a este archivo: `scripts/skill_security_auditor.py` (usá la ruta absoluta de la carpeta de esta skill). No necesita librerías extra ni claves. Cuando se le pasa una URL, clona el repositorio en una carpeta temporal para leerlo; no instala nada.
 
 **Para quién es**: cualquier persona que quiera sumar una skill de afuera. Regla de la casa: **ninguna skill externa se instala sin pasar por acá primero** (ver `docs/RECURSOS.md` del catálogo: filtro de 5 preguntas + repositorios de confianza).

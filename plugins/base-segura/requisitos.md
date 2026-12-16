@@ -1,7 +1,7 @@
 # base-segura — qué necesita tu computadora
 
 Claude Code trae el "cerebro". Algunas skills además usan programas de fondo que hay que instalar una sola vez.
-Esta tabla dice **qué skill necesita qué, qué pasa si falta y cómo instalarlo en Mac** (Windows: próximamente).
+Esta tabla dice **qué skill necesita qué, qué pasa si falta y cómo instalarlo en Mac**; para Windows, la sección «En Windows» de abajo.
 Para saber qué te falta sin adivinar: corré el chequeo (`docs/CHEQUEO.md`).
 
 ## Lo que NO necesita nada extra (10 de 15 skills)
@@ -20,7 +20,7 @@ respuesta corta puede darte un comando que borra archivos sin avisarte que no se
 
 | Skill | Necesita | Si falta | Instalar (Mac) |
 |---|---|---|---|
-| `markitdown` (leer PDF, Word, Excel, PowerPoint) | **Python 3** + **markitdown** | No puede abrir esos archivos. Claude te avisa: "hace falta instalar markitdown" | 1) `xcode-select --install` (Python 3, viene de Apple) · 2) `python3 -m pip install --user 'markitdown[all]'`. Si después Terminal dice "command not found: markitdown", está bien igual: Claude lo usa como `python3 -m markitdown` |
+| `markitdown` (leer PDF, Word, Excel, PowerPoint) | **Python 3** + **markitdown** | No puede abrir esos archivos. Claude te avisa: "hace falta instalar markitdown" | 1) `xcode-select --install` (Python 3, viene de Apple) · 2) «Poner todo al día», que lo instala solo. No lo instales con `pip`: con el Python de la Mac baja una versión vieja que no sirve |
 | `skill-security-auditor` (auditar una skill de afuera antes de instalarla) | **Python 3** (+ **git** solo si se audita por URL de GitHub; viene con las Herramientas de Apple) | Claude audita a mano leyendo la carpeta (menos exhaustivo) | `xcode-select --install` |
 | `markitdown` — leer texto dentro de imágenes o PDF escaneados | **Tesseract** (OCR) — *opcional* | Lee todo lo demás; solo no reconoce texto en imágenes | `brew install tesseract` (requiere Homebrew: brew.sh) |
 | `markitdown` — funciones con IA (`convert_with_ai.py`) | Clave de OpenAI u OpenRouter — *opcional, pago* | Convierte igual sin IA | Se configura como variable de entorno; **nunca se pega en el chat** |
@@ -29,11 +29,27 @@ respuesta corta puede darte un comando que borra archivos sin avisarte que no se
 
 ## En orden, para arrancar (10 minutos)
 1. **Python 3**: abrí Terminal y pegá `xcode-select --install`. Aceptá la ventana de Apple. Es gratis y oficial.
-2. **markitdown**: `python3 -m pip install --user 'markitdown[all]'`
+2. **markitdown**: lo instala «Poner todo al día».
 3. **Excel**: `python3 -m pip install --user pandas openpyxl`
 4. Corré el chequeo (`docs/CHEQUEO.md`) y pegá la captura en tu portal.
 
 Lo demás (Tesseract, Mermaid CLI, claves) solo si vas a usar esas funciones puntuales — tu consultor te dice cuándo.
+
+## En Windows
+Primero, una vez, lo que pide el método: **Git for Windows** y **Python** de python.org (ver `plugins/metodo/requisitos.md`,
+«Windows»). «Poner todo al día» todavía no instala programas en Windows: cuando haga falta uno, Claude te lo propone y lo
+instala con tu «sí». En todos los comandos, `py -3` en lugar de `python3`.
+
+| Para | Comando que corre Claude |
+|---|---|
+| `uv` (hace falta para el siguiente) | `winget install --id astral-sh.uv -e` |
+| `markitdown` | `uv tool install --python 3.12 --exclude-newer 2026-10-01T00:00:00Z --with azure-ai-contentunderstanding==1.2.0b3 'markitdown[all]==0.1.8'` |
+| `excel-analysis` | `py -3 -m pip install --user pandas openpyxl` |
+| Leer texto de imágenes (opcional) | `winget install --id UB-Mannheim.TesseractOCR -e` |
+| Node.js (opcional) | `winget install --id OpenJS.NodeJS.LTS -e` |
+
+`session-handoff` y `skill-security-auditor`: probadas en cada cambio en el Windows de GitHub. `markitdown` y
+`excel-analysis`: sus instaladores existen para Windows, pero todavía no se probaron ahí de punta a punta.
 
 ## Conectores y herramientas para tu negocio (no se instalan: se conectan)
 Gmail, Google Calendar, Google Drive y Notion son **conectores oficiales de claude.ai**: se activan una vez desde

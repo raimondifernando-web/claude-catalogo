@@ -1,6 +1,6 @@
 # metodo — qué cambia para vos
 
-## 0.88.3 — 2026-12-16
+## 0.89.1 — 2026-12-16
 **Traer una skill de afuera a la cuarentena ya anda en Windows, y el informe es más estricto en todos los sistemas.** Llega solo con el paquete.
 - **Qué hace falta en Windows:** Git for Windows, Python de python.org, PyYAML y Node.js. Si falta algo, te lo dice.
 - **Cómo cuida tus cosas:** git y el instalador que traen la skill arrancan con un entorno armado de cero: sin tus variables ni tus claves, y con una «carpeta personal» y unos temporales vacíos, adentro de la cuarentena. Antes de bajar la skill lo comprueba; si falta una sola protección, no la trae. (La primera vez se baja el instalador, con la versión fijada y verificada: eso usa tu `npm` de siempre.)
@@ -9,6 +9,11 @@
 - **En todos los sistemas:** si no hay ningún auditor instalado, el informe pide leer la skill en vez de poder decir «limpia»; si hay varias versiones guardadas, usa la más nueva. Los lanzadores `nombres-prohibidos` y `skill-externa` arrancan Python aislado de la carpeta donde estás parado.
 - **No corre en Windows:** el segundo escáner (SkillSpector). El informe lo dice.
 - **Pruebas:** `test_cuarentena_windows.py`, en el Windows de GitHub, con una skill trampa y una persona inventada. Falta probarlo en una computadora de uso diario.
+
+## 0.88.2 — 2026-12-16
+**Las copias de trabajo ya no aceptan nombres que Windows no puede abrir.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** al crear una copia con un nombre reservado de Windows (`con`, `aux`, `nul`, `com1`…) o terminado en punto, el programa te lo dice y no crea nada. Vale también en Mac, porque la rama puede terminar en la computadora de otra persona.
+- **Por qué:** una carpeta con ese nombre no se puede abrir en Windows. Prueba: `test_copias_de_trabajo.py`.
 
 ## 0.88.1 — 2026-12-16
 **El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete. Vale donde se pueden traer skills de afuera: Mac y Linux.

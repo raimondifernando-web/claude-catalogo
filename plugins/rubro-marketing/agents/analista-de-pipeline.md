@@ -46,4 +46,3 @@ oportunidad · empresa · etapa · monto · moneda · fecha de creación · fech
 
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v0 hasta reevaluar). Fuentes: diseño propio; skill `revops` (local, no contrastada línea por línea). Regla 3x: no verificada.
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/analista-de-pipeline.md
