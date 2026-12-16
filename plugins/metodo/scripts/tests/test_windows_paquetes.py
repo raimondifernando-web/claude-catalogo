@@ -91,15 +91,24 @@ class Auditor(unittest.TestCase):
 
 
 class ServidorDePrueba(unittest.TestCase):
+    # Un servidor mínimo y no http.server: ese busca el nombre de la máquina en la red al abrir, y ahí puede tardar más que la espera.
+    SERVIDOR = ("import socketserver, sys\nsocketserver.TCPServer(('127.0.0.1', int(sys.argv[1])), socketserver.BaseRequestHandler)"
+                ".serve_forever()\n")
+
+    def orden(self, carpeta, puerto):
+        guion = Path(carpeta) / "servidor.py"
+        guion.write_text(self.SERVIDOR, encoding="ascii")
+        return f'"{sys.executable}" "{guion}" {puerto}'
+
     def test_al_terminar_el_servidor_se_corta_y_suelta_el_puerto(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             puerto = s.getsockname()[1]
         with tempfile.TemporaryDirectory() as t:
             # «&&» como en la ayuda del programa: lo que arranca es el intérprete de comandos, no el servidor
-            servidor = f'echo listo && "{sys.executable}" -m http.server {puerto} --bind 127.0.0.1'
+            servidor = "echo listo && " + self.orden(t, puerto)
             if not EN_WINDOWS:
-                servidor = f'exec "{sys.executable}" -m http.server {puerto} --bind 127.0.0.1'
+                servidor = "exec " + self.orden(t, puerto)
             r = correr(DESARROLLO / "webapp-testing" / "scripts" / "with_server.py", "--server", servidor, "--port", puerto,
                        "--", sys.executable, "-c", "print('corrió')", cwd=t)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -118,7 +127,7 @@ class ServidorDePrueba(unittest.TestCase):
                 (Path(carpeta) / "mi-programa.cmd").write_text("@echo " + texto + "\r\n", encoding="ascii")
             with mock.patch.dict(os.environ, {"PATH": buena + os.pathsep + os.environ["PATH"]}):
                 r = correr(DESARROLLO / "webapp-testing" / "scripts" / "with_server.py",
-                           "--server", f'"{sys.executable}" -m http.server {puerto} --bind 127.0.0.1', "--port", puerto, "--", "mi-programa", cwd=t)
+                           "--server", self.orden(buena, puerto), "--port", puerto, "--", "mi-programa", cwd=t)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("BUENO", r.stdout)
         self.assertNotIn("INTRUSO", r.stdout)
