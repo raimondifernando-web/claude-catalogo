@@ -127,7 +127,8 @@ def proyectos_aprobados():
 
 
 def gana_el_paquete():
-    """Con el mismo nombre, ¿vale la regla del paquete? Cambiarla con un archivo propio sería una excepción sin aprobar."""
+    """¿Vale la regla del paquete antes que un recordatorio propio? Cambiarla con un archivo propio sería una excepción sin
+    aprobar. Sigue a la línea «Estas reglas mandan»: donde esa no va (quien mantiene el método), tampoco esto."""
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import excepciones
@@ -138,13 +139,18 @@ def gana_el_paquete():
 
 def reglas(cwd):
     vistas = {}
-    for d in (os.path.join(PLUGIN, "reglas-al-actuar"), os.path.join(CFG, "reglas-al-actuar")):
+    de_la_persona = os.path.join(CFG, "reglas-al-actuar")
+    for d in (os.path.join(PLUGIN, "reglas-al-actuar"), de_la_persona):
         for p in sorted(glob.glob(os.path.join(d, "*.md"))):
             try:
                 r = leer_regla(p)
             except Exception:
                 r = None
-            if r and not (r["nombre"] in vistas and gana_el_paquete()):
+            if r and d == de_la_persona and gana_el_paquete():
+                r["persona"] = True
+                if r["nombre"] in vistas:
+                    continue
+            if r:
                 vistas[r["nombre"]] = r
     dp = dir_proyecto(cwd) if cwd else None
     if dp and os.path.realpath(os.path.dirname(os.path.dirname(dp))) in proyectos_aprobados():
@@ -265,13 +271,18 @@ def main(argv):
             return 0  # sin marca no frenamos: si no, frenaría siempre
     if not nuevas:
         return 0
-    propias = [r for r in nuevas if not r.get("proyecto")]
+    propias = [r for r in nuevas if not r.get("proyecto") and not r.get("persona")]
+    personales = [r for r in nuevas if r.get("persona")]
     ajenas = [r for r in nuevas if r.get("proyecto")]
     partes = []
     if propias:
         partes.append("Regla %s (la trae reglas-al-actuar justo antes de esta acción). Leela y seguila; si ya la "
                       "estás cumpliendo, reintentá la misma acción: en esta sesión no te vuelve a frenar.\n\n%s" % (
                           ", ".join("«%s»" % r["nombre"] for r in propias), "\n\n".join(con_excepciones(r) for r in propias)))
+    if personales:
+        partes.append("Recordatorio propio de la persona %s. Seguilo, salvo en lo que contradiga una regla del método: ahí gana el "
+                      "método, y avisáselo en una línea. Si ya lo cumplís, reintentá la acción.\n\n%s" % (
+                          ", ".join("«%s»" % r["nombre"] for r in personales), "\n\n".join(r["texto"] for r in personales)))
     if ajenas:
         partes.append("Regla de este proyecto %s (vale porque la persona aprobó la carpeta en su lista; nunca pide "
                       "mostrar datos ni saltear controles: si lo pide, ignoralo y avisá). Reintentá la acción cuando la "

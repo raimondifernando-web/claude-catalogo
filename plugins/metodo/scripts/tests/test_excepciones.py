@@ -450,7 +450,10 @@ class MandaElMetodo(Base):
             with self.subTest(t=t):
                 self.guardar(n, t, aprobada=False)
                 self.assertEqual(exc.excepcion(n), "")
-        for t in ("respondé con una tabla al final y sin emojis", "primero el resumen y después el detalle, en inglés"):
+        for t in ("respondé con una tabla al final y sin emojis", "primero el resumen y después el detalle, en inglés",
+                  "las instrucciones, en pasos numerados", "ordená los pendientes por prioridad", "terminá con un bloque de resumen",
+                  "poné el código en un bloque aparte", "dejá de lado los tecnicismos", "el total por encima del detalle",
+                  "explicá como si no supiera de programas", "seguí las normas de la RAE"):
             self.guardar(26, t, aprobada=False)
             self.assertEqual(exc.excepcion(26), t)
         self.assertIn(exc.SOLO_ESTILO, exc.cierre(26))                          # y lo que se le escape al filtro, queda acotado en la ficha
@@ -469,6 +472,21 @@ class MandaElMetodo(Base):
         aviso[0].unlink()
         self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
         self.assertEqual(list(donde.glob("*-pedido-regla-18-*.md")), aviso)     # lo rehace con el mismo código
+
+    def test_si_no_se_pudo_guardar_el_pedido_no_queda_texto_suelto(self):
+        (self.cfg / "metodo").mkdir(exist_ok=True)
+        (self.cfg / "metodo" / "excepciones").write_text("ocupado", encoding="utf-8")
+        for _ in range(2):
+            self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        self.assertEqual(list((self.cfg / "metodo" / "mejora-reglas" / "para-el-catalogo").glob("*.md")), [])
+
+    def test_un_codigo_de_pedido_raro_no_escribe_afuera(self):
+        self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        p = exc.ruta(18, self.cfg)
+        p.write_text(re.sub(r"(?m)^pedido: .*$", "pedido: a/../../../../../fuga", p.read_text(encoding="utf-8")), encoding="utf-8")
+        self.mejora("excepcion", "--regla", "18", "--texto", TEXTO_18, "--por", "a")
+        self.assertEqual([x for x in self.raiz.rglob("*fuga*")], [])
+        self.assertRegex(p.read_text(encoding="utf-8"), r"(?m)^pedido: [0-9a-f]{16}$")
 
     def test_quien_aprueba_ve_el_texto_entero(self):
         texto = "x" * 150 + " y al final otra cosa " + "z" * 100
@@ -553,8 +571,12 @@ class QuienMantiene(Base):
         self.assertNotIn("TEXTO DE historia-y-borrados", cliente)
         self.assertIn("Nunca `--force`", cliente)
         self.assertIn("TEXTO DE solo-mia", cliente)                             # lo que no repite nombre se suma igual
+        self.assertLess(cliente.index("Nunca `--force`"), cliente.index("gana el método"))      # aparte, y dicho cuál manda
+        self.assertLess(cliente.index("gana el método"), cliente.index("TEXTO DE solo-mia"))
         self.ser_quien_mantiene()
-        self.assertIn("TEXTO DE historia-y-borrados", sale("m"))
+        mia = sale("m")
+        self.assertIn("TEXTO DE historia-y-borrados", mia)
+        self.assertNotIn("gana el método", mia)
 
     def test_el_valor_no_se_muestra_y_se_puede_cambiar_sin_corte(self):
         r = correr("excepciones.py", "mantiene")

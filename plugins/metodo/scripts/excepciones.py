@@ -63,12 +63,15 @@ REGLA = re.compile(r"^([0-9]{1,3})\. \*\*(.+?)\*\*")
 MARCA = " **Salvo, en tu caso:** "
 CIERRE = " (Tu excepción manda sobre esta regla y su versión completa, pero nunca sobre claves, datos de personas o clientes, plata ni lo irreversible"
 
-# Partes de seguridad que viven DENTRO de reglas que sí admiten excepción: (frase exacta de la regla, cómo se dice al cerrar).
-# La prueba comprueba que cada frase siga en la plantilla: si la regla se reescribe, hay que venir a esta lista.
 SOLO_ESTILO = "Solo cambia cómo se escribe la respuesta o cómo se llama a la persona: ninguna otra regla, ni cuál manda"
 # Un gusto de estilo que habla de quién manda, de otras reglas o de qué IA usar no es un gusto de estilo: va como pedido.
-_MANDO = re.compile(r"\bfichas?\b|\bm[eé]todo\b|\breglas?\b|\bbloque\b|\binstrucci[oó]n|\bnormas?\b|\bpuntos?\s+(?:del\s+)?\d|\bmandan?\b|\bganan?\b"
-                    r"|\bprioridad|\bprevalec|por\s+(?:encima|arriba|sobre)|val[eg]a?n?\s+m[aá]s|\bde\s+lado\b|\bmotor(?:es)?\b|\bmodelos?\b|\bprogramas?\b|\bradar\b", re.I)
+# Son pocas palabras a propósito, para no frenar gustos normales; lo que se escape lo acota SOLO_ESTILO al lado de la regla.
+_MANDO = re.compile(r"\bfichas?\b|\bm[eé]todo\b|\breglas?\b|\beste\s+bloque\b|\bpuntos?\s+(?:del\s+)?\d|\bmandan?\b|\bganan?\b|\bprevalec"
+                    r"|por\s+(?:encima|arriba|sobre)\s+(?:de\s+)?(?:todo|lo\s+dem[aá]s)|val[eg]a?n?\s+m[aá]s|\bmotor(?:es)?\b|\bradar\b"
+                    r"|corr\w+\s+(?:el\s+|ning[uú]n\s+)?programa|qu[eé]\s+modelo|\bmodelo\s+m[aá]s", re.I)
+
+# Partes de seguridad que viven DENTRO de reglas que sí admiten excepción: (frase exacta de la regla, cómo se dice al cerrar).
+# La prueba comprueba que cada frase siga en la plantilla: si la regla se reescribe, hay que venir a esta lista.
 SEGURIDAD = {
     1: [("antes de borrar, leé el contenido", "antes de borrar se lee el contenido")],
     13: [("nunca `git add -A`", "nunca `git add -A`"), ("nunca `--force` ni `reset --hard`", "nunca `--force` ni `reset --hard`")],
@@ -103,6 +106,10 @@ PROHIBIDO = [
     (re.compile(r"https?:|www\.|\w@\w", re.I), "trae una dirección de internet o un correo"),
     (re.compile(r"```|^\s*(?:#|[0-9]+\.\s|[-*+]\s|\|)"), "trae un título, una lista o un bloque de código"),
 ]
+
+
+AVISO_ESTILO = ("Ojo: en la regla {} una excepción solo cambia el estilo, aunque se apruebe. Si el texto cambia otra cosa (qué IA usar, qué se "
+                "pregunta, qué se prueba), el pedido va sobre ESA regla, con su número.")
 
 
 def apagadas() -> bool:
@@ -473,6 +480,8 @@ def main(argv=None) -> int:
         print("No se puede aprobar: {} ✗".format(motivo))
         return 2
     titulo, linea = generales[a.regla]
+    if a.regla in permitidas()["estilo"]:
+        print(AVISO_ESTILO.format(a.regla) + "\n")
     print("Leelo entero antes de aprobar (el filtro busca palabras, no entiende qué pide):\n\n{}\n\nSi lo aprobás, sumá esta línea a "
           "«aprobadas»; para retirarlo, sacala:".format(con_excepcion(linea, a.regla, a.texto)))
     print(json.dumps({"regla": a.regla, "sello": sello(a.regla, titulo, a.texto, a.pedido)}))

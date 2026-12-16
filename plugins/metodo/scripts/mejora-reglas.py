@@ -820,9 +820,13 @@ def guardar_pedido(cfg: Path, n: int, texto: str, general: tuple, motivo: str) -
         if hay and hay["aplica"]:
             print(f"La regla {n} ya tiene una excepción que vale. Para pedir otra, sacá esa primero: quitar-excepcion {n} ✗")
             return 2
-        if hay and hay["espera"] and hay["pedido"] and hay["texto"] == texto:
+        if hay and hay["espera"] and re.match(r"^[0-9a-f]{16}\Z", hay["pedido"]) and hay["texto"] == texto:      # el código arma un nombre de archivo
             if not list((carpeta() / "para-el-catalogo").glob(f"*-pedido-regla-{n}-{hay['pedido']}.md")):
-                print(f"Faltaba el texto para mandarlo, lo rehice: {mostrar(dejar_aviso(hay['pedido']))}")
+                try:
+                    print(f"Faltaba el texto para mandarlo, lo rehice: {mostrar(dejar_aviso(hay['pedido']))}")
+                except OSError as e:
+                    print(f"El pedido está guardado, pero no pude rehacer el texto para mandarlo ({e.strerror}) ✗")
+                    return 2
             print(f"Ese pedido ya está hecho y {motivo}. Mientras tanto vale la regla general ✓")
             return 0
         codigo = secrets.token_hex(8)
@@ -831,15 +835,22 @@ def guardar_pedido(cfg: Path, n: int, texto: str, general: tuple, motivo: str) -
         except OSError as e:
             print(f"No pude dejar el texto del pedido en {mostrar(carpeta() / 'para-el-catalogo')} ({e.strerror}): no se guardó nada ✗")
             return 2
-        if destino.is_file():
-            marca = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-            escribir_atomico(destino.with_name(destino.name + ".antes-" + marca), leer(destino))
-        escribir_atomico(destino, _texto_de_excepcion(n, general[0], exc.huella(general[1]), texto, codigo))
+        try:
+            if destino.is_file():
+                marca = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                escribir_atomico(destino.with_name(destino.name + ".antes-" + marca), leer(destino))
+            escribir_atomico(destino, _texto_de_excepcion(n, general[0], exc.huella(general[1]), texto, codigo))
+        except OSError as e:
+            aviso.unlink()                         # recién creado acá: sin el pedido guardado, su código no sirve
+            print(f"No pude guardar el pedido en {mostrar(destino)} ({e.strerror}): no quedó nada a medias ✗")
+            return 2
         reg = cargar()
         if reg.pop(f"excepcion:{n}", None):        # una propuesta vieja de la misma regla ya no tiene a quién esperar
             guardar(reg)
     _poner_al_dia()
     print(f"Pedido guardado ✓ — NO se aplica: {motivo}. Mientras tanto vale la regla general {n}, también sobre lo que la persona tenga escrito.")
+    if n in exc.permitidas()["estilo"]:
+        print(exc.AVISO_ESTILO.format(n))
     print(f"Para mandarlo: /metodo:buzon, si está configurado, con el texto de {mostrar(aviso)}. Si lo aprueban, se activa solo con una actualización.")
     return 0
 
