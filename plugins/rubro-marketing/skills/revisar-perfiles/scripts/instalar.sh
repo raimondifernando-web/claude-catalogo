@@ -15,8 +15,8 @@ LISTO="$VENV/.instalado-$VER"   # se escribe al final: una instalación cortada 
 if [ -f "$LISTO" ] && [ -x "$PY" ] && "$PY" -I -c "import importlib.metadata as m,sys;sys.exit(m.version('maigret')!='$VER')" 2>/dev/null; then
   echo "Maigret $VER ya instalado ✓"; exit 0
 fi
-# «--clear» vacía la carpeta: solo si es un entorno de Python (o no hay nada)
-if [ -n "$(ls -A "$VENV" 2>/dev/null)" ] && [ ! -f "$VENV/pyvenv.cfg" ]; then echo "Falta: $VENV ya existe y no es un entorno de Python; no la toco  ✗"; exit 1; fi
+# «--clear» vacía la carpeta: una elegida a mano, solo si es un entorno de Python (o no hay nada)
+if [ "$VENV" != "$HOME/.cache/revisar-perfiles/venv" ] && [ -n "$(ls -A "$VENV" 2>/dev/null)" ] && [ ! -f "$VENV/pyvenv.cfg" ]; then echo "Falta: $VENV ya existe y no es un entorno de Python; no la toco  ✗"; exit 1; fi
 mkdir -p "$(dirname "$VENV")"
 rm -f "$LISTO"
 if [ -n "$UV" ]; then
