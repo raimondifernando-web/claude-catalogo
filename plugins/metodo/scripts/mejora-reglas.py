@@ -810,20 +810,31 @@ def guardar_pedido(cfg: Path, n: int, texto: str, general: tuple, motivo: str) -
         return 2
     with Candado():
         hay = next((e for e in exc.leer_todas(cfg) if e["ruta"].name == destino.name), None)
+
+        def dejar_aviso(codigo):
+            aviso = carpeta() / "para-el-catalogo" / f"{hoy()}-pedido-regla-{n}-{codigo}.md"
+            escribir_atomico(aviso, f"# Pedido de excepción a la regla {n} ({general[0]})\n\nANTES DE MANDARLO: revisá que no lleve datos tuyos o "
+                                    f"de tus clientes.\nregla: {n}\npedido: {codigo}\ntexto: {texto}\n")
+            return aviso
+
         if hay and hay["aplica"]:
             print(f"La regla {n} ya tiene una excepción que vale. Para pedir otra, sacá esa primero: quitar-excepcion {n} ✗")
             return 2
         if hay and hay["espera"] and hay["pedido"] and hay["texto"] == texto:
+            if not list((carpeta() / "para-el-catalogo").glob(f"*-pedido-regla-{n}-{hay['pedido']}.md")):
+                print(f"Faltaba el texto para mandarlo, lo rehice: {mostrar(dejar_aviso(hay['pedido']))}")
             print(f"Ese pedido ya está hecho y {motivo}. Mientras tanto vale la regla general ✓")
             return 0
         codigo = secrets.token_hex(8)
+        try:
+            aviso = dejar_aviso(codigo)            # primero el texto para mandar: si falla, no queda un pedido que nadie puede enviar
+        except OSError as e:
+            print(f"No pude dejar el texto del pedido en {mostrar(carpeta() / 'para-el-catalogo')} ({e.strerror}): no se guardó nada ✗")
+            return 2
         if destino.is_file():
             marca = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             escribir_atomico(destino.with_name(destino.name + ".antes-" + marca), leer(destino))
         escribir_atomico(destino, _texto_de_excepcion(n, general[0], exc.huella(general[1]), texto, codigo))
-        aviso = carpeta() / "para-el-catalogo" / f"{hoy()}-pedido-regla-{n}-{codigo}.md"
-        escribir_atomico(aviso, f"# Pedido de excepción a la regla {n} ({general[0]})\n\nANTES DE MANDARLO: revisá que no lleve datos tuyos o "
-                                f"de tus clientes.\nregla: {n}\npedido: {codigo}\ntexto: {texto}\n")
         reg = cargar()
         if reg.pop(f"excepcion:{n}", None):        # una propuesta vieja de la misma regla ya no tiene a quién esperar
             guardar(reg)

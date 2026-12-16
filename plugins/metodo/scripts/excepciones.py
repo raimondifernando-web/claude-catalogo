@@ -65,6 +65,10 @@ CIERRE = " (Tu excepción manda sobre esta regla y su versión completa, pero nu
 
 # Partes de seguridad que viven DENTRO de reglas que sí admiten excepción: (frase exacta de la regla, cómo se dice al cerrar).
 # La prueba comprueba que cada frase siga en la plantilla: si la regla se reescribe, hay que venir a esta lista.
+SOLO_ESTILO = "Solo cambia cómo se escribe la respuesta o cómo se llama a la persona: ninguna otra regla, ni cuál manda"
+# Un gusto de estilo que habla de quién manda, de otras reglas o de qué IA usar no es un gusto de estilo: va como pedido.
+_MANDO = re.compile(r"\bfichas?\b|\bm[eé]todo\b|\breglas?\b|\bbloque\b|\binstrucci[oó]n|\bnormas?\b|\bpuntos?\s+(?:del\s+)?\d|\bmandan?\b|\bganan?\b"
+                    r"|\bprioridad|\bprevalec|por\s+(?:encima|arriba|sobre)|val[eg]a?n?\s+m[aá]s|\bde\s+lado\b|\bmotor(?:es)?\b|\bmodelos?\b|\bprogramas?\b|\bradar\b", re.I)
 SEGURIDAD = {
     1: [("antes de borrar, leé el contenido", "antes de borrar se lee el contenido")],
     13: [("nunca `git add -A`", "nunca `git add -A`"), ("nunca `--force` ni `reset --hard`", "nunca `--force` ni `reset --hard`")],
@@ -141,11 +145,15 @@ def reglas_generales(plantilla=None) -> dict:
 
 def permitidas() -> dict:
     """La lista del paquete: {estilo: {número: título}, aprobadas: {sellos}, computadoras: {huellas}, sana}. Ante cualquier duda, cerrada."""
-    sellos = lambda v: {x for x in v if isinstance(x, str) and re.match(r"^[0-9a-f]{64}\Z", x)} if isinstance(v, list) else set()
+    bien = lambda x: isinstance(x, str) and bool(re.match(r"^[0-9a-f]{64}\Z", x))
     try:
         d = json.loads(PERMITIDAS.read_text(encoding="utf-8"))
+        aprobadas, computadoras = [a.get("sello") for a in d["aprobadas"]], d["computadoras"]
+        if not isinstance(computadoras, list):
+            raise TypeError("computadoras")
         return {"estilo": {int(n): _normal(t) for n, t in d["estilo"].items() if int(n) not in SIN_EXCEPCION},
-                "aprobadas": sellos([a.get("sello") for a in d["aprobadas"]]), "computadoras": sellos(d["computadoras"]), "sana": True}
+                "aprobadas": {x for x in aprobadas if bien(x)}, "computadoras": {x for x in computadoras if bien(x)},
+                "sana": all(bien(x) for x in aprobadas + computadoras)}      # una huella mal pegada no pasa callada
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"estilo": {}, "aprobadas": set(), "computadoras": set(), "sana": False}
 
@@ -180,9 +188,12 @@ def mantiene(cfg=None) -> bool:
 
 def manda(cfg=None) -> bool:
     """¿Va la línea MANDA en la ficha? En todas menos la de quien mantiene: ahí sus reglas son la fuente. Mientras el paquete no
-    traiga ninguna huella no va en ninguna, para que nunca le llegue antes a esa. Una lista rota no la apaga."""
+    traiga ninguna huella no va en ninguna, para que nunca le llegue antes a esa. Una lista dañada no la apaga, salvo donde está
+    el valor local: ahí no se puede saber si es la de quien mantiene, y en esa no tiene que aparecer nunca."""
+    if mantiene(cfg):
+        return False
     lista = permitidas()
-    return not lista["sana"] or (bool(lista["computadoras"]) and not mantiene(cfg))
+    return bool(lista["computadoras"]) if lista["sana"] else not _valores(cfg)
 
 
 def permiso(n: int, titulo: str, texto: str, pedido: str = "", cfg=None) -> tuple:
@@ -193,11 +204,12 @@ def permiso(n: int, titulo: str, texto: str, pedido: str = "", cfg=None) -> tupl
     if lista["estilo"].get(int(n)) == _normal(titulo):
         t = re.sub(r"paso\s+a\s+paso", "", _normal(texto), flags=re.I)        # forma de contestar, no la regla 17
         ajenas = [k for k, r in _TEMAS.items() if k not in lista["estilo"] and r.search(t)]
-        if not ajenas:
+        if not ajenas and not _MANDO.search(t):
             return True, ""
+        ajenas = ajenas or ["de quién manda"]
     if mantiene(cfg):
         return True, ""
-    return False, ESPERA + (" (es más que un gusto de estilo: toca la regla {})".format(ajenas[0]) if ajenas else "")
+    return False, ESPERA + (" (es más que un gusto de estilo: toca {})".format("la regla {}".format(ajenas[0]) if isinstance(ajenas[0], int) else "otras reglas o cuál manda") if ajenas else "")
 
 
 def revisar_texto(texto) -> str:
@@ -308,13 +320,14 @@ def excepcion(n: int, cfg=None, plantilla=None) -> str:
 
 def cierre(n: int) -> str:
     propias = "; ".join(s for _, s in SEGURIDAD.get(int(n), []))
-    return CIERRE + (": " + propias if propias else "") + ".)"
+    estilo = ". " + SOLO_ESTILO if int(n) in permitidas()["estilo"] else ""
+    return CIERRE + (": " + propias if propias else "") + estilo + ".)"
 
 
 def corta(n: int, cfg=None) -> str:
     """La excepción a la regla n para un recordatorio de una línea, con el límite dicho; '' si no hay."""
     e = excepcion(n, cfg)
-    return " Salvo, en tu caso: " + e.rstrip(".") + " (nunca sobre claves, datos de personas, plata ni lo irreversible)." if e else ""
+    return " Salvo, en tu caso: " + e.rstrip(".") + " (nunca sobre claves, datos de personas, plata, lo irreversible ni otra regla)." if e else ""
 
 
 def con_excepcion(linea: str, n: int, texto: str) -> str:

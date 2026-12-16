@@ -16,7 +16,8 @@ dentro de ella) intenta una acción que coincide, la frena (exit 2) mostrando el
 pasar. La marca es por sesión + ayudante + regla y se borra al compactar, igual que la ficha se vuelve a cargar.
 
 Dónde busca reglas: las del plugin (<plugin>/reglas-al-actuar/) y las de la persona (<config de Claude>/reglas-al-actuar/,
-que gana si se repite el nombre). Las de un proyecto (<proyecto>/.claude/reglas-al-actuar/) valen solo si su carpeta está
+que se suman; si una repite el nombre de otra del plugin vale la del plugin, salvo en la computadora de quien mantiene el
+método: excepciones.py, `manda`). Las de un proyecto (<proyecto>/.claude/reglas-al-actuar/) valen solo si su carpeta está
 en <config de Claude>/metodo/reglas-al-actuar-proyectos.txt, nunca pisan un nombre ya visto, van rotuladas como regla del
 proyecto aprobado, suman como mucho 8.000 caracteres y su patrón tiene que ser corto y sin cuantificadores anidados.
 Se apaga con REGLAS_AL_ACTUAR_OFF=1 o <config de Claude>/metodo/reglas-al-actuar.apagado.
@@ -125,15 +126,25 @@ def proyectos_aprobados():
         return set()
 
 
+def gana_el_paquete():
+    """Con el mismo nombre, ¿vale la regla del paquete? Cambiarla con un archivo propio sería una excepción sin aprobar."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import excepciones
+        return excepciones.manda(CFG)
+    except Exception:
+        return True
+
+
 def reglas(cwd):
     vistas = {}
-    for d in (os.path.join(PLUGIN, "reglas-al-actuar"), os.path.join(CFG, "reglas-al-actuar")):  # usuario > plugin
+    for d in (os.path.join(PLUGIN, "reglas-al-actuar"), os.path.join(CFG, "reglas-al-actuar")):
         for p in sorted(glob.glob(os.path.join(d, "*.md"))):
             try:
                 r = leer_regla(p)
             except Exception:
                 r = None
-            if r:
+            if r and not (r["nombre"] in vistas and gana_el_paquete()):
                 vistas[r["nombre"]] = r
     dp = dir_proyecto(cwd) if cwd else None
     if dp and os.path.realpath(os.path.dirname(os.path.dirname(dp))) in proyectos_aprobados():

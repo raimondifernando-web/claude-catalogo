@@ -448,7 +448,7 @@ def puerta_cerrada(h: dict, p: Path, cfg: Path) -> str:
         return ""
     if donde.startswith(str(base / "metodo" / "excepciones").lower() + os.sep):
         return ("Una excepción a una regla del método no se escribe a mano: entra en la ficha de todas las sesiones. Va por "
-                "`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`, que la deja como pedido o, si es un gusto de estilo, espera el sí de la persona. Escrita a mano no vale. "
+                "`mejora-reglas.py excepcion --regla N --texto \"…\" --por \"…\"`, que la deja como pedido o, si es un gusto de estilo, espera el sí de la persona. "
                 "Para sacarla: `mejora-reglas.py quitar-excepcion N`.")
     if donde == str(base / "metodo" / "no-entrena.txt").lower():
         actual = leer(p) if p.is_file() else ""
@@ -524,9 +524,9 @@ def cmd_hook() -> int:
         if len(propuesto) > REVISAR_MAX and p not in grandes:
             grandes.append(p)
         otros = [a for a in otros if a not in grandes]
-        if grandes and primera_vez(h, "archivo-grande"):
+        if grandes and any([primera_vez(h, "grande-" + re.sub(r"[^A-Za-z0-9]", "_", str(a))[-80:]) for a in grandes]):
             sys.stderr.write("No puedo revisar {}: pasa los {} KB, demasiado para un archivo de reglas (lo carga cada sesión). Avisale a la "
-                             "persona y achicalo. Si igual hay que guardar este cambio, reintentá: en esta sesión no te vuelve a frenar.\n".format(
+                             "persona y achicalo. Si igual hay que guardar este cambio, reintentá: por ese archivo no te vuelve a frenar en esta sesión.\n".format(
                                  ", ".join(corto(str(a)) for a in grandes[:3]), REVISAR_MAX // 1000))
             return 2
         if p in grandes or propuesto == actual:
