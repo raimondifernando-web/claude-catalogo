@@ -1,9 +1,10 @@
 # metodo — qué cambia para vos
 
 ## 0.88.1 — 2026-12-16
-**El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete, en Mac, Linux y Windows.
-- **Qué cambia:** si el auditor no aprueba una skill de afuera, o si el informe no entiende todo lo que el auditor dijo, la decisión es siempre «leer antes», nunca «limpia».
-- **Qué te conviene hacer:** si trajiste una skill con una versión anterior y todavía no la instalaste, traela de nuevo.
+**El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete. Vale donde se pueden traer skills de afuera: Mac y Linux.
+- **Qué cambia:** si el auditor no aprueba una skill de afuera, o si el informe no entiende todo lo que el auditor dijo, la decisión es «leer antes», nunca «limpia».
+- **Qué te conviene hacer:** si trajiste una skill con una versión anterior, traela de nuevo y mirá el informe, también si ya la instalaste.
+- **Límite:** que salga «limpia» quiere decir que los controles no encontraron nada, no que sea inofensiva. Se lee igual antes de instalar.
 - **Prueba:** `test_skills_externas.py`.
 
 ## 0.88.0 — 2026-12-15
