@@ -41,6 +41,21 @@ AUDITOR = _primero(CFG / "skills/skill-security-auditor/scripts/skill_security_a
 REPETIDOS = _primero(os.environ.get("REPETIDOS_PY") or "/no-existe", Path(__file__).resolve().parent / "repetidos.py")
 CODE = {".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".pl", ".ps1", ".bat", ".swift", ".go", ".rs"}
 TEXT = {".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".xml", ".html", ".css", ".svg", ".toml", ""}
+AUDITADO = {".py", ".sh", ".bash", ".js", ".ts", ".mjs", ".cjs", ".md"}   # los que abre el auditor de base-segura; el resto lo lee la persona
+
+
+def es_codigo(p):
+    """Por la extensión, o porque el sistema lo correría igual: empieza con «#!» o tiene permiso de ejecución (en Windows ese permiso no existe)."""
+    if p.suffix.lower() in CODE:
+        return True
+    try:
+        with open(p, "rb") as f:
+            inicio = f.read(5)
+        return inicio.startswith((b"#!", b"\xef\xbb\xbf#!")) or (os.name != "nt" and bool(p.stat().st_mode & 0o111))
+    except OSError:
+        return True   # no se pudo mirar: se lee
+
+
 # Archivos que un test runner / gestor de paquetes ejecutaría solo (vector Gecko). Los que corren código bloquean siempre;
 # `package.json` y `*.config.<json|yaml|toml>` solo bloquean si pueden ejecutar algo (ver peligroso_por_contenido).
 TESTISH = re.compile(r"(\.test\.|\.spec\.|^conftest\.py$|^__tests__$|^tests?$|\.config\.(js|cjs|mjs|ts|py)$|^pyproject\.toml$|^Makefile$|^setup\.py$|^tox\.ini$)", re.I)   # en Mac y Windows «Package.json» y «package.json» son el mismo archivo
@@ -313,12 +328,17 @@ def auditar(skill_dir, lock, rep, piezas):
             leer.append(f"código ejecutable: {rel} ({p.stat().st_size} B)")
         elif p.suffix.lower() not in TEXT:
             bloquea.append(f"archivo no-texto: {rel}")
+        elif es_codigo(p):
+            leer.append(f"código ejecutable aunque el nombre no lo diga: {rel} ({p.stat().st_size} B)")
         if p.name.startswith(".") and p.name != ".gitkeep":
             leer.append(f"archivo oculto: {rel}")
         if p.name.lower() in ("claude.md", "claude.local.md", "agents.md", "gemini.md", ".cursorrules"):
             leer.append(f"archivo de instrucciones para agentes dentro de la skill: {rel}")
         if p.name.lower() in ("hooks.json", "settings.json", "settings.local.json", ".mcp.json"):
             bloquea.append(f"configuración que cambiaría el comportamiento del agente: {rel}")
+    sin_auditar = sorted(str(p.relative_to(skill_dir)) for p in archivos if not p.is_symlink() and p.suffix.lower() not in AUDITADO)
+    if sin_auditar:
+        leer.append(f"{len(sin_auditar)} archivo(s) que el auditor no abre: " + ", ".join(sin_auditar[:6]) + (" …" if len(sin_auditar) > 6 else ""))
     skill_md = skill_dir / "SKILL.md"
     texto = skill_md.read_text(encoding="utf-8", errors="replace") if skill_md.is_file() else ""
     fm, err = frontmatter(texto)
@@ -396,7 +416,7 @@ def auditar(skill_dir, lock, rep, piezas):
     src = os.environ.get("CUARENTENA_FUENTE") or lock.get(nombre, {}).get("source", "?")
     # solo con un repo de GitHub: si la fuente es una carpeta o un git privado, su nombre no sale de la computadora
     pub = publicas(src, nombre) if os.environ.get("CUARENTENA_FUENTE") else "n/d"
-    solo_texto = not any(p.suffix.lower() in CODE for p in archivos if p.is_file())
+    solo_texto = not any(es_codigo(p) for p in archivos if p.is_file())
     if bloquea:
         dec = "NO ENTRA (bloqueo automático)"
     elif leer or hall_txt:
