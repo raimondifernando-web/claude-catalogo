@@ -17,7 +17,7 @@ Qué hace:
 import argparse, json, os, random, re, shutil, string, subprocess, sys, time, unicodedata
 from pathlib import Path
 
-VENV = Path(os.environ.get("MAIGRET_VENV", Path.home() / ".cache/revisar-perfiles/venv"))
+VENV = Path(os.environ.get("MAIGRET_VENV") or Path.home() / ".cache/revisar-perfiles/venv")
 CASOS = Path.home() / ".cache/revisar-perfiles/casos"
 AQUI = Path(__file__).resolve().parent
 EN_WINDOWS = os.name == "nt"

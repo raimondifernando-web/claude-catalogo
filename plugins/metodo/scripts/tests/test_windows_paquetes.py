@@ -301,15 +301,16 @@ class Marketing(unittest.TestCase):
     def test_el_instalador_solo_vacia_lo_que_creo_el_mismo(self):
         falso = self.d / "uvfalso"
         falso.mkdir()
-        # un «uv» que vacía como el real con --clear, pero solo dentro de la carpeta temporal de esta prueba
+        # un «uv» como el real: con --clear vacía, y sin eso se niega si hay algo. Solo actúa dentro de la carpeta temporal de esta prueba.
         (falso / "uv").write_text("""#!/bin/bash
 [ "$1" = venv ] || exit 0
 for v; do :; done
+mkdir -p "$(dirname "$v")"; v="$(cd "$(dirname "$v")" && pwd -P)/$(basename "$v")"
 case "$v" in *..*) exit 9;; "PERMITIDA"/?*) ;; *) exit 9;; esac
-[ -d "$v" ] && find "$v/" -mindepth 1 -delete
+case " $* " in *" --clear "*) [ -d "$v" ] && find "$v/" -mindepth 1 -delete;; *) [ -z "$(ls -A "$v" 2>/dev/null)" ] || exit 2;; esac
 mkdir -p "$v/bin" && echo home > "$v/pyvenv.cfg"
 printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
-""".replace("PERMITIDA", str(self.d)), encoding="utf-8")
+""".replace("PERMITIDA", os.path.realpath(str(self.d))), encoding="utf-8")
         (falso / "uv").chmod(0o755)
 
         def todo(carpeta):
@@ -320,7 +321,7 @@ printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
 
             def instalar(carpeta=None):
                 env = {"PATH": f"{falso}:/usr/bin:/bin", "HOME": str(casa)}
-                if carpeta:
+                if carpeta is not None:
                     env[var] = str(carpeta)
                 return subprocess.run(["/bin/bash", str(MARKETING / skill / "scripts" / "instalar.sh")], capture_output=True, text=True, env=env)
 
@@ -332,13 +333,20 @@ printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
 
             propia = casa / ".cache" / cache / "venv"
             enlace = casa / "enlace"
-            casos = {"con archivos": crear(casa / "fotos", "mio.txt"),
-                     "un entorno de Python de la persona": crear(casa / "mi entorno", "pyvenv.cfg", "bin/python", "lib/mi_paquete.py"),
+            fotos, entorno = crear(casa / "fotos", "mio.txt"), crear(casa / "mi entorno", "pyvenv.cfg", "bin/python", "lib/mi_paquete.py")
+            enlace.symlink_to(fotos)
+            (casa / "arriba").symlink_to(casa)
+            casos = {"con archivos": fotos, "un entorno de Python de la persona": entorno, "un archivo": crear(casa, "archivo") / "archivo",
                      "un entorno con archivos sueltos": crear(casa / "mezcla", "pyvenv.cfg", "notas.txt"),
-                     "un archivo": crear(casa, "archivo") / "archivo"}
-            enlace.symlink_to(casos["con archivos"])
-            casos["un enlace"] = enlace
-            casos["un enlace con barra al final"] = f"{enlace}/"
+                     "un nombre con salto de línea": crear(casa / "raro", "\n"),
+                     "un enlace": enlace, "un enlace con barra al final": f"{enlace}/", "detrás de un enlace": casa / "arriba" / "mi entorno",
+                     "«..» por una carpeta que no existe": f"{casa}/noexiste/../fotos", "«..» con barra invertida": f"{casa}\\noexiste\\..\\fotos",
+                     "termina en punto": f"{casa}/fotos.", "termina en espacio": f"{casa}/fotos ", "la carpeta de arriba": f"{casa}/fotos/.."}
+            if var == "HEADROOM_VENV":
+                casos = {}   # usa siempre la misma carpeta: se comprueba abajo
+                self.assertEqual(instalar(fotos).returncode, 0)
+                self.assertEqual(todo(fotos), {"mio.txt": "mío mio.txt"})
+                shutil.rmtree(casa / ".cache")
             for caso, carpeta in casos.items():
                 with self.subTest(skill=skill, caso=caso):
                     antes = todo(casa)
@@ -348,12 +356,20 @@ printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
                     self.assertEqual(todo(casa), antes)
             with self.subTest(skill=skill, caso="la de siempre es un enlace a un entorno de la persona"):
                 propia.parent.mkdir(parents=True)
-                propia.symlink_to(casos["un entorno de Python de la persona"])
+                propia.symlink_to(entorno)
                 antes = todo(casa)
-                for carpeta in (None, casos["un entorno de Python de la persona"]):
+                for carpeta in (None,) if var == "HEADROOM_VENV" else (None, entorno):
                     self.assertEqual(instalar(carpeta).returncode, 1)
                 self.assertEqual(todo(casa), antes)
                 propia.unlink()
+            with self.subTest(skill=skill, caso="la que contiene a la de siempre es un enlace a una carpeta de la persona"):
+                crear(casa / "proyecto/venv", "pyvenv.cfg", "lib/mi_paquete.py")
+                propia.parent.rmdir()
+                propia.parent.symlink_to(casa / "proyecto")
+                antes = todo(casa)
+                self.assertEqual(instalar().returncode, 1)
+                self.assertEqual(todo(casa), antes)
+                propia.parent.unlink()
             with self.subTest(skill=skill, caso="la de siempre, cortada al empezar y escrita de otra forma"):   # en Windows llega como C:/…
                 (propia / "bin").mkdir(parents=True)
                 self.assertEqual(instalar(f"{propia.parent}/./venv").returncode, 0)
@@ -367,6 +383,8 @@ printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
                 self.assertEqual(instalar().returncode, 1)
                 self.assertTrue((propia / "mio.txt").is_file())
             with self.subTest(skill=skill, caso="elegida a mano: nueva, vacía, y otra vez la misma"):
+                if var == "HEADROOM_VENV":
+                    continue
                 (casa / "vacia").mkdir()
                 for carpeta in ("nueva", "vacia", "nueva", "vacia"):
                     r = instalar(casa / carpeta)
@@ -386,8 +404,9 @@ printf '#!/bin/bash\\nexit 1\\n' > "$v/bin/python" && chmod +x "$v/bin/python"
             (falso / nombre).write_text("#!/bin/bash\n" + texto, encoding="utf-8")
             (falso / nombre).chmod(0o755)
         ejecutable("uname", "echo MINGW64_NT-10.0\n")
-        ejecutable("py", '[ "$1" = "-3.12" ] && exit 1\n[ "$2" = "-c" ] && exit 0\nshift\nmkdir -p "$4/Scripts"\n'
-                         f'printf \'#!/bin/bash\\necho "$@" >> "{registro}"\\n\' > "$4/Scripts/python.exe"\nchmod +x "$4/Scripts/python.exe"\n')
+        ejecutable("py", '[ "$1" = "-3.12" ] && exit 1\n[ "$2" = "-c" ] && exit 0\nfor v; do :; done\n'
+                         f'case "$v" in "{os.path.realpath(str(self.d))}"/?*) ;; *) exit 9;; esac\nmkdir -p "$v/Scripts"\n'
+                         f'printf \'#!/bin/bash\\necho "$@" >> "{registro}"\\n\' > "$v/Scripts/python.exe"\nchmod +x "$v/Scripts/python.exe"\n')
         for skill in ("revisar-perfiles", "achicar-datos-grandes"):
             with self.subTest(skill):
                 registro.write_text("", encoding="utf-8")

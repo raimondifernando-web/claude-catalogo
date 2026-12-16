@@ -4,45 +4,60 @@
 set -e
 VER="0.6.7"
 PROPIA="$HOME/.cache/revisar-perfiles/venv"
-VENV="${MAIGRET_VENV:-$PROPIA}"; VENV="${VENV%/}"; VENV="${VENV:-/}"
+VENV="${MAIGRET_VENV:-$PROPIA}"
 AQUI="$(cd "$(dirname "$0")" && pwd)"
+no_toco() { echo "Falta: $1. No toqué nada. Elegí otra en MAIGRET_VENV, o mirá qué hay adentro y movelo  ✗"; exit 1; }
+
+# 1) La ruta verdadera: se controla y se usa la misma. Sin «..» y sin un punto o espacio final, que Windows ignora.
+VENV="${VENV//\\//}"; VENV="${VENV%/}"
+case "/$VENV/" in */../*|*./|*" /"|//) no_toco "no uso una ruta como «$VENV»";; esac
+NOMBRE="${VENV##*/}"; ARRIBA="$(dirname "$VENV")"
+if [ ! -e "$VENV" ] && [ ! -L "$VENV" ]; then mkdir -p "$ARRIBA"; fi
+ARRIBA="$(cd "$ARRIBA" 2>/dev/null && pwd -P)" || no_toco "no puedo abrir la carpeta que contiene a $VENV"
+VENV="${ARRIBA%/}/$NOMBRE"
+DUENO="$VENV/.creada-por-revisar-perfiles"
+LISTO="$VENV/.instalado-$VER"   # se escribe al final: una instalación cortada a la mitad no cuenta como buena
 WIN=""; PY="$VENV/bin/python"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1; PY="$VENV/Scripts/python.exe";; esac
+
 UV="$(command -v uv || true)"
 [ -z "$UV" ] && [ -x "$HOME/.local/bin/uv" ] && UV="$HOME/.local/bin/uv"
 [ -z "$UV" ] && [ -x /opt/homebrew/bin/uv ] && UV=/opt/homebrew/bin/uv
 if [ -z "$UV" ] && [ -z "$WIN" ]; then echo "Falta uv: corré «Poner todo al día» (lo instala) y repetí  ✗"; exit 1; fi
-LISTO="$VENV/.instalado-$VER"   # se escribe al final: una instalación cortada a la mitad no cuenta como buena
 if [ -f "$LISTO" ] && [ -x "$PY" ] && "$PY" -I -c "import importlib.metadata as m,sys;sys.exit(m.version('maigret')!='$VER')" 2>/dev/null; then
   echo "Maigret $VER ya instalado ✓"; exit 0
 fi
-# Instalar vacía la carpeta («--clear»). Solo se hace si no existe, si está vacía o si la creó este instalador, y en ese caso
-# solo si adentro no hay nada más que lo de la instalación. Ante cualquier duda no se toca nada.
-DUENO="$VENV/.creada-por-revisar-perfiles"
-se_puede_vaciar() {
-  [ -e "$VENV" ] || [ -L "$VENV" ] || return 0
-  local cosas cosa
-  [ -d "$VENV" ] && cosas="$(ls -A "$VENV" 2>/dev/null)" || return 1
-  [ -n "$cosas" ] || return 0
-  # sin la marca (versiones anteriores, o cortada al empezar) solo vale la carpeta de siempre, y nunca a través de un enlace
-  [ -f "$DUENO" ] || { [ ! -L "$VENV" ] && [ ! -L "$PROPIA" ] && [ "$VENV" -ef "$PROPIA" ]; } || return 1
-  while IFS= read -r cosa; do
-    case "$cosa" in bin|lib|lib64|include|share|Scripts|Lib|Include|pyvenv.cfg|.gitignore|.lock|CACHEDIR.TAG|LICENSE|.DS_Store|.instalado-*|.creada-por-*) ;; *) return 1;; esac
-  done <<< "$cosas"
-}
-if ! se_puede_vaciar; then
-  echo "Falta: la carpeta $VENV ya existe y no la creó este instalador, o tiene cosas tuyas. No toqué nada. Elegí otra en MAIGRET_VENV, o mirá qué hay adentro y movelo  ✗"; exit 1
+
+# 2) Rehacer una instalación vacía su carpeta. Ese permiso (--clear) se da solo si la creó este instalador y adentro no hay nada más
+#    que lo de la instalación. Una carpeta nueva o vacía va sin ese permiso; en cualquier otro caso no se toca nada.
+VACIAR=""
+if [ -e "$VENV" ] || [ -L "$VENV" ]; then
+  AJENA="la carpeta $VENV ya existe y no la creó este instalador, o tiene cosas tuyas"
+  [ -d "$VENV" ] && [ ! -L "$VENV" ] && [ -r "$VENV" ] && [ -x "$VENV" ] || no_toco "$AJENA"
+  for cosa in "$VENV"/* "$VENV"/.[!.]* "$VENV"/..?*; do
+    [ -e "$cosa" ] || [ -L "$cosa" ] || continue
+    VACIAR="--clear"
+    case "${cosa##*/}" in
+      bin|lib|lib64|include|share|Scripts|Lib|Include|pyvenv.cfg|.gitignore|.lock|CACHEDIR.TAG|LICENSE|.DS_Store|.instalado-*|.creada-por-*) ;;
+      *) no_toco "$AJENA";;
+    esac
+  done
+  # sin la marca (versiones anteriores, o cortada al empezar) solo vale la carpeta de siempre, y si no está detrás de un enlace
+  if [ -n "$VACIAR" ] && [ ! -f "$DUENO" ]; then
+    [ "$VENV" -ef "$PROPIA" ] && [ ! -L "$PROPIA" ] && [ ! -L "$(dirname "$PROPIA")" ] || no_toco "$AJENA"
+  fi
 fi
-mkdir -p "$(dirname "$VENV")"
+
+# 3) Instalar
 rm -f "$LISTO"
 if [ -n "$UV" ]; then
-  "$UV" venv -q --clear --python 3.12 "$VENV" 2>/dev/null || "$UV" venv -q --clear "$VENV"
+  "$UV" venv -q $VACIAR --python 3.12 "$VENV" 2>/dev/null || "$UV" venv -q $VACIAR "$VENV"
   : > "$DUENO"
   "$UV" pip install -q --python "$PY" --require-hashes -r "$AQUI/requisitos.txt"
 else   # Windows sin uv: el Python de python.org alcanza
   PYW=""; for v in 3.12 3.13 3.14; do py -$v -c '' >/dev/null 2>&1 && { PYW="-$v"; break; }; done   # versiones con instaladores comprobados
   [ -n "$PYW" ] || { echo "Falta Python 3.12, 3.13 o 3.14, de python.org  ✗"; exit 1; }
-  py "$PYW" -m venv --clear "$VENV"
+  py "$PYW" -m venv $VACIAR "$VENV"
   : > "$DUENO"
   "$PY" -m pip install -q --disable-pip-version-check --only-binary :all: --require-hashes -r "$AQUI/requisitos.txt"
 fi
