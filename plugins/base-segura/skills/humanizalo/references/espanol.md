@@ -71,7 +71,8 @@ No las "corrijas": son del idioma, y quitarlas hace que el texto suene traducido
 - El «se» impersonal cuando el actor es irrelevante de verdad («se cocina 20 minutos»).
 - Usted/vos según la región y la relación. Respetá el del texto original.
 - La coma antes de «pero», y el punto y coma.
-- Signos de apertura `¿` `¡`: van siempre. Sacarlos no humaniza, empobrece.
+- Signos de apertura `¿` `¡`: van por defecto. Sacarlos no humaniza, empobrece. Única salvedad: la persona dejó
+  escrito que no los usa (ver «Preferencias escritas de la persona» en `SKILL.md`); ahí no van.
 - Tildes. Un texto sin tildes no suena humano, suena descuidado.
 
 ## Nota sobre el guion largo (P27)

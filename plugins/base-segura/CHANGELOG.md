@@ -1,5 +1,10 @@
 # base-segura
 
+## 0.14.12 — 2026-12-15
+**`humanizalo` respeta tu estilo escrito.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** si en tu ficha dejaste escrita una preferencia de estilo (por ejemplo, sin signos de apertura), gana sobre las listas de la skill. Si no escribiste ninguna, todo sigue igual. No la adivina por cómo escribís en el chat.
+- **Por qué:** la skill agregaba signos que una persona había pedido no usar. Prueba: `test_preferencias_humanizalo.py`.
+
 ## 0.14.10 — 2026-12-15
 **`session-handoff` muestra bien los nombres de archivo con acentos, eñes o espacios.** Llega solo con el paquete; no hay nada que hacer.
 
