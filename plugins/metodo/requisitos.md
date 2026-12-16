@@ -37,7 +37,7 @@ Si igual querés ver el estado de tu equipo, corré el chequeo del catálogo (`d
 
 - **[Git for Windows](https://git-scm.com/download/win)**: obligatorio. Trae Git Bash, que es donde corren los avisos y frenos automáticos del método. Sin Git Bash, Claude Code los corre con PowerShell, fallan, y Claude Code frena las acciones con un mensaje en inglés («Git Bash wasn't found»): es la señal de que falta instalarlo.
 - **Python 3.9 o más nuevo**, desde [python.org](https://www.python.org/downloads/windows/), con la opción «Add python.exe to PATH». El método lo busca como `python3`, `python` o `py -3`; el «python» de la Microsoft Store no sirve (si no hay otro, el método lo saltea y sigue).
-- **`gh`** (opcional): para `/metodo:cowork`, para clonar el buzón y para que el chequeo de seguridad sepa si un repo es privado. **`uv`** (opcional): segundo revisor de la cuarentena y mapa de código. **Node.js** (opcional): solo para *traer* una skill de afuera, que también en Windows.
+- **`gh`** (opcional): para `/metodo:cowork`, para clonar el buzón y para que el chequeo de seguridad sepa si un repo es privado. **`uv`** (opcional): segundo revisor de la cuarentena y mapa de código. **Node.js** (opcional): solo para *traer* una skill de afuera.
 
 Qué está probado en Windows (versión 0.87.4). «Probado» = corre en cada cambio en la matriz de pruebas automáticas Mac/Linux/Windows del catálogo (Windows de GitHub, con Git Bash y Python 3.9 y 3.12); todavía no en una computadora del piloto.
 
