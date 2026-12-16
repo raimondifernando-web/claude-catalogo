@@ -43,12 +43,12 @@ CODE = {".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".rb", ".pl
 TEXT = {".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".xml", ".html", ".css", ".svg", ".toml", ""}
 # Archivos que un test runner / gestor de paquetes ejecutaría solo (vector Gecko). Los que corren código bloquean siempre;
 # `package.json` y `*.config.<json|yaml|toml>` solo bloquean si pueden ejecutar algo (ver peligroso_por_contenido).
-TESTISH = re.compile(r"(\.test\.|\.spec\.|^conftest\.py$|^__tests__$|^tests?$|\.config\.(js|cjs|mjs|ts|py)$|^pyproject\.toml$|^Makefile$|^setup\.py$|^tox\.ini$)")
+TESTISH = re.compile(r"(\.test\.|\.spec\.|^conftest\.py$|^__tests__$|^tests?$|\.config\.(js|cjs|mjs|ts|py)$|^pyproject\.toml$|^Makefile$|^setup\.py$|^tox\.ini$)", re.I)   # en Mac y Windows «Package.json» y «package.json» son el mismo archivo
 
 
 def peligroso_por_contenido(p):
     """package.json solo es un riesgo si declara scripts/bin/dependencias (npm podría ejecutarlos); como dato puro no."""
-    if p.name != "package.json":
+    if p.name.lower() != "package.json":
         return None
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
@@ -315,9 +315,9 @@ def auditar(skill_dir, lock, rep, piezas):
             bloquea.append(f"archivo no-texto: {rel}")
         if p.name.startswith(".") and p.name != ".gitkeep":
             leer.append(f"archivo oculto: {rel}")
-        if p.name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules"):
+        if p.name.lower() in ("claude.md", "claude.local.md", "agents.md", "gemini.md", ".cursorrules"):
             leer.append(f"archivo de instrucciones para agentes dentro de la skill: {rel}")
-        if p.name in ("hooks.json", "settings.json", "settings.local.json", ".mcp.json"):
+        if p.name.lower() in ("hooks.json", "settings.json", "settings.local.json", ".mcp.json"):
             bloquea.append(f"configuración que cambiaría el comportamiento del agente: {rel}")
     skill_md = skill_dir / "SKILL.md"
     texto = skill_md.read_text(encoding="utf-8", errors="replace") if skill_md.is_file() else ""
@@ -360,6 +360,14 @@ def auditar(skill_dir, lock, rep, piezas):
         leer.append(f"no pude leer todo el resultado del auditor ({motivo_aud}): leela entera antes de decidir")
     elif veredicto != "PASS":
         leer.append("el auditor no la aprobó: leé cada hallazgo antes de decidir")
+    # 3a) barrido de texto (órdenes escondidas, caracteres invisibles…): lo que marque, en cualquier tipo de archivo, pide lectura. El detalle va al final del informe
+    try:
+        b = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve().parent / "barrido.py"), str(skill_dir)], capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+        limpio = b.returncode == 0 and b.stdout.splitlines()[-1:] == ["  sin hallazgos"]
+    except Exception:
+        limpio = False
+    if not limpio:
+        leer.append("el barrido de texto marcó algo o no terminó: está al final del informe")
     # 3b) SkillSpector (segundo escáner, opcional): sus hallazgos HIGH o CRITICAL piden lectura; nunca quita nada de lo anterior
     exe, motivo = skillspector()
     if exe:
@@ -386,7 +394,8 @@ def auditar(skill_dir, lock, rep, piezas):
     # 5) tamaño
     tot = sum(p.stat().st_size for p in archivos if p.is_file() and not p.is_symlink())
     src = os.environ.get("CUARENTENA_FUENTE") or lock.get(nombre, {}).get("source", "?")
-    pub = publicas(src, nombre) if src != "?" else "n/d"
+    # solo con un repo de GitHub: si la fuente es una carpeta o un git privado, su nombre no sale de la computadora
+    pub = publicas(src, nombre) if os.environ.get("CUARENTENA_FUENTE") else "n/d"
     solo_texto = not any(p.suffix.lower() in CODE for p in archivos if p.is_file())
     if bloquea:
         dec = "NO ENTRA (bloqueo automático)"

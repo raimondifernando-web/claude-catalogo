@@ -11,6 +11,11 @@ set -euo pipefail
 DRY=0; ARGS=()
 for a in "$@"; do case "$a" in --dry-run) DRY=1 ;; *) ARGS+=("$a") ;; esac; done
 FUENTE=${ARGS[0]:?Uso: cuarentena-skills <owner/repo|ruta|url> [skill|*] [--dry-run]}; SKILL=${ARGS[1]:-*}
+# Antes de tocar nada: mirar una carpeta de red le presenta tu sesión a ese servidor, y ssh usa tus llaves aunque le cambien la carpeta personal.
+case "$FUENTE" in
+  [/\\][/\\]*) echo "No traigo de una carpeta de red ✗ (copiala antes a tu computadora)"; exit 2 ;;
+  ssh:*|git@*) echo "No traigo por ssh: usaría tus llaves ✗ (pasá la dirección que empieza con https://)"; exit 2 ;;
+esac
 AQUI=$(cd "$(dirname "$0")" && pwd)
 # Windows (Git Bash / MSYS / Cygwin): el aislamiento lo arma y lo comprueba cuarentena_windows.py; si falta una protección, no trae nada.
 # Alcanza con que UNA señal diga Windows: seguir por el camino de Mac ahí sería correr sin aislamiento. CUARENTENA_SO (pruebas) solo suma.
@@ -73,7 +78,7 @@ if [ "$DRY" = 1 ]; then
 fi
 NODO=$(command -v node); GIT=$(command -v git)
 # --- Qué fuente es (mismas formas que acepta el CLI): owner/repo · owner/repo/subcarpeta · owner/repo@skill · github:… · gitlab:… · URL de GitHub (con /tree/<rama>/<subcarpeta>)
-#     · URL https/ssh de git · carpeta local · cualquiera con #rama. REPO_URL/REF/SUB/ATSK se calculan acá; el sha del repo se lee del clon auditado
+#     · URL https de git · carpeta local · cualquiera con #rama. REPO_URL/REF/SUB/ATSK se calculan acá; el sha del repo se lee del clon auditado
 #     (L-4: `git rev-parse HEAD` antes de borrar .git; ls-remote podía dar otro commit que el que se trajo).
 REPO_URL=""; REF=""; SUB=""; ATSK=""; OWNER_REPO=""; LOCAL=0
 GH_BASE="${CUARENTENA_GITHUB_BASE:-https://github.com}"   # solo las pruebas lo cambian (para clonar de un repo local sin red)
@@ -90,7 +95,7 @@ else
   elif [[ "$F" =~ ^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(/(.+))?$ ]]; then OWNER_REPO="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"; SUB="${BASH_REMATCH[4]:-}"
   fi
   if [ -n "$OWNER_REPO" ]; then REPO_URL="$GH_BASE/${OWNER_REPO%.git}.git"
-  elif [[ "$F" =~ ^(https://|ssh://|git@) ]]; then REPO_URL="$F"
+  elif [[ "$F" =~ ^https:// ]]; then REPO_URL="$F"
   fi
 fi
 [ -z "$SUB" ] || case "/$SUB/" in */../*|//*) echo "Subcarpeta no válida ✗ ($SUB)"; exit 2 ;; esac
