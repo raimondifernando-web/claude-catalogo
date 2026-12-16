@@ -338,7 +338,7 @@ def auditar(skill_dir, lock, rep, piezas):
             bloquea.append(f"configuración que cambiaría el comportamiento del agente: {rel}")
     sin_auditar = sorted(str(p.relative_to(skill_dir)) for p in archivos if not p.is_symlink() and p.suffix.lower() not in AUDITADO)
     if sin_auditar:
-        leer.append(f"{len(sin_auditar)} archivo(s) que el auditor no abre: " + ", ".join(sin_auditar[:6]) + (" …" if len(sin_auditar) > 6 else ""))
+        leer.append(f"{len(sin_auditar)} archivo(s) que el auditor no abre: " + ", ".join(sin_auditar))
     skill_md = skill_dir / "SKILL.md"
     texto = skill_md.read_text(encoding="utf-8", errors="replace") if skill_md.is_file() else ""
     fm, err = frontmatter(texto)
@@ -416,7 +416,7 @@ def auditar(skill_dir, lock, rep, piezas):
     src = os.environ.get("CUARENTENA_FUENTE") or lock.get(nombre, {}).get("source", "?")
     # solo con un repo de GitHub: si la fuente es una carpeta o un git privado, su nombre no sale de la computadora
     pub = publicas(src, nombre) if os.environ.get("CUARENTENA_FUENTE") else "n/d"
-    solo_texto = not any(es_codigo(p) for p in archivos if p.is_file())
+    solo_texto = not any(es_codigo(p) for p in archivos if p.is_file() and not p.is_symlink())
     if bloquea:
         dec = "NO ENTRA (bloqueo automático)"
     elif leer or hall_txt:

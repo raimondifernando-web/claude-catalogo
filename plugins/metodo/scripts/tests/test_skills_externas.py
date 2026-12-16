@@ -184,6 +184,8 @@ class TestResultadoDelAuditor(unittest.TestCase):
                 self.assertIn("LECTURA HUMANA", self.decision(i))
                 self.assertIn("1 archivo(s) que el auditor no abre: " + nombre, i)
                 self.assertNotIn("el barrido de texto marcó", i)
+        i = self.informe({f"a{n}.txt": "hola\n" for n in range(9)}, auditor=self.salida())
+        self.assertIn("9 archivo(s) que el auditor no abre: " + ", ".join(f"a{n}.txt" for n in range(9)), i)   # todos con nombre: es lo que hay que leer
 
     def test_la_lista_de_formatos_es_la_del_auditor(self):
         import importlib.util
