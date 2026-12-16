@@ -13,6 +13,8 @@ Esta skill necesita programas de fondo que no vienen con Claude Code. **Antes de
 | Python 3 | `command -v python3` | «Para esto hace falta instalar **Python 3 (Herramientas de línea de comandos de Apple)**. Está en tu portal, fase «Herramientas de base».» |
 | pandas + openpyxl | `python3 -c "import pandas, openpyxl"` | «Para esto hace falta instalar **pandas y openpyxl (librerías de Python para Excel)**. Está en tu portal, fase «Herramientas de base».» |
 
+**En Windows:** `py -3` en lugar de `python3` (el `python3` que trae Windows abre la tienda). Si falta algo, no mandes al portal ni a las herramientas de Apple: proponé el comando de la sección «En Windows» de `requisitos.md` de `base-segura` y corrélo con su «sí».
+
 Alternativa sin instalar nada: si el archivo es chico, pedile al usuario que lo exporte a CSV y analizalo leyéndolo directo; o usá la skill `markitdown` para leer el contenido en texto.
 
 El chequeo completo para el cliente es `bash ~/.claude/plugins/marketplaces/claude-catalogo/scripts/chequeo.sh` (ver `docs/CHEQUEO.md` del catálogo).

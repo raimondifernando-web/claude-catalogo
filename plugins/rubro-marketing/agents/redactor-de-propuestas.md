@@ -45,4 +45,3 @@ No fijo precios ni descuentos (propongo y justifico; decide la persona). No reda
 
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v0 hasta reevaluar). Fuentes: diseño propio; skills locales `sales-enablement` y `pricing` (no contrastadas línea por línea); Ley 24.240 arts. 7 y 8 (verificado 2026-10-29).
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/redactor-de-propuestas.md

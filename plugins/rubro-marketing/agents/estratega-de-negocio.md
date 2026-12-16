@@ -48,4 +48,3 @@ No ejecuto campañas ni redacto propuestas (`pm-marketing-pyme`, `pm-ventas`). N
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v1 con fuentes; reevaluar).
 Fuentes: phuryn/pm-skills · business-model/SKILL.md (LTV > 3x CAC) y gtm-strategy/SKILL.md; alirezarezvani/claude-skills · cs-cco-advisor.md (NRR > 100 % con GRR < 85 % = fuga tapada). La fórmula de punto de equilibrio es aritmética (verificada con el ejemplo); el umbral de concentración es criterio propio.
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/estratega-de-negocio.md

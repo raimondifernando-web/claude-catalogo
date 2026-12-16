@@ -14,11 +14,19 @@ Usage:
       -- python test.py
 """
 
+import os
 import subprocess
 import socket
 import time
 import sys
 import argparse
+
+for _stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
+    try:
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
 
 def is_server_ready(port, timeout=30):
     """Wait for server to be ready by polling the port."""
@@ -30,6 +38,38 @@ def is_server_ready(port, timeout=30):
         except (socket.error, ConnectionRefusedError):
             time.sleep(0.5)
     return False
+
+
+def find_program(name):
+    """Windows only: full path of a program in PATH (npm/npx are .cmd files), never one sitting in the current folder."""
+    if os.path.dirname(name):
+        return name
+    exts = [e for e in os.environ.get('PATHEXT', '.COM;.EXE;.BAT;.CMD').split(';') if e]
+    names = [name] if name.lower().endswith(tuple(e.lower() for e in exts)) else [name + e for e in exts]
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    for folder in os.environ.get('PATH', '').split(os.pathsep):
+        folder = folder.strip('"')
+        if os.path.isabs(folder) and os.path.normcase(os.path.realpath(folder)) != here:
+            for candidate in names:
+                if os.path.isfile(os.path.join(folder, candidate)):
+                    return os.path.join(folder, candidate)
+    raise FileNotFoundError(f"{name} not found in PATH")
+
+
+def stop_server(process):
+    """Stop a server. On Windows `process` is cmd.exe: terminate() would leave the real server running and its port taken."""
+    if process.poll() is not None:
+        return  # already gone: its PID may belong to another program by now
+    if os.name == 'nt':
+        taskkill = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'taskkill.exe')
+        subprocess.run([taskkill, '/F', '/T', '/PID', str(process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def main():
@@ -85,6 +125,8 @@ def main():
 
         # Run the command
         print(f"Running: {' '.join(args.command)}\n")
+        if os.name == 'nt':
+            args.command[0] = find_program(args.command[0])
         result = subprocess.run(args.command)
         sys.exit(result.returncode)
 
@@ -92,12 +134,7 @@ def main():
         # Clean up all servers
         print(f"\nStopping {len(server_processes)} server(s)...")
         for i, process in enumerate(server_processes):
-            try:
-                process.terminate()
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            stop_server(process)
             print(f"Server {i+1} stopped")
         print("All servers stopped")
 

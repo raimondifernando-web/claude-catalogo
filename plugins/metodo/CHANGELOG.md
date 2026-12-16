@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.88.2 — 2026-12-16
+**Las copias de trabajo ya no aceptan nombres que Windows no puede abrir.** Llega solo con el paquete; no hay nada que hacer.
+- **Qué cambia:** al crear una copia con un nombre reservado de Windows (`con`, `aux`, `nul`, `com1`…) o terminado en punto, el programa te lo dice y no crea nada. Vale también en Mac, porque la rama puede terminar en la computadora de otra persona.
+- **Por qué:** una carpeta con ese nombre no se puede abrir en Windows. Prueba: `test_copias_de_trabajo.py`.
+
 ## 0.88.1 — 2026-12-16
 **El informe de la cuarentena pide lectura cuando no puede leer todo el resultado.** Llega solo con el paquete. Vale donde se pueden traer skills de afuera: Mac y Linux.
 - **Qué cambia:** si el auditor no aprueba una skill de afuera, o si el informe no entiende todo lo que el auditor dijo, la decisión es «leer antes», nunca «limpia».

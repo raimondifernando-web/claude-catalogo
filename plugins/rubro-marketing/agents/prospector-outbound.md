@@ -63,4 +63,3 @@ ICP (filtros, calificadores, descalificadores) · Lista priorizada por nivel · 
 Estado: v1. Criterios respaldados por las fuentes leídas que se listan abajo; lo no cubierto es diseño propio y está marcado como tal.
 Fuentes:
 - msitarzewski/agency-agents · sales/sales-outbound-strategist.md (leído completo; MIT): señales, ICP, niveles de cuenta, arquitectura de secuencia, anatomía del correo, métricas y reglas de convivencia.
-Casos de evaluación: ~/Proyectos/Tech/docs/evaluacion-agentes/prospector-outbound.md

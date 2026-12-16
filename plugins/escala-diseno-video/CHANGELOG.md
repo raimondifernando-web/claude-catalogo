@@ -1,5 +1,11 @@
 # escala-diseno-video
 
+## 0.1.14 — 2026-12-15
+**Las imágenes llegan a la presentación de PowerPoint.** Llega solo con el paquete.
+- `huashu-design`: en Windows, y en Mac si la carpeta tenía espacios o acentos, el PPTX no encontraba las imágenes. Arreglado.
+- `ui-design-system`, **también en Mac**: el generador de colores y medidas no arrancaba por un error del autor original. Arreglado.
+- Los controles de video usan el Python que haya en Windows. `requisitos.md` suma cómo instalar todo ahí y qué falta probar.
+
 ## 0.1.13 — 2026-12-07
 **`ui-ux-pro-max` al día con su autor.** Llega solo con el paquete; no hay nada que hacer.
 - **Qué cambia:** mejores datos de movimiento (animaciones) y, si un color de marca viene mal escrito, la skill lo avisa y sigue en vez de cortarse. Trae sus pruebas nuevas.

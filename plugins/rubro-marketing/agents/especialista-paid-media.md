@@ -46,4 +46,3 @@ Margen por venta · definición de conversión · presupuesto mensual y platafor
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v1 con fuentes; reevaluar).
 Fuentes: agency-agents · paid-media-auditor.md y paid-media-ppc-strategist.md; claude-ads · ads/SKILL.md (leídas). ROAS de equilibrio = 1 ÷ margen: aritmética.
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/especialista-paid-media.md

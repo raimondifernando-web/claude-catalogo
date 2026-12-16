@@ -41,4 +41,3 @@ No subo anuncios ni gasto presupuesto. No genero imágenes.
 
 ## Estado y fuentes
 Estado: reescrito 2026-10-29 tras evaluación (v0 hasta reevaluar). Fuentes: diseño propio; skill `ad-creative` (local); Ley 24.240 arts. 7 y 8 (verificado 2026-10-29).
-Casos: ~/Proyectos/Tech/docs/evaluacion-agentes/creativo-de-anuncios.md

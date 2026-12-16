@@ -1,2 +1,3 @@
 origen: github:davila7/claude-code-templates//cli-tool/components/skills/creative-design/ui-design-system@af0b992 (MIT, LICENSE-origen.txt)
 copia idéntica al origen (2026-09-27).
+parche local 2026-12-15: scripts/design_token_generator.py no compilaba en ningún sistema (un color del autor cortado en dos líneas) — re-aplicar desde parches-locales/ al actualizar, mientras el autor no lo corrija
