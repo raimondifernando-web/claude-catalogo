@@ -31,7 +31,7 @@ TOPE_INVESTIGAR = {"citas": 3, "fondo": 1}
 # --------------------------------------------------------------------------- #
 def _lineas(ruta):
     try:
-        t = Path(ruta).read_text(encoding="utf-8")
+        t = Path(ruta).read_text(encoding="utf-8-sig")   # el Bloc de notas puede agregar una marca al principio
     except Exception:
         return []
     out = []

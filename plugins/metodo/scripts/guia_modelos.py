@@ -161,7 +161,17 @@ def texto_actual():
     if not any(isinstance(m, dict) and m.get("id") == "claude-opus-5-5" for m in modelos):
         return None
     fecha = fecha_ok(str((catalogo or {}).get("actualizado") or (radar or {}).get("actualizado") or "")[:10])
-    return armar(modelos, radar, fecha, con_etapas=hasattr(radar_mod, "cmd_ruteo"))
+    return armar(modelos, radar, fecha, con_etapas=hasattr(radar_mod, "cmd_ruteo")) + _excepcion_propia()
+
+
+def _excepcion_propia():
+    """Si la persona pidió una excepción a la regla 18, la guía la dice también: si no, la guía la contradiría."""
+    try:
+        import excepciones
+        e = excepciones.excepcion(18)
+        return "\n**Tu excepción a la regla 18 (manda sobre esta guía):** %s.%s\n" % (e.rstrip("."), excepciones.cierre(18)) if e else ""
+    except Exception:
+        return ""
 
 
 def probar():

@@ -222,6 +222,39 @@ def marcar_guardado(carpeta):
     return True, "REANUDAR.md actualizado y verificado"
 
 
+def _descendientes_vivas(vieja, ses, sucesora=None):
+    """Hijas, nietas… no archivadas de `vieja`, salvo la sucesora. Una soltada (`lineageDetached`) ya no es hija."""
+    vistos, cola, vivas = {vieja}, [vieja], []
+    while cola:
+        p = cola.pop(0)
+        for s in ses or []:
+            if not isinstance(s, dict):
+                continue
+            sid = s.get("sessionId")
+            if not sid or sid in vistos or hs.padre_de(s) != p:
+                continue
+            vistos.add(sid)
+            if s.get("lineageDetached"):
+                # soltada con detach_session: ya no es hija (ni sus propias hijas cuelgan de la vieja)
+                continue
+            cola.append(sid)
+            if not s.get("isArchived") and sid != sucesora:
+                vivas.append(s)
+    return vivas
+
+
+def esperar(h):
+    """La única acción para una hija que trabaja: esperarla. Nunca se la suelta para poder cerrar (regla 7)."""
+    sid = h.get("sessionId", "")
+    return (f'hija «{h.get("title", "")}» ({sid}) sigue trabajando: esperá a que termine su turno (la app te avisa; si tarda, '
+            f'ScheduleWakeup) y repetí este comando. No la sueltes ni la archives')
+
+
+def hijas_trabajando(vieja, ses):
+    """Hijas vivas de `vieja` que siguen trabajando: con una sola, el cierre no empieza (regla 7)."""
+    return [h for h in _descendientes_vivas(vieja, ses) if hs.estado(h) == "trabajando"]
+
+
 def hijas_pendientes(carpeta, ses):
     """Descendientes vivas (no archivadas) de la vieja según spawnedFrom, salvo la sucesora.
 
@@ -236,28 +269,8 @@ def hijas_pendientes(carpeta, ses):
         return []
     carp_real = d.get("carpeta") or os.path.realpath(carpeta)
 
-    vistos = {vieja}
-    cola = [vieja]
-    descendientes = []
-    while cola:
-        p = cola.pop(0)
-        for s in ses:
-            if not isinstance(s, dict):
-                continue
-            sid = s.get("sessionId")
-            if not sid or sid in vistos:
-                continue
-            if hs.padre_de(s) == p:
-                vistos.add(sid)
-                if s.get("lineageDetached"):
-                    # soltada con detach_session: ya no es hija (ni sus propias hijas cuelgan de la vieja)
-                    continue
-                cola.append(sid)
-                if not s.get("isArchived") and sid != sucesora:
-                    descendientes.append(s)
-
     resultado = []
-    for h in descendientes:
+    for h in _descendientes_vivas(vieja, ses, sucesora):
         sid = h["sessionId"]
         titulo = h.get("title", "")
         est = hs.estado(h)
@@ -274,10 +287,7 @@ def hijas_pendientes(carpeta, ses):
                 f'{cartas.comando(carp_real)}" y después archive_session'
             )
         elif est == "trabajando":
-            accion = (
-                f'detach_session("{sid}") y SendMessage a {sid}: "ya no dependés de la sesión que cierra; '
-                f'cuando termines, dejá tu informe con: {cartas.comando(carp_real)}. Sigue la carpeta compartida: nada de git pull/rebase/stash/add -A/push ahí (guardá solo tus rutas; subí desde una copia propia)"'
-            )
+            accion = esperar(h)
         else:
             accion = f'archive_session("{sid}")'
 
@@ -292,9 +302,9 @@ def hijas_pendientes(carpeta, ses):
 
 
 def marcar_hijas(carpeta, ses):
-    """Exige paso >= 'guardado'. Ok solo si ninguna hija viva está 'terminada' o 'esperando'.
+    """Exige paso >= 'guardado'. Ok solo si no queda ninguna hija viva: la que trabaja se espera, nunca se suelta para cerrar.
 
-    Las soltadas (lineageDetached=True) no son hijas: hijas_pendientes ni las lista, estén como estén (trabajando,
+    Las que la persona ya había soltado a propósito (lineageDetached=True) no son hijas: hijas_pendientes ni las lista, estén como estén (trabajando,
     con PR abierto o sin guardar; igual que sesiones_hijas.hijas_de y cierre-hijas.py). Paso 'hijas'.
     """
     d = leer(carpeta)
@@ -315,9 +325,7 @@ def marcar_hijas(carpeta, ses):
         elif est == "esperando":
             return False, f'hija «{tit}» ({sid}) está esperando: resolver antes de archivar'
         elif est == "trabajando":
-            s_dict = next((x for x in ses if isinstance(x, dict) and x.get("sessionId") == sid), None)
-            if not s_dict or not s_dict.get("lineageDetached"):
-                return False, f'hija «{tit}» ({sid}) sigue trabajando pero está colgada: detach_session("{sid}")'
+            return False, h["accion"]
 
     if d["paso"] == "guardado":
         d["paso"] = "hijas"

@@ -633,6 +633,7 @@ fi
 local I='<!-- reglas-del-metodo:inicio -->' E='<!-- reglas-del-metodo:fin -->' C L Z
 [ -n "${R:-}" ] || R="?"
 if [ -z "$F" ]; then :
+elif [ -n "$(find "$CC/metodo/excepciones" -name 'regla-*.md' 2>/dev/null | head -1)" ] && grep -qxF "$I" "$G" 2>/dev/null; then :   # con excepciones tuyas el bloque lo arma solo reglas.py, al abrir la próxima sesión
 elif [ -f "$F" ]; then
   N=$(mktemp); T=$(mktemp)
   { echo "$I"; sed -n '1p' "$F"; sed -n '5,$p' "$F"; echo "$E"; } > "$N"

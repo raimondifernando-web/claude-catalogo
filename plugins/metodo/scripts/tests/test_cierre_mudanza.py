@@ -93,10 +93,9 @@ class TestCierreMudanza(unittest.TestCase):
         )
         h3 = self.sesion(
             "local_h3",
-            "Hija trabajando",
+            "Hija que vuelve a trabajar",
             spawnedFrom={"sessionId": "local_vieja"},
-            lastActivityAt=int(time.time() * 1000),
-            lineageDetached=False,
+            lastActivityAt=0,
         )
 
         # 1. Congelar
@@ -139,19 +138,16 @@ class TestCierreMudanza(unittest.TestCase):
         self.sesion("local_h1", "Hija terminada", isArchived=True)
         self.sesion("local_h2", "Hija esperando", isArchived=True)
 
-        # h3 sigue trabajando pero colgada (sin lineageDetached) -> aún falla
+        # h3 empezó otra vuelta durante el cierre: se la espera, nunca se la suelta
+        self.sesion("local_h3", "Hija que vuelve a trabajar", spawnedFrom={"sessionId": "local_vieja"}, lastActivityAt=int(time.time() * 1000))
         rc, out, _ = self.correr_cli("hijas")
         self.assertEqual(rc, 1)
-        self.assertIn("colgada", out)
+        self.assertIn("esperá", out)
+        self.assertNotIn("detach_session", out)
+        self.assertEqual(cierre_estado.leer(str(self.carpeta))["paso"], "guardado")
 
-        # Independizar h3 (lineageDetached=True)
-        self.sesion(
-            "local_h3",
-            "Hija trabajando",
-            spawnedFrom={"sessionId": "local_vieja"},
-            lastActivityAt=int(time.time() * 1000),
-            lineageDetached=True,
-        )
+        # terminó y se archivó
+        self.sesion("local_h3", "Hija que vuelve a trabajar", isArchived=True)
         rc, out, _ = self.correr_cli("hijas")
         self.assertEqual(rc, 0)
         self.assertTrue(out.splitlines()[-1].startswith("✓"))
@@ -208,6 +204,48 @@ class TestCierreMudanza(unittest.TestCase):
         self.sesion("local_viva", "Hija colgada", spawnedFrom={"sessionId": "local_vieja"}, lastActivityAt=ant)
         ids = [h["id"] for h in cierre_estado.hijas_pendientes(str(self.carpeta), hs.cargar())]
         self.assertEqual(ids, ["local_viva"])
+
+    def test_con_una_hija_trabajando_el_cierre_no_empieza(self):
+        """Regla 7: `congelar` no arranca, nombra a la hija, pide esperarla y no deja la carpeta congelada."""
+        self.sesion("local_vieja", "Vieja")
+        self.sesion("local_h", "Hija ocupada", spawnedFrom={"sessionId": "local_vieja"}, lastActivityAt=int(time.time() * 1000))
+        rc, out, _ = self.correr_cli("congelar", "--vieja", "local_vieja")
+        self.assertEqual(rc, 1)
+        self.assertIn("Hija ocupada", out)
+        self.assertIn("esperá", out)
+        self.assertNotIn("detach_session", out)
+        self.assertIsNone(cierre_estado.leer(str(self.carpeta)))
+        # una nieta que trabaja también cuenta, aunque su madre ya esté archivada
+        self.sesion("local_h", "Hija ocupada", spawnedFrom={"sessionId": "local_vieja"}, isArchived=True)
+        self.sesion("local_n", "Nieta ocupada", spawnedFrom={"sessionId": "local_h"}, lastActivityAt=int(time.time() * 1000))
+        rc, out, _ = self.correr_cli("congelar", "--vieja", "local_vieja")
+        self.assertEqual(rc, 1)
+        self.assertIn("Nieta ocupada", out)
+        # terminó: ahora sí
+        self.sesion("local_n", "Nieta ocupada", spawnedFrom={"sessionId": "local_h"}, lastActivityAt=0)
+        self.assertEqual(self.correr_cli("congelar", "--vieja", "local_vieja")[0], 0)
+
+    def test_una_permanente_ya_soltada_que_trabaja_no_frena_el_cierre(self):
+        """La que la persona soltó a propósito no es hija: ni se espera ni se toca."""
+        self.sesion("local_vieja", "Vieja")
+        self.sesion("local_fija", "Permanente", spawnedFrom={"sessionId": "local_vieja"}, lineageDetached=True, lastActivityAt=int(time.time() * 1000))
+        rc, out, _ = self.correr_cli("congelar", "--vieja", "local_vieja")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Permanente", out)
+
+    def test_repetir_congelar_con_el_cierre_ya_empezado_sigue_dando_ok(self):
+        self.sesion("local_vieja", "Vieja")
+        self.assertEqual(self.correr_cli("congelar", "--vieja", "local_vieja")[0], 0)
+        self.sesion("local_h", "Hija ocupada", spawnedFrom={"sessionId": "local_vieja"}, lastActivityAt=int(time.time() * 1000))
+        self.assertEqual(self.correr_cli("congelar", "--vieja", "local_vieja")[0], 0)
+
+    def test_la_skill_no_manda_soltar_hijas(self):
+        """El texto y el programa dicen lo mismo que la regla 7: cada `detach_session` es de la sesión nueva o una prohibición."""
+        skill = (AQUI.parent / "skills" / "cerrar" / "SKILL.md").read_text(encoding="utf-8")
+        for linea in skill.splitlines():
+            if "detach_session" in linea and "unca" not in linea:
+                self.assertTrue("<id nuevo>" in linea or "herramientas" in linea or "sesiones de la app" in linea, linea)
+        self.assertIn("Con una hija trabajando no se cierra", skill)
 
     def test_guardado_sin_reanudar_nuevo(self):
         """Guardado sin REANUDAR fresco devuelve ✗."""
@@ -375,9 +413,8 @@ class TestCierreMudanza(unittest.TestCase):
 
         h_trab = next(h for h in pend if h["id"] == "local_trabajando")
         self.assertEqual(h_trab["estado"], "trabajando")
-        self.assertIn('detach_session("local_trabajando")', h_trab["accion"])
-        self.assertIn("cartas.py", h_trab["accion"])
-        self.assertIn("dejar", h_trab["accion"])
+        self.assertIn("esperá", h_trab["accion"])
+        self.assertNotIn("detach_session", h_trab["accion"])
 
     def test_retomar_y_estado_paso_exacto(self):
         """'retomar' y 'estado' imprimen el paso exacto si hay cierre vigente o 'Sin cierre en curso.'."""

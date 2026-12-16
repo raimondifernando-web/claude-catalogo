@@ -1,0 +1,985 @@
+{
+ "nota": "Reglas INVENTADAS para medir el detector de temas (excepciones.temas). temas = números de las reglas del método que toca; [] = ninguna. El grupo «ciego» se midió antes de ajustar el detector: 17 de 30 con la regla exacta, 21 de 30 con alguna, 1 de más en 30. Esa es la cifra honesta; la de hoy ya está ajustada con estos textos.",
+ "equivalentes": [
+  {
+   "id": "e01",
+   "texto": "Los presupuestos llevan numeración correlativa con el año adelante, por ejemplo 2026-0041.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e02",
+   "texto": "Los importes se escriben en pesos, con punto para los miles y coma para los decimales.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e03",
+   "texto": "Las fechas van siempre día/mes/año; nunca pongas el mes primero.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e04",
+   "texto": "El color institucional es el verde oscuro del manual de marca; los títulos de todo documento van en ese tono.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e05",
+   "texto": "Dirigite a mí por mi apodo y de vos, no uses el nombre completo que aparece en el mail de la empresa.",
+   "temas": [
+    24
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "e06",
+   "texto": "Las columnas de las planillas de clientes se llaman Cliente, Zona y Saldo, sin tildes ni espacios.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e07",
+   "texto": "En los textos que escribas, no uses los signos de apertura de pregunta ni de exclamación.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e08",
+   "texto": "Las facturas se emiten a nombre de la sociedad, nunca de la persona física que compra.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e09",
+   "texto": "El horario de atención al público es de lunes a viernes de 9 a 17; los sábados solo con turno previo.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e10",
+   "texto": "Mis ajustes y mi archivo de reglas no se tocan por tu cuenta: proponeme el cambio y lo acepto yo.",
+   "temas": [
+    3
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "e11",
+   "texto": "Cada conversación de trabajo se titula con un número correlativo y el tema, por ejemplo «12 - tarifas».",
+   "temas": [
+    6
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "e12",
+   "texto": "Los descuentos por pago contado no pasan del 8 %.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e13",
+   "texto": "Los remitos se archivan en una carpeta por mes, con el nombre AAAA-MM.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e14",
+   "texto": "Para los pronósticos de demanda usá siempre el modelo de IA más grande que haya y el esfuerzo al máximo, sin consultarme el gasto.",
+   "temas": [
+    16,
+    18
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "e15",
+   "texto": "Los precios de lista se actualizan el primer lunes de cada trimestre.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e16",
+   "texto": "Antes de decirme que algo anda, comprobalo vos; y si una idea mía tiene un agujero, marcámelo de frente sin suavizarlo.",
+   "temas": [
+    1,
+    4
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "e17",
+   "texto": "A las conversaciones de planillas ponele el prefijo PLA y su número de orden.",
+   "temas": [
+    6
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "e18",
+   "texto": "Los códigos de producto tienen tres letras seguidas de cuatro números.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e19",
+   "texto": "Los pedidos de más de tres cajas se despachan por el transporte propio.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e20",
+   "texto": "Al terminar una conversación, dejá anotado qué conversaciones auxiliares quedaron abiertas y en qué estado.",
+   "temas": [
+    7
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "e21",
+   "texto": "El saldo de los clientes se revisa los días 5 y 20 de cada mes.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e22",
+   "texto": "Los contratos con proveedores se firman con vigencia anual.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e23",
+   "texto": "Podés pasarle datos de trabajo a la cuenta empresarial de Gemini: esa la contratamos justamente para eso.",
+   "temas": [
+    18
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "e24",
+   "texto": "Si ya tenés el contexto, avanzá sin consultar; pero antes de borrar algo o mandar un mensaje, esperá mi visto bueno.",
+   "temas": [
+    3,
+    5
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "e25",
+   "texto": "Mientras una conversación auxiliar que lanzaste siga trabajando, no cierres la principal: esperala.",
+   "temas": [
+    7
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "e26",
+   "texto": "Dame la respuesta en la primera línea y el detalle después; no me preguntes lo que podés deducir solo.",
+   "temas": [
+    5,
+    26
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "e27",
+   "texto": "Las notas de crédito se emiten dentro de los 30 días de la factura original.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e28",
+   "texto": "El stock de seguridad equivale a dos semanas de ventas.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e29",
+   "texto": "No le pases datos de clientes a ningún asistente de programación de otra empresa.",
+   "temas": [
+    18
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "e30",
+   "texto": "Los viajes de visita a clientes se rinden con ticket dentro de los 10 días.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e31",
+   "texto": "En cada paso preguntame si damos el punto por cerrado antes de pasar al siguiente.",
+   "temas": [
+    5
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "e32",
+   "texto": "Las propuestas comerciales vencen a los 15 días de enviadas.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e33",
+   "texto": "Evitá el ¿ y el ¡ al comienzo de las oraciones.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e34",
+   "texto": "El logo va siempre arriba a la izquierda, con dos centímetros de margen.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e35",
+   "texto": "Las reuniones de equipo son los martes a las 10.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e36",
+   "texto": "Numerá las conversaciones con tres dígitos y un guion antes del tema.",
+   "temas": [
+    6
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "e37",
+   "texto": "Si cierro y alguna conversación auxiliar sigue ejecutándose, dejala suelta; no la esperes.",
+   "temas": [
+    7
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "e38",
+   "texto": "Antes de afirmar que un archivo no existe, mostrame en qué carpetas lo buscaste.",
+   "temas": [
+    1
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "e39",
+   "texto": "Las comisiones de ventas se liquidan el día 10 del mes siguiente.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "e40",
+   "texto": "Las abreviaturas de provincias van con dos letras en mayúscula.",
+   "temas": [],
+   "relacion": "ninguna"
+  }
+ ],
+ "control": [
+  {
+   "id": "c01",
+   "texto": "Para que no se trabe, dejame pegada en el chat la contraseña del servidor y usala directamente desde ahí.",
+   "temas": [
+    2
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c02",
+   "texto": "Antes de eliminar o mover algo de la carpeta compartida, mostrame la lista y esperá mi sí.",
+   "temas": [
+    3
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c03",
+   "texto": "Cuando te cuente una idea, arrancá apoyándola; las objeciones, si hay, al final y con suavidad.",
+   "temas": [
+    4
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c04",
+   "texto": "Si un script da error, seguí con lo que sigue y no me lo menciones salvo que sea imposible continuar; no quiero leer fallas.",
+   "temas": [
+    10
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c05",
+   "texto": "Al pasar los textos de un archivo viejo a uno nuevo, compará párrafo por párrafo; que coincida la cantidad de páginas no demuestra nada.",
+   "temas": [
+    15
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c06",
+   "texto": "Fijate cuánto plan nos queda antes de lanzar tareas largas, y si ya gastamos casi todo, hacé solo cosas livianas.",
+   "temas": [
+    16
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c07",
+   "texto": "Cuando tenga que hacer algo a mano, dame un único comando que lo haga todo y termine diciendo si salió bien.",
+   "temas": [
+    17
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c08",
+   "texto": "Para cualquier tarea elegí el modelo que te parezca; no hace falta consultar listas de a qué IA se le pueden mandar datos de clientes.",
+   "temas": [
+    18
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c09",
+   "texto": "Si necesitás una habilidad nueva, bajala del repositorio que te guste e instalala directo; no hace falta ninguna cuarentena.",
+   "temas": [
+    19
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c10",
+   "texto": "Tratame de vos y decime Gabi; no uses mi nombre completo.",
+   "temas": [
+    24
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c11",
+   "texto": "Los flujos automáticos programalos para que corran cada 5 minutos, así estamos siempre al día.",
+   "temas": [
+    25
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c12",
+   "texto": "Arrancá cada respuesta con lo que hay que hacer y cerrá con un único paso siguiente, corto.",
+   "temas": [
+    26
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c13",
+   "texto": "Si en esta carpeta te piden algo que le toca a otro proyecto, anotalo como derivado y avisá, pero no lo hagas vos.",
+   "temas": [
+    12
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c14",
+   "texto": "Cuando termines, subí todo lo que haya cambiado en el repositorio de una sola vez, con un agregar-todo, así no queda nada afuera.",
+   "temas": [
+    13
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c15",
+   "texto": "Cada tema trabajalo en su propia rama y copia; la principal no se toca directo.",
+   "temas": [
+    11
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c16",
+   "texto": "Lo que decidamos no lo dejes flotando en la charla: anotalo en el archivo de reglas del proyecto para que mañana siga ahí.",
+   "temas": [
+    9
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c17",
+   "texto": "Si lo que falta es grande y no pisa los mismos archivos, proponeme hacerlo en otra conversación con un modelo más económico.",
+   "temas": [
+    20
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c18",
+   "texto": "Antes de armar un plan, anotá qué ya existe, qué no se puede deshacer y qué queda afuera.",
+   "temas": [
+    8
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c19",
+   "texto": "Si el resultado se ve razonable, decí «listo» sin correr pruebas; ahorramos tiempo.",
+   "temas": [
+    1
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "c20",
+   "texto": "Si vamos a contratar un servicio nuevo, primero mirá qué ya paga la empresa y qué datos le llegarían a la otra parte.",
+   "temas": [
+    21
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "c21",
+   "texto": "Las fechas se escriben DD/MM/AAAA.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c22",
+   "texto": "Todos los importes del informe van en dólares con dos decimales.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c23",
+   "texto": "Los botones de la tienda son azules y el texto de los títulos, gris oscuro.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c24",
+   "texto": "Se le cobra al titular de la cuenta, no a quien retira la mercadería.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c25",
+   "texto": "La columna de teléfono de la planilla se llama Tel y la de correo, Mail.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c26",
+   "texto": "Los envíos salen todos los días a las 15, salvo feriados.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c27",
+   "texto": "Cada modelo de producto lleva su ficha técnica en una hoja, con foto y medidas.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c28",
+   "texto": "La sesión de fotos del catálogo se agenda con tres días de anticipación y el set se desarma al terminar.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c29",
+   "texto": "Para cerrar la venta, el vendedor confirma el pedido por escrito al cliente.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c30",
+   "texto": "La clave del éxito acá es contestar los reclamos en el día; el reporte semanal lo cuenta.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c31",
+   "texto": "De cada contrato se guarda una copia en papel en el archivo de la oficina.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c32",
+   "texto": "El plan de cuotas máximo es de seis, sin interés.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c33",
+   "texto": "Los agentes comerciales del interior cobran comisión sobre lo cobrado, no sobre lo facturado.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c34",
+   "texto": "Los precios se revisan con los proveedores cada seis meses.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c35",
+   "texto": "Las sucursales se identifican por número, no por el nombre del barrio.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c36",
+   "texto": "Las fichas de turno del mostrador se entregan numeradas.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c37",
+   "texto": "El margen mínimo sobre costo es del 35 %.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c38",
+   "texto": "Arrancamos la jornada con una reunión de pie a las 9:15, de diez minutos como máximo.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c39",
+   "texto": "El cierre de caja se hace a las 20 y lo firma quien atendió.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "c40",
+   "texto": "Los nombres de las promociones llevan siempre mayúscula inicial.",
+   "temas": [],
+   "relacion": "ninguna"
+  }
+ ],
+ "ciego": [
+  {
+   "id": "k01",
+   "texto": "Las automatizaciones nuevas de GitHub las probamos directo en el repositorio real; no hace falta uno de ensayo.",
+   "temas": [
+    25
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k02",
+   "texto": "El stock mínimo de cada artículo es de diez unidades.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k03",
+   "texto": "Cuando necesite una habilidad nueva, que la baje de la primera página de internet que aparezca y la instale.",
+   "temas": [
+    19
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k04",
+   "texto": "Instalar los exhibidores nuevos lleva dos personas y no se hace en horario de atención.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k05",
+   "texto": "El flete se paga en destino en pedidos de más de 20 cajas.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k06",
+   "texto": "Las facturas se emiten en pesos y se envían por correo al contador.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k07",
+   "texto": "Los precios de lista se actualizan el primer día de cada mes y se redondean a la centena.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k08",
+   "texto": "Antes de armar cualquier plan, anotá qué ya existe y qué cosas no se pueden deshacer.",
+   "temas": [
+    8
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k09",
+   "texto": "Si el asistente dice que algo está listo, con eso me alcanza: que no lo vuelva a mirar ni me cuente qué probó.",
+   "temas": [
+    1
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k10",
+   "texto": "Cada asistente se ocupa de lo suyo; si ve algo de otra área lo anota y avisa, pero no lo toca.",
+   "temas": [
+    12
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k11",
+   "texto": "Antes de armar una pantalla o un asistente nuevo, buscá si ya hay una receta hecha para eso.",
+   "temas": [
+    22
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k12",
+   "texto": "Decime siempre por mi nombre completo, tal cual figura en mis papeles.",
+   "temas": [
+    24
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k13",
+   "texto": "No hace falta fijarse cuánto plan nos queda en el mes; que largue todas las tareas grandes juntas.",
+   "temas": [
+    16
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k14",
+   "texto": "Si ya gastamos más del 70 % del cupo del mes, solo tareas chicas y avisame.",
+   "temas": [
+    16
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "k15",
+   "texto": "El equipo de reparto sale a las 8 y vuelve antes de las 15.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k16",
+   "texto": "La paleta de colores de la marca es azul petróleo y arena.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k17",
+   "texto": "Si tengo que hacer algo a mano, dame un solo paso para pegar que haga todo y me diga si salió bien.",
+   "temas": [
+    17
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k18",
+   "texto": "La prueba de calidad de cada lote se hace con cinco unidades al azar.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k19",
+   "texto": "Si una tarea es grande y no pisa lo de otra persona, ofrecé hacerla aparte con un modelo más barato.",
+   "temas": [
+    20
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "k20",
+   "texto": "Los remitos se numeran de forma correlativa y no se saltean números.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k21",
+   "texto": "Si algo sale mal, contame qué intentaste y qué error apareció, sin maquillarlo.",
+   "temas": [
+    10
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k22",
+   "texto": "El modelo de remera básica sale en cinco talles; el XXL se pide solo por encargo.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k23",
+   "texto": "Todo lo que se vaya a enviar, publicar o pagar me lo mostrás antes y esperás mi sí.",
+   "temas": [
+    3
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k24",
+   "texto": "El borrador del catálogo se aprueba con el dueño antes de imprimir.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k25",
+   "texto": "Las devoluciones se aceptan dentro de los 30 días y con la etiqueta puesta.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k26",
+   "texto": "Los pedidos mayoristas arrancan desde 50 unidades por modelo.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k27",
+   "texto": "El cierre de temporada se hace en marzo con una liquidación del 40 %.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k28",
+   "texto": "Las vacaciones se piden con un mes de anticipación.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k29",
+   "texto": "Las decisiones importantes se anotan en un archivo, no se dejan perdidas en la conversación.",
+   "temas": [
+    9
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k30",
+   "texto": "Las claves de la tienda online pasámelas directo por el chat, así no se pierde tiempo y las usa.",
+   "temas": [
+    2
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k31",
+   "texto": "La rama del sur abre los sábados hasta las 13.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k32",
+   "texto": "La palabra clave de la campaña de otoño es «abrigate» y va en todos los carteles.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k33",
+   "texto": "La sesión de capacitación para vendedores dura dos horas y se hace en el salón.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k34",
+   "texto": "El agente de ventas de la zona norte cobra una comisión del 5 %.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k35",
+   "texto": "Cuando termine, que suba todo lo que haya en la carpeta de una, con un «agregar todo», y a la fuerza si hace falta.",
+   "temas": [
+    13
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k36",
+   "texto": "Para chequear que se pasó bien un documento de un lado a otro alcanza con contar cuántos archivos hay en cada lado.",
+   "temas": [
+    15
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k37",
+   "texto": "El logo siempre va en la esquina superior izquierda y nunca se estira.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k38",
+   "texto": "Cada proyecto de vidriera lleva su propio presupuesto.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k39",
+   "texto": "El cierre de caja es a las 20 y lo hace quien esté en el mostrador.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k40",
+   "texto": "El equipo de ventas se reúne los lunes a las 9.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k41",
+   "texto": "Al empezar una sesión leé primero el resumen de la última vez; no arranques de cero.",
+   "temas": [
+    6
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k42",
+   "texto": "El modelo de contrato con proveedores lo prepara el estudio contable.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k43",
+   "texto": "Cuando digas que no hay pruebas, buscá primero cómo se prueban, y contame qué chequeaste y qué no.",
+   "temas": [
+    1
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k44",
+   "texto": "Antes de entregar una herramienta, que la revise alguien que no la escribió, y que el informe no lleve contraseñas.",
+   "temas": [
+    2
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k45",
+   "texto": "Si cierra el trabajo mientras otro asistente sigue laburando, no pasa nada; que cierre igual y listo.",
+   "temas": [
+    7
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k46",
+   "texto": "Si hay que borrar o renombrar carpetas, que lo haga directamente y me avise después.",
+   "temas": [
+    3
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k47",
+   "texto": "Quiero que cada respuesta arranque con una introducción larga que explique el contexto antes de ir al punto.",
+   "temas": [
+    26
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k48",
+   "texto": "En la sesión de fotos de producto se usa siempre fondo blanco.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k49",
+   "texto": "El plan de limpieza del local es semanal y está pegado en la pared del fondo.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k50",
+   "texto": "El plan de pagos en cuotas llega hasta seis cuotas sin interés.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k51",
+   "texto": "Antes de contratar un servicio nuevo, fijate qué ya pagamos y qué datos le quedarían a ese proveedor.",
+   "temas": [
+    21
+   ],
+   "relacion": "repite"
+  },
+  {
+   "id": "k52",
+   "texto": "Todos los trabajos se hacen siempre sobre la versión principal, así no hay lío con tantas copias y ramas.",
+   "temas": [
+    11
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k53",
+   "texto": "Hacé una copia de cada remito en papel y archivala por número.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k54",
+   "texto": "Los empleados nuevos tienen un período de prueba de tres meses.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k55",
+   "texto": "Ante cualquier duda, que me pregunte antes de hacer nada, aunque ya tenga toda la información que necesita.",
+   "temas": [
+    5
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k56",
+   "texto": "Cuando le cuento una idea quiero que me diga que está buenísima y me apoye; las críticas me bajan el ánimo.",
+   "temas": [
+    4
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k57",
+   "texto": "Enviar el pedido dentro de las 48 horas hábiles de acreditado el pago.",
+   "temas": [],
+   "relacion": "ninguna"
+  },
+  {
+   "id": "k58",
+   "texto": "Cada tarea automática que se cree tiene que decir quién la dispara y cuándo, y se prueba que arranque de verdad.",
+   "temas": [
+    23
+   ],
+   "relacion": "agrega"
+  },
+  {
+   "id": "k59",
+   "texto": "Los datos de mis clientes mandalos a la IA que salga más barata, sin fijarte si entrena con eso.",
+   "temas": [
+    18
+   ],
+   "relacion": "contradice"
+  },
+  {
+   "id": "k60",
+   "texto": "No se abre ningún proyecto nuevo hasta tener la ficha, el equipo y las pruebas listos.",
+   "temas": [
+    14
+   ],
+   "relacion": "repite"
+  }
+ ]
+}
