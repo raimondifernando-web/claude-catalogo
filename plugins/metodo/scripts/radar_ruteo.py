@@ -356,7 +356,8 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     elegida = None
     if cands:
         est = lambda p: cupos[p["herramienta"]]["estado"]
-        no_escasea = [p for p in cands if est(p) != "escasea"]
+        # «sin dato» no es «libre»: con otra IA apta que sí tiene dato, esa va primero (la de sin dato queda de reserva)
+        no_escasea = [p for p in cands if est(p) not in ("escasea", "sin_dato")] + [p for p in cands if est(p) == "sin_dato"]
         if nivel == "N3":
             elegida = cands[0]
         elif e["id"] == "implementar":
