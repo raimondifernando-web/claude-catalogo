@@ -1009,27 +1009,42 @@ def fila_para(radar, texto):
     return elegida[1] if elegida else None
 
 
-def _cupo_de_cache(clave):
-    """Porcentaje usado leído de la caché local (la deja el Bicho), o None si falta, es vieja o no es válida."""
+def _cupo_de_cache(clave, ahora=None):
+    """(porcentaje usado | None, edad en segundos | None) leído de la caché local (la deja el Bicho).
+    Porcentaje None = falta, es viejo, no es válido o todas sus ventanas ya se renovaron. Una ventana con `resets_at`
+    vencido NO cuenta (ya empezó otra: nunca es «agotado»); la edad sirve para decir «último dato hace N h»."""
+    ahora = time.time() if ahora is None else ahora
     cerebro = os.environ.get("CEREBRO_HOME", "").strip()
     base = Path(cerebro) if cerebro else Path.home() / ".cerebro"
     try:
         ruta = base / CACHE_CUPO[clave]
         if not ruta.is_file() or ruta.stat().st_size > 65536:
-            return None
+            return None, None
         datos = json.loads(ruta.read_text(encoding="utf-8"))
-        edad = time.time() - float(datos.get("ts", 0))
-        if not 0 <= edad <= EDAD_MAX_CUPO[clave]:
-            return None
-        pcts = [_pct_valido(datos.get("pct"))]
+        if not datos.get("ts"):
+            return None, None   # sin hora de anotación no hay antigüedad que decir
+        edad = ahora - float(datos["ts"])
+        if edad < 0:
+            return None, None
+        if edad > EDAD_MAX_CUPO[clave]:
+            return None, edad
+        def vigente(sub):
+            try:
+                r = float(sub.get("resets_at") or 0)
+            except (TypeError, ValueError):
+                return False
+            return r <= 0 or r > ahora
+        pcts = []
+        if vigente(datos):
+            pcts.append(_pct_valido(datos.get("pct")))
         for k in ("five_hour", "seven_day"):
             sub = datos.get(k)
-            if isinstance(sub, dict):
+            if isinstance(sub, dict) and vigente(sub):
                 pcts.append(_pct_valido(sub.get("pct")))
         pcts = [x for x in pcts if x is not None]
-        return max(pcts) if pcts else None
+        return (max(pcts) if pcts else None), edad
     except Exception:
-        return None
+        return None, None
 
 
 def _nivel_pct(x):
@@ -1041,14 +1056,20 @@ def cupos_rapidos():
     sin caché, o con una vieja, queda «sin dato». nivel: ok | alto | agotado | sin_dato."""
     out = {}
     for clave in ("claude", "codex", "antigravity"):
-        x = _cupo_de_cache(clave)
+        x, _edad = _cupo_de_cache(clave)
         out[clave] = (_nivel_pct(x), x) if x is not None else ("sin_dato", None)
     return out
 
 
-def _texto_cupo(nombre, nivel, pct):
+def _hace(edad):
+    if edad is None:
+        return ""
+    return "hace %d min" % (edad // 60) if edad < 7200 else "hace %d h" % (edad // 3600) if edad < 172800 else "hace %d días" % (edad // 86400)
+
+
+def _texto_cupo(nombre, nivel, pct, edad=None):
     if nivel == "sin_dato":
-        return "%s sin dato" % nombre
+        return "%s sin dato%s" % (nombre, " (último %s)" % _hace(edad) if edad is not None else "")
     nota = {"agotado": " (agotado)", "alto": " (solo tareas chicas)"}.get(nivel, "")
     return "%s %d%%%s" % (nombre, round(pct), nota)
 
@@ -1253,7 +1274,7 @@ def hoy_lineas(radar, cupos=None, catalogo=None):
                       "«sí» de los que supone la fila (¿hay que juzgar o decidir?, ¿equivocarse sale caro?, ¿hay mucho contexto?), subí un escalón por cada uno." % ruteo)
     nombres = (("claude", "Claude"), ("codex", "Codex"), ("antigravity", "Gemini"))
     libres = [n for k, n in nombres if k != "claude" and cupos.get(k, ("sin_dato",))[0] == "ok"]
-    linea = "Cupo: " + " · ".join(_texto_cupo(n, *cupos.get(k, ("sin_dato", None))) for k, n in nombres) + "."
+    linea = "Cupo: " + " · ".join(_texto_cupo(n, *cupos.get(k, ("sin_dato", None)), edad=_cupo_de_cache(k)[1]) for k, n in nombres) + "."
     if libres:
         linea += " Con cupo libre: %s; %s revisiones y trabajo acotado con delegar.py." % (
             " y ".join(libres), "mandale" if len(libres) == 1 else "mandales")

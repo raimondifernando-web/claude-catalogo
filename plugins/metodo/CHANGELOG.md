@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.89.3 — 2026-12-19
+**El medidor de cupo ya no miente: «sin dato» no es «libre» y una ventana vencida no es «agotado».** Llega solo con el paquete.
+- **Ventana ya renovada:** un porcentaje del ciclo anterior (con la fecha de renovación pasada) deja de contar; antes podía mostrar «agotado» de más.
+- **Dato viejo:** el radar dice «sin dato (último hace N h)» en vez de callar.
+- **Ruteo:** si una IA no tiene dato y otra sí, va primero la que tiene dato.
+
 ## 0.89.2 — 2026-12-19
 **La Mac deja de ponerse lenta cada vez que escribís en una sesión que tiene hijas.** Llega solo con el paquete.
 - **Antes:** los controles que miran las sesiones hijas (el freno de las hijas, el de envíos al cerrar, `/arrancar` y `/cerrar`) leían enteros los registros de TODAS las sesiones de la app: con ~2.000 registros eran ~1 GB en disco y cada control llegaba a ocupar unos 3,3 GB de memoria y ~10 segundos de procesador, varios a la vez.
