@@ -257,6 +257,15 @@ class TestConMapaReal(Base):
         for p in ["dale", "ok gracias", "qué hora es", "<task-notification>armame un Excel de gastos</task-notification>"]:
             self.assertEqual(self.correr(p, sesion="sr"), "", p)
 
+    def test_pedido_con_nota_de_sistema_adelante_igual_se_atiende(self):
+        # C276: las sesiones hijas reciben <system-reminder> en cada mensaje; antes el portero callaba siempre.
+        nota = "<system-reminder>\nLinked sessions now: a = local_x (idle)\n</system-reminder>\n"
+        pedido = "armame un Excel de gastos del mes con totales por categoria"
+        self.assertNotEqual(self.correr(nota + pedido, sesion="n1"), "")
+        self.assertNotEqual(self.correr(pedido + "\n" + nota, sesion="n2"), "")
+        self.assertEqual(self.correr(nota, sesion="n3"), "")
+        self.assertEqual(self.correr("<system-reminder>" + pedido + "</system-reminder>", sesion="n4"), "")
+
     def test_linea_corta_y_una_sola(self):
         out = self.correr("armame un Excel de gastos del mes con totales por categoria", sesion="l1")
         self.assertEqual(len(out.splitlines()), 1)

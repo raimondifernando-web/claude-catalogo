@@ -42,7 +42,15 @@ MAX_LINEA = 220
 MIN_PEDIDO = 25
 VERSION_INDICE = 2
 
-ETIQUETAS = ("<task-notification", "<command-", "<cross-session-message", "<system-reminder", "<side-sessions-event", "<ci-monitor-event", "<agent-message", "<local-command")
+ETIQUETAS = ("<task-notification", "<command-", "<cross-session-message", "<system-reminder", "<side-sessions-event", "<ci-monitor-event", "<agent-message", "<local-command", "<bash-input", "<bash-stdout")
+
+_NOMBRES_ETIQUETA = "|".join(re.escape(e[1:]) for e in ETIQUETAS)
+_BLOQUE_ETIQUETA = re.compile(r"<(?:%s)[^>]*>.*?(?:</(?:%s)[^>]*>|\Z)" % (_NOMBRES_ETIQUETA, _NOMBRES_ETIQUETA), re.DOTALL)
+
+
+def quitar_etiquetas(prompt):
+    """Saca los bloques de sistema (<system-reminder>…</system-reminder>, etc.; uno sin cerrar llega hasta el final)."""
+    return _BLOQUE_ETIQUETA.sub(" ", prompt)
 CONFIRMA = {"si", "ok", "okay", "dale", "listo", "no", "gracias", "perfecto", "bueno", "genial", "adelante", "hecho",
             "vale", "claro", "seguime", "segui", "continua", "continuar", "buenisimo", "joya", "barbaro", "muchas",
             "por", "favor", "entendido", "exacto", "correcto", "bien", "todo", "eso", "esa", "ese", "yes", "thanks"}
@@ -497,7 +505,9 @@ def main():
     prompt = datos.get("prompt") or ""
     if not isinstance(prompt, str):
         return
-    prompt = prompt[:2000]
+    # C276: las hijas reciben una nota <system-reminder> en CADA mensaje; antes eso callaba al portero siempre.
+    # Ahora se quitan los bloques de sistema y se evalúa lo que queda (si no queda pedido, calla igual).
+    prompt = quitar_etiquetas(prompt)[:2000]
     p = prompt.strip()
     if len(p) < MIN_PEDIDO or p.startswith("/") or any(e in prompt for e in ETIQUETAS) or es_confirmacion(p):
         return
