@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.89.2 — 2026-12-19
+**El medidor de cupo ya no miente: «sin dato» no es «libre» y una ventana vencida no es «agotado».** Llega solo con el paquete.
+- **Ventana ya renovada:** un porcentaje del ciclo anterior (con la fecha de renovación pasada) deja de contar; antes podía mostrar «agotado» de más.
+- **Dato viejo:** el radar dice «sin dato (último hace N h)» en vez de callar.
+- **Ruteo:** si una IA no tiene dato y otra sí, va primero la que tiene dato.
+
 ## 0.89.1 — 2026-12-16
 **Traer una skill de afuera a la cuarentena ya anda en Windows, y el informe es más estricto en todos los sistemas.** Llega solo con el paquete.
 - **Qué hace falta en Windows:** Git for Windows, Python de python.org, PyYAML y Node.js. Si falta algo, te lo dice.
