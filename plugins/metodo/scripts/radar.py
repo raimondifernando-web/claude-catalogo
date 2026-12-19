@@ -1021,7 +1021,9 @@ def _cupo_de_cache(clave, ahora=None):
         if not ruta.is_file() or ruta.stat().st_size > 65536:
             return None, None
         datos = json.loads(ruta.read_text(encoding="utf-8"))
-        edad = ahora - float(datos.get("ts", 0))
+        if not datos.get("ts"):
+            return None, None   # sin hora de anotación no hay antigüedad que decir
+        edad = ahora - float(datos["ts"])
         if edad < 0:
             return None, None
         if edad > EDAD_MAX_CUPO[clave]:

@@ -48,6 +48,12 @@ class LectorRapido(Base):
         self.assertEqual(R.cupos_rapidos()["claude"], ("sin_dato", None))
         self.assertEqual(R._cupo_de_cache("claude"), (None, None))
 
+    def test_sin_hora_no_inventa_antiguedad(self):
+        (self.tmp / "cupo.json").write_text(json.dumps({"seven_day": {"pct": 3, "resets_at": time.time() + 99}}), encoding="utf-8")
+        self.assertEqual(R._cupo_de_cache("claude"), (None, None))
+        (self.tmp / "cupo.json").write_text("{no es json", encoding="utf-8")
+        self.assertEqual(R._cupo_de_cache("claude"), (None, None))
+
     def test_dato_viejo_dice_su_antiguedad(self):
         self.poner("cupo.json", seven_day={"pct": 3, "resets_at": time.time() + 9999}, ts=time.time() - 30 * 3600)
         pct, edad = R._cupo_de_cache("claude")
