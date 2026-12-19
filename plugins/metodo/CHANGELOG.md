@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.89.2 — 2026-12-19
+**La Mac deja de ponerse lenta cada vez que escribís en una sesión que tiene hijas.** Llega solo con el paquete.
+- **Antes:** los controles que miran las sesiones hijas (el freno de las hijas, el de envíos al cerrar, `/arrancar` y `/cerrar`) leían enteros los registros de TODAS las sesiones de la app: con ~2.000 registros eran ~1 GB en disco y cada control llegaba a ocupar unos 3,3 GB de memoria y ~10 segundos de procesador, varios a la vez.
+- **Ahora:** guardan solo los datos que usan y releen solo los registros que cambiaron. Medido con los registros reales de esta Mac: de ~3,4 GB a ~33 MB de memoria y de ~11 s a ~0,03 s por control (la primera vez, que arma la caché, ~250 MB y ~9 s).
+- **Dónde queda la caché:** `<carpeta de Claude>/metodo/cache/sesiones-hijas.json` (se puede borrar sin riesgo: se rearma sola). Solo guarda esos datos, nada del contenido de las conversaciones.
+- **El portero** vuelve a atender un pedido que llega con una nota de sistema adelante (las hijas la reciben en cada mensaje), y ya no se confunde con el texto que muestra la terminal.
+
 ## 0.89.1 — 2026-12-16
 **Traer una skill de afuera a la cuarentena ya anda en Windows, y el informe es más estricto en todos los sistemas.** Llega solo con el paquete.
 - **Qué hace falta en Windows:** Git for Windows, Python de python.org, PyYAML y Node.js. Si falta algo, te lo dice.

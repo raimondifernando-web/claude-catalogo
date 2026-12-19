@@ -28,18 +28,82 @@ def carpeta_sesiones():
     return None
 
 
-def cargar(raiz=None):
-    """Todas las sesiones de la app (archivadas incluidas). Lista vacía si no hay app."""
-    raiz = raiz or carpeta_sesiones()
-    ses = []
-    for f in glob.glob(os.path.join(raiz, "*", "*", "local_*.json")) if raiz else []:
+# Campos que los programas del paquete leen de cada sesión (C326). El resto no se guarda: la app anota ahí la configuración de
+# conectores y capturas de cada turno (`remoteMcpServersConfig` solo es el 97 % de 1 GB) y guardarlo entero llevaba un
+# programa a ~3,3 GB de memoria. Si un programa nuevo lee otro campo, se agrega acá (hay una prueba que lo recuerda).
+CAMPOS = frozenset({
+    "sessionId", "cliSessionId", "title", "cwd", "originCwd", "worktreePath", "branch", "spawnedFrom", "isArchived",
+    "lineageDetached", "lastActivityAt", "prs", "sideSessionReportOwed", "queuedSideSessionNotes", "steeredByRemoteClient",
+    "postTurnSummary", "postTurnSummaryFor", "lastAssistantUuid"})
+CACHE_VERSION = 1
+
+
+def _archivo_cache():
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.join(cfg, "metodo", "cache", "sesiones-hijas.json")
+
+
+def _leer_cache(ruta):
+    try:
+        with open(ruta, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if d.get("v") == CACHE_VERSION and isinstance(d.get("a"), dict):
+            return d["a"]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+def _guardar_cache(ruta, datos):
+    """Escritura atómica (varias sesiones pueden correr a la vez); si falla, no pasa nada: solo se pierde la caché."""
+    tmp = f"{ruta}.{os.getpid()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"v": CACHE_VERSION, "a": datos}, fh, separators=(",", ":"))
+        os.replace(tmp, ruta)
+    except OSError:
         try:
-            with open(f, encoding="utf-8") as fh:
-                d = json.load(fh)
-        except (OSError, ValueError):
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def cargar(raiz=None, cache=None):
+    """Todas las sesiones de la app (archivadas incluidas), solo con los CAMPOS que se usan. Lista vacía si no hay app.
+
+    Se relee solo lo que cambió desde la última vez (caché por archivo: fecha + tamaño). `cache=False` la apaga; con
+    CLAUDE_SESIONES_DIR puesta (pruebas o carpeta a mano) tampoco se usa, para no pisar la caché de las sesiones reales;
+    `cache=<ruta>` fuerza una caché propia.
+    """
+    raiz = raiz or carpeta_sesiones()
+    if not raiz:
+        return []
+    usar = cache is not False and (isinstance(cache, str) or not os.environ.get("CLAUDE_SESIONES_DIR"))
+    ruta_cache = cache if isinstance(cache, str) else _archivo_cache()
+    previo = _leer_cache(ruta_cache) if usar else {}
+    nuevo, ses, cambio = {}, [], False
+    for f in glob.glob(os.path.join(raiz, "*", "*", "local_*.json")):
+        try:
+            st = os.stat(f)
+        except OSError:
             continue
+        clave = [st.st_mtime_ns, st.st_size]
+        hit = previo.get(f)
+        if isinstance(hit, list) and len(hit) == 2 and hit[0] == clave:
+            d = hit[1]
+        else:
+            try:
+                with open(f, encoding="utf-8") as fh:
+                    d = {k: v for k, v in json.load(fh).items() if k in CAMPOS}
+            except (OSError, ValueError, AttributeError):
+                continue
+            cambio = True
         if d.get("sessionId"):
+            nuevo[f] = [clave, d]
             ses.append(d)
+    if usar and (cambio or len(nuevo) != len(previo)):
+        _guardar_cache(ruta_cache, nuevo)
     return ses
 
 
