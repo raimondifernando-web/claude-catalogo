@@ -1,5 +1,10 @@
 # base-segura
 
+## 0.14.15 — 2026-12-22
+**`planner` vuelve a indicar bien cómo seguir cuando aprobás un plan.** Llega solo con el paquete.
+- **Antes** te mandaba a un comando que ya no existe. Ahora nombra el que sí ejecuta el plan (`/oh-my-claudecode:execute`, del paquete `oh-my-claudecode-fixed`).
+- **`planner` y `critic` al día con su autor:** suman criterios de trabajo, como probar cada paso antes de seguir y revisar la suposición de fondo si algo falla dos veces. `critic` sigue sin poder editar archivos.
+
 ## 0.14.14 — 2026-12-22
 - `copy-editing` al día con su autor: ya no completa cifras que no tiene, deja una marca para que las pongas vos.
 
