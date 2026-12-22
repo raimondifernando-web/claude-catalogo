@@ -1537,3 +1537,7 @@ Diff leído por un revisor; los programas de `hooks/` se leyeron una segunda vez
 
 ### 2026-12-22 · voltagent-* @bb1ae62 (diff 82b7382 → bb1ae62, 39 commits) — PASS con condiciones
 Solo cambian textos de agentes, versiones y una imagen: sin hooks, programas ni conectores. Agentes nuevos; `session-historian` lee conversaciones guardadas en la computadora. Condiciones que siguen: nunca modo bypass y preguntar antes de `agent-installer`, `curl|bash` o `npm -g`.
+
+### 2026-12-22 · Codex CLI 0.177.1 como mínimo de `al-dia.sh` (antes 0.158.0 fija) — PASS con condiciones
+Publicada el 2026-12-11 en npm por el flujo de GitHub de OpenAI. La constancia de origen (SLSA) nombra `openai/codex`, `rust-release.yml`, etiqueta `rust-v0.177.1`, commit `68bee04`; se leyó, no se verificó su firma. Apache-2.0, 3 archivos, sin programas de instalación ni dependencias fuera de los binarios propios. GitHub no registra avisos de seguridad para esta versión. Notas de 0.175 a 0.177 leídas: desde 0.175 `-c` solo admite claves viejas, y `model_reasoning_effort`, la que usa `delegar.py`, sigue admitida.
+Revisión del cambio por alguien distinto del autor: 0 críticos, 0 altos, 2 medios corregidos (esta constancia y el aviso cuando la copia nueva no responde). Condición que queda: `al-dia` ya no revierte una versión más nueva que resulte mala; las nuevas entran solo por el vigía, tras 3 días. Sin comprobar: los binarios por dentro.

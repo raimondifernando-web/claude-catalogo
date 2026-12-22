@@ -341,7 +341,7 @@ command -v node >/dev/null 2>&1 || falta+=("Node.js (no pude instalarlo solo)")
 # CXV es un MÍNIMO revisado, no una versión fija: si tenés esa o una más nueva, no se toca. Antes se comparaba «distinta» y
 # cada corrida volvía atrás la que hubiera puesto el vigía (C332). Subirlo solo a una versión ya revisada.
 local CXV=0.177.1 CXP="$NPMG/lib/node_modules/@openai/codex/package.json" CXA CXI
-cx_num() { sed -nE 's/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*$/\1/p' | head -1; }   # «codex-cli 0.177.1» → 0.177.1
+cx_num() { sed -nE "s/^.*$1[^0-9]*([0-9]{1,9}(\.[0-9]{1,9}){2})([^0-9].*)?\$/\1/p" | head -1; }   # la versión que sigue a $1; solo dígitos y puntos
 cx_llega() {   # ¿$1 es igual o más nueva que $2? Compara números, no texto (0.99 < 0.177); vacía = no
   local IFS=. a b i; [ -n "$1" ] || return 1
   a=($1); b=($2)
@@ -352,8 +352,8 @@ cx_llega() {   # ¿$1 es igual o más nueva que $2? Compara números, no texto (
   return 0
 }
 if command -v node >/dev/null 2>&1; then
-  CXA=$(codex --version 2>/dev/null | cx_num)                                        # la que responde al escribir «codex»
-  CXI=$(grep -m1 '"version"' "$CXP" 2>/dev/null | cx_num)                            # la que está en la carpeta donde se instala
+  CXA=$(codex --version 2>/dev/null | cx_num codex)                                  # la que responde al escribir «codex»
+  CXI=$(cat "$CXP" 2>/dev/null | cx_num '"version"')                                 # la que está en la carpeta donde se instala
   if ! cx_llega "$CXA" "$CXV"; then
     # Se instala si esa carpeta tiene una menor (o nada), o si tiene justo la mínima pero rota. Una más nueva rota: se avisa, no se baja.
     { cx_llega "$CXI" "$CXV" && ! { [ -z "$CXA" ] && [ "$CXI" = "$CXV" ]; }; } || npm install -g --silent --ignore-scripts --prefix "$NPMG" "@openai/codex@$CXV" >/dev/null 2>&1
@@ -361,10 +361,11 @@ if command -v node >/dev/null 2>&1; then
       ln -sf "$NPMG/bin/codex" "$HOME/.local/bin/codex"
     fi
     hash -r 2>/dev/null
-    CXA=$(codex --version 2>/dev/null | cx_num)
+    CXA=$(codex --version 2>/dev/null | cx_num codex)
   fi
   if cx_llega "$CXA" "$CXV"; then
     codex login status >/dev/null 2>&1 || echo "· Codex instalado. Para usarlo, una vez: en la Terminal escribí  codex login  (con tu cuenta de ChatGPT). Lo que le pases sale a OpenAI."
+  elif cx_llega "$CXI" "$CXV"; then falta+=("Codex (está la $CXI, pero al escribir codex responde ${CXA:-nada}: avisale a Fernando)")
   else falta+=("Codex"); fi
 fi
 

@@ -409,11 +409,39 @@ chmod +x "$P/bin/codex" """ % self.d)
     def test_mas_nueva_pero_rota_avisa_y_no_la_baja(self):
         self.instalado("9.0.0", responde=False)
         out, _, pedidos = self.correr()
-        self.assertEqual((out, pedidos), ("FALTA:Codex\n", []))
+        self.assertEqual(pedidos, [])
+        self.assertIn("FALTA:Codex (está la 9.0.0, pero al escribir codex responde nada", out)
 
     def test_la_minima_rota_se_reinstala(self):
         self.instalado(self.MINIMA, responde=False)
         self.assertEqual(self.correr()[:2], ("", "codex-cli " + self.MINIMA))
+
+    def test_una_copia_ajena_vieja_que_tapa_a_la_buena_se_avisa_sin_reinstalar(self):
+        self.instalado("9.0.0")
+        (self.local / "codex").unlink()
+        self.programa(self.local / "codex", 'echo "codex-cli 0.158.0"')      # no es nuestro enlace: no se pisa
+        out, queda, pedidos = self.correr()
+        self.assertEqual((queda, pedidos), ("codex-cli 0.158.0", []))
+        self.assertIn("está la 9.0.0, pero al escribir codex responde 0.158.0", out)
+
+    def test_salidas_raras_no_confunden_ni_ejecutan_nada(self):
+        marca = self.d / "EJECUTADO"
+        for raro in ("aviso: node 22.1.0 es viejo\\ncodex-cli 9.0.0", "codex-cli 9.0.0 $(touch %s)" % marca):
+            with self.subTest(raro):
+                self.setUp()
+                self.instalado("9.0.0")
+                self.programa(self.npmg / "bin" / "codex", "printf '%%b\\n' '%s'" % raro)
+                self.assertEqual(self.correr()[::2], ("", []))
+        self.assertFalse(marca.exists())
+        self.setUp()
+        self.instalado("0.158.0")
+        self.programa(self.npmg / "bin" / "codex", "echo 'codex-cli 99999999999999999999.1.1'")   # un número imposible no cuenta como versión
+        self.assertEqual(self.correr()[1], "codex-cli " + self.MINIMA)
+
+    def test_package_json_en_una_linea(self):
+        self.instalado("9.0.0", responde=False)
+        (self.npmg / "lib/node_modules/@openai/codex/package.json").write_text('{"license":"Apache-2.0","name":"@openai/codex","version":"9.0.0"}')
+        self.assertEqual(self.correr()[2], [])
 
     def test_copia_vieja_de_otro_lado_no_baja_la_nueva_de_la_carpeta(self):
         self.instalado("9.0.0")
