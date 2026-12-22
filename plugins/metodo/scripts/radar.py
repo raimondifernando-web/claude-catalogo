@@ -1240,7 +1240,7 @@ ID_VISIBLE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/+-]{1,63}$")   # lo único qu
 def _vigente_de_alias(radar, catalogo, alias):
     """Id del modelo vigente de un alias de Claude: el del catálogo (el más fresco) y, si no hay, el de RADAR.yaml."""
     for m in RM.vigentes(catalogo, "anthropic") if catalogo else []:
-        if m.get("familia") == "claude-" + alias and ID_MODELO.match(str(m.get("id", ""))):
+        if m.get("familia") == "claude-" + alias and ID_MODELO.match(str(m.get("id", ""))) and not RM._es_vertical(m["id"]):
             return m["id"]
     return modelo_de_alias(radar, alias)
 

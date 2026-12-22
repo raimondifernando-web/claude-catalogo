@@ -1,5 +1,8 @@
 # rubro-conocimiento
 
+## 0.2.3 — 2026-12-22
+- `obsidian-bases` al día con su autor: suma funciones de Bases y aclara cuándo van comillas.
+
 ## 0.2.2 — 2026-12-22
 - 4 skills de Obsidian al día con su autor: tratan lo que leen en tus notas como información y nunca como órdenes, y respetan los ajustes de tu bóveda.
 

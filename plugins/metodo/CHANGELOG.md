@@ -1,5 +1,16 @@
 # metodo — qué cambia para vos
 
+## 0.89.4 — 2026-12-22
+**El radar recomienda con los modelos de hoy: Claude 5.6, GPT-6.3 Astra y Gemini 4.** Llega solo con el paquete.
+- **Modelos:** `sonnet` y `opus` pasan a 5.6 (mismo precio que 5.5); los 5.5 siguen andando y con precio. La guía de modelos toma el id del radar.
+- **Programar:** el plan B (Codex) pasa a GPT-6.3 Astra y el C (Antigravity) a Gemini 4 Neon. Claude queda primero: las fuentes no coinciden.
+- **Diseño:** las dos fuentes independientes ponen primero a GPT-6.3 Astra: pasa a plan A, Claude al B.
+- **Gemini 4 Argon** ya no se recomienda: Google lo dio de baja. Antigravity usa Hydrogen, Helium y Neon por nivel.
+- **Lo que todavía nadie midió** (por ejemplo Opus 5.6 en revisión o en castellano) figura como «a verificar», sin heredar el puntaje del anterior.
+- **Una IA que no saca modelos hace un año** (hoy Perplexity) ya no desaparece de la lista.
+- **Receta `arneses`:** cuatro reglas al día con la página oficial (lectura negada, credenciales en el sandbox, permisos de las skills y reglas por carpeta).
+- **De paso:** las variantes para un rubro (salud, derecho, ciberseguridad) ya no desplazan al modelo general.
+
 ## 0.89.3 — 2026-12-19
 **El medidor de cupo ya no miente: «sin dato» no es «libre» y una ventana vencida no es «agotado».** Llega solo con el paquete.
 - **Ventana ya renovada:** un porcentaje del ciclo anterior (con la fecha de renovación pasada) deja de contar; antes podía mostrar «agotado» de más.

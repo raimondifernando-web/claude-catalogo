@@ -252,6 +252,11 @@ def _familia_derivada(mid):
     return "-".join(toks) or None
 
 
+def _es_vertical(mid):
+    """Variante para un rubro (salud, derecho, seguridad): no reemplaza al modelo general ni se muestra entre los destacados."""
+    return bool(re.search(r"-(healthcare|law|cyber)$", str(mid).lower()))
+
+
 def _version_id(mid):
     return tuple(int(x) for x in re.findall(r"\d+", _canon(mid))[:4])
 
@@ -272,6 +277,8 @@ def _estados(registros, hoy):
             r["estado"] = "anunciado"   # todavía no salió: no desplaza al vigente de hoy
         else:
             fam = r.get("familia") or _familia_derivada(r["id"])
+            if fam and _es_vertical(r["id"]):
+                fam += "|rubro"
             if fam:
                 grupos.setdefault((r["proveedor"], fam, r.get("tipo")), []).append(r)
             else:
@@ -289,9 +296,17 @@ def _estados(registros, hoy):
         if not elegido:
             miembros[0]["estado"] = "vista previa"
     limite = (hoy - timedelta(days=365)).isoformat()   # en este rubro nada de hace más de un año es «el vigente»
+    con_vigente, vencidos = set(), {}
     for r in registros:
         if r["estado"] in ("vigente", "vista previa") and r.get("alta") and r["alta"] < limite:
+            if r["estado"] == "vigente":
+                vencidos.setdefault(r["proveedor"], []).append(r)
             r["estado"] = "anterior"
+        elif r["estado"] == "vigente":
+            con_vigente.add(r["proveedor"])
+    for prov, lista in vencidos.items():               # una IA que no saca modelos hace un año no se queda sin ninguno
+        if prov not in con_vigente:
+            max(lista, key=lambda x: (x["alta"], _version_id(x["id"])))["estado"] = "vigente"
     return registros
 
 
@@ -495,7 +510,7 @@ def vigentes(catalogo, proveedor=None, tipo="chat"):
 
 def destacados(catalogo, proveedor, n=5):
     """Los `n` modelos vigentes más nuevos de un proveedor, de cualquier tipo salvo embeddings y reordenar."""
-    c = [m for m in vigentes(catalogo, proveedor, None) if m.get("tipo") not in ("embeddings", "reordenar")]
+    c = [m for m in vigentes(catalogo, proveedor, None) if m.get("tipo") not in ("embeddings", "reordenar") and not _es_vertical(m["id"])]
     c.sort(key=lambda m: (m.get("alta") or "", _version_id(m["id"])), reverse=True)
     return c[:n]
 

@@ -37,7 +37,7 @@
       "name": "metodo",
       "source": "./plugins/metodo",
       "description": "Método de trabajo (L3): /metodo:arrancar, planear, criticar, cerrar (handoff + prompt de reanudación), crear-agente, otra-sesion, darwin-skill, vigia (avisa si hay versiones nuevas), cowork, buzon, pendientes (la lista de cada carpeta) y radar (qué IA conviene para cada tarea y qué modelo, esfuerzo y cupo hay hoy). 25 reglas del método, mapa de código a pedido, chequeo de seguridad mensual y un freno que impide mostrar claves en pantalla. /cerrar deja REANUDAR.md y /arrancar lo levanta solo.",
-      "version": "0.89.3",
+      "version": "0.89.4",
       "category": "productivity",
       "tags": [
         "l3",
@@ -63,7 +63,7 @@
       "name": "escala-diseno-video",
       "source": "./plugins/escala-diseno-video",
       "description": "Escala de diseño y video (L4): presentaciones, animaciones y videos cortos, prototipos de pantallas, infografías y arte generativo, y animación de páginas web con GSAP. huashu-design te muestra 3 direcciones antes de hacer nada; el set de video de HyperFrames viene sin actualizaciones solas (la telemetría se apaga con dos variables). 26 skills. Recomendado junto con base-segura.",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "category": "design",
       "tags": [
         "l4",
@@ -110,10 +110,10 @@
       "source": {
         "source": "github",
         "repo": "addyosmani/agent-skills",
-        "sha": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74"
+        "sha": "6d9652ef3c1d10676d2bd61284e66c86cd3c6b41"
       },
-      "description": "Production-grade engineering skills for AI coding agents — covering the full software development lifecycle from spec to ship. (Original de Addy Osmani, 98.7K★, MIT, fijado al commit auditado e997ac5 — PASS con condiciones, 2026-09-23 y re-auditado 2026-11-27: preguntar antes de correr npx (auditoría de accesibilidad), de reset --hard, push, deploy, npm/brew/pip install o agregar MCP.)",
-      "version": "0.6.18",
+      "description": "Production-grade engineering skills for AI coding agents — covering the full software development lifecycle from spec to ship. (Original de Addy Osmani, 98.7K★, MIT, fijado al commit auditado 6d9652e — PASS con condiciones, 2026-09-23 y re-auditado 2026-11-27: preguntar antes de correr npx (auditoría de accesibilidad), de reset --hard, push, deploy, npm/brew/pip install o agregar MCP.)",
+      "version": "0.6.20",
       "category": "development",
       "tags": [
         "l4",
@@ -128,9 +128,9 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/01-core-development",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Essential development subagents for everyday coding tasks - backend, frontend, fullstack, mobile, and API design. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — PASS con condiciones, 2026-09-23: nunca modo bypass; preguntar antes de agent-installer o curl|bash / npm -g.)",
+      "description": "Essential development subagents for everyday coding tasks - backend, frontend, fullstack, mobile, and API design. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — PASS con condiciones, 2026-09-23: nunca modo bypass; preguntar antes de agent-installer o curl|bash / npm -g.)",
       "version": "1.0.4",
       "category": "development",
       "tags": [
@@ -146,9 +146,9 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/02-language-specialists",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Language-specific expert agents with deep framework knowledge - Python, TypeScript, Go, Rust, Java, and more. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
+      "description": "Language-specific expert agents with deep framework knowledge - Python, TypeScript, Go, Rust, Java, and more. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
       "version": "1.0.4",
       "category": "development",
       "tags": [
@@ -164,10 +164,10 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/03-infrastructure",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "DevOps, cloud, and deployment specialists - Kubernetes, Terraform, AWS, Azure, GCP, and SRE. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
-      "version": "1.0.1",
+      "description": "DevOps, cloud, and deployment specialists - Kubernetes, Terraform, AWS, Azure, GCP, and SRE. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
+      "version": "1.0.2",
       "category": "infrastructure",
       "tags": [
         "l4",
@@ -182,10 +182,10 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/04-quality-security",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Testing, security, and code quality experts - code review, penetration testing, QA automation. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
-      "version": "1.1.1",
+      "description": "Testing, security, and code quality experts - code review, penetration testing, QA automation. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
+      "version": "1.1.5",
       "category": "quality",
       "tags": [
         "l4",
@@ -200,9 +200,9 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/05-data-ai",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Data engineering, ML, and AI specialists - data pipelines, machine learning, LLM architecture. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
+      "description": "Data engineering, ML, and AI specialists - data pipelines, machine learning, LLM architecture. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
       "version": "1.0.2",
       "category": "data",
       "tags": [
@@ -218,10 +218,10 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/06-developer-experience",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Tooling and developer productivity experts - CLI tools, documentation, README generation, and DX optimization. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
-      "version": "1.0.3",
+      "description": "Tooling and developer productivity experts - CLI tools, documentation, README generation, and DX optimization. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
+      "version": "1.0.4",
       "category": "tooling",
       "tags": [
         "l4",
@@ -236,10 +236,10 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/07-specialized-domains",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Domain-specific technology experts - blockchain, fintech, gaming, IoT, payments, X/Twitter APIs. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
-      "version": "1.0.4",
+      "description": "Domain-specific technology experts - blockchain, fintech, gaming, IoT, payments, X/Twitter APIs. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
+      "version": "1.0.6",
       "category": "specialized",
       "tags": [
         "l4",
@@ -254,10 +254,10 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/08-business-product",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Product, legal, and business specialists - product strategy, licensing, project management, UX research. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
-      "version": "1.0.4",
+      "description": "Product, legal, and business specialists - product strategy, licensing, project management, UX research. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
+      "version": "1.0.8",
       "category": "business",
       "tags": [
         "l4",
@@ -272,9 +272,9 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/09-meta-orchestration",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Agent coordination and meta-programming - multi-agent orchestration, workflow automation, and safe refactor governance. Works best with other voltagent plugins installed. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
+      "description": "Agent coordination and meta-programming - multi-agent orchestration, workflow automation, and safe refactor governance. Works best with other voltagent plugins installed. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
       "version": "1.0.5",
       "category": "orchestration",
       "tags": [
@@ -290,10 +290,10 @@
         "source": "git-subdir",
         "url": "https://github.com/VoltAgent/awesome-claude-code-subagents.git",
         "path": "categories/10-research-analysis",
-        "sha": "82b73821baa7a911d5b14cfb6da238b7f0db6b42"
+        "sha": "bb1ae62123a2025aa66124393cca74157f5e15ac"
       },
-      "description": "Research, search, and analysis specialists - market research, competitive analysis, trend forecasting, and idea validation. (VoltAgent, 25.3K★, MIT, fijado al commit auditado 82b7382 — mismas condiciones que voltagent-core-dev.)",
-      "version": "1.0.4",
+      "description": "Research, search, and analysis specialists - market research, competitive analysis, trend forecasting, and idea validation. (VoltAgent, 25.3K★, MIT, fijado al commit auditado bb1ae62 — mismas condiciones que voltagent-core-dev.)",
+      "version": "1.0.5",
       "category": "research",
       "tags": [
         "l4",
@@ -324,7 +324,7 @@
       "name": "rubro-conocimiento",
       "source": "./plugins/rubro-conocimiento",
       "description": "Pack de rubro (L2): gestión del conocimiento — capturar y organizar notas, reuniones e investigaciones en Notion y en Obsidian (bases, CLI, markdown, lienzos, sincronización y fichas desde una web) (10 skills). Requiere base-segura.",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "category": "productivity",
       "tags": [
         "l2",

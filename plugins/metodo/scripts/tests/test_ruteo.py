@@ -177,7 +177,7 @@ class TestHoy(Base):
         lineas = R.hoy_lineas(radar_con_versiones())
         self.assertTrue(5 <= len(lineas) <= 6, lineas)
         todo = "\n".join(lineas)
-        for esperado in ("claude-haiku-5-5", "claude-opus-5-5", "haiku/low", "sonnet/medium", "opus/high", "Claude 81%",
+        for esperado in ("Haiku = claude-haiku-", "Opus = claude-opus-", "haiku/low", "sonnet/medium", "opus/high", "Claude 81%",
                          "Codex 100% (agotado)", "Gemini 10%", "Con cupo libre: Gemini", "mandale", "claude-haiku-4-5-20251001"):
             self.assertIn(esperado, todo)
         self.assertNotIn("Codex;", todo)   # Codex está agotado: no se lo ofrece
