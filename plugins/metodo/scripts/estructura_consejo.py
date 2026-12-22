@@ -205,12 +205,27 @@ def consejo(r_id: str, msg: str, ctx: dict) -> dict:
         que = msg
         cuesta = "quien clone la carpeta no sabe qué variables necesita."
         conviene = "`estructura.py arreglar` crea el `.env.example` con los nombres (nunca los valores)."
+    elif r_id == "R8":
+        que = msg
+        if "sin riesgo" in msg:
+            accion = "nada"
+            cuesta = "nada hoy."
+            conviene = "no agregar esa línea en carpetas nuevas; si algún día tocás el archivo, sacala."
+        else:
+            accion, rinde, medida = "sesion", 99, _n(r"(\d+) carpeta", msg, 1)
+            cuesta = "se puede perder trabajo sin que git avise: basta cambiar a una rama vieja, traerla o deshacer un cambio."
+            conviene = ("mientras tanto no cambies de rama, no traigas ni deshagas cambios en la carpeta de afuera (una rama vieja se abre en una "
+                        "copia de trabajo). Después: subir a GitHub lo que falte de cada carpeta de adentro y sacar del archivo de ignorados la "
+                        "línea que la esconde, en todas las ramas que se usen. Desde ahí `git status` la muestra como "
+                        "nueva (`??`): está bien, nunca se agrega.")
+            hecho = "`git check-ignore -v carpeta/` no muestra nada en ninguna rama en uso, y la carpeta de adentro quedó igual que antes."
     elif r_id == "R10":
         que = msg
         cuesta = "la carpeta no recibe el paquete de arriba: trabaja sin esas skills."
         conviene = "activar el paquete en `.claude/settings.json`."
 
-    return dict(accion=accion, que=que, cuesta=cuesta, conviene=conviene, hecho=hecho, rinde=rinde, medida=medida)
+    return dict(accion=accion, que=que, cuesta=cuesta, conviene=conviene, hecho=hecho, rinde=rinde, medida=medida,
+                insiste=r_id == "R8" and accion == "sesion")
 
 
 # ------------------------------------------------------------------ memoria: no repetir lo ya mostrado o decidido
@@ -247,20 +262,23 @@ def _dias(desde: str, hoy: date) -> int:
         return 10**6
 
 
-def empeoro(medida: int, antes: int) -> bool:
-    """Creció de forma que justifica volver a avisar (más de la mitad y al menos 40 de diferencia)."""
+def empeoro(medida: int, antes: int, insiste: bool = False) -> bool:
+    """Creció de forma que justifica volver a avisar (más de la mitad y al menos 40 de diferencia; con `insiste`, cualquier aumento)."""
+    if insiste:
+        return bool(antes) and medida > antes
     return bool(antes) and medida > antes * 1.5 and medida - antes >= 40
 
 
-def toca_mostrar(clave: str, medida: int, memoria: dict, hoy: date) -> bool:
+def toca_mostrar(clave: str, medida: int, memoria: dict, hoy: date, insiste: bool = False) -> bool:
+    """`insiste`: se puede perder trabajo; vuelve cada semana, sin tope de veces, hasta que se arregle o se descarte."""
     e = memoria.get(clave)
     if not e:
         return True
-    if empeoro(medida, e.get("medida", 0)):
+    if empeoro(medida, e.get("medida", 0), insiste):
         return True
     if e.get("descartado"):
         return _dias(e["descartado"], hoy) > DIAS_DESCARTADO
-    if e.get("veces", 0) >= MAX_VECES:
+    if e.get("veces", 0) >= MAX_VECES and not insiste:
         return False
     return _dias(e.get("visto"), hoy) >= DIAS_ENTRE_REPETICIONES
 

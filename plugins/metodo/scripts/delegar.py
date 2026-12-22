@@ -281,11 +281,13 @@ def es_carpeta_privada(repo_path):
 
 
 def arbol_sucio(repo_path):
-    """True si hay cambios sin confirmar en el árbol de trabajo (git status --porcelain)."""
-    r = git(repo_path, "status", "--porcelain", "--no-ahead-behind")
+    """True si hay cambios sin confirmar en el árbol de trabajo (git status --porcelain). Una carpeta con su propio repositorio
+    adentro aparece como nueva y no es un cambio de este: no cuenta (ignorarla sería peor, ver R8 de ESTRUCTURA.md). Con -uall git
+    lista los archivos nuevos uno por uno; lo único que deja como carpeta («x/») es otro repositorio."""
+    r = git(repo_path, "status", "--porcelain", "--no-ahead-behind", "-uall", "-z")
     if r is None or r.returncode != 0:
         return True   # si no se pudo mirar, no se edita
-    return bool(r.stdout.strip())
+    return any(x and not (x.startswith("?? ") and x.endswith("/")) for x in r.stdout.split("\0"))
 
 
 def _git_plano(repo_path, *args):

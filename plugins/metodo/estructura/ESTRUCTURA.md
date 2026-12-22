@@ -52,7 +52,7 @@ persona) · **Obligatorio** (sí · no · condición) · **Baja** (llega a las c
 | `.claude/PENDIENTES.md` | la lista de pendientes de la caja; la crea y mantiene `/pendientes`, no se escribe a mano | E A P | sí | no | no | — |
 | `.claude/prompts/REANUDAR.md` | el texto de reanudación de la sesión; lo deja `/cerrar`, no se escribe a mano | E A P | sí | no | no | — |
 | `.env.example` | qué claves hacen falta, sin los valores | E A P | sí | si hay .env o si hay código | no | — |
-| `.gitignore` | lo que no se sube a GitHub; en empresa y área, además, las carpetas de adentro | E A P | sí | sí | no | git |
+| `.gitignore` | lo que no se sube a GitHub; las carpetas de adentro con su propio repositorio **no van acá** (ver «Carpetas con repositorio propio») | E A P | sí | sí | no | git |
 | `plugins/<paquete>/` | el paquete: skills, agentes, avisos automáticos y conectores comunes (en el área, opcional) | E A | sí | no | sí | plugins-reference |
 | `.claude-plugin/marketplace.json` | la vidriera: avisa que en esta caja hay un paquete para instalar | E A | sí | si hay paquete | no | plugin-marketplaces |
 | `CLAUDE.local.md` | mis notas | E A P | no | no | sí | memory |
@@ -93,7 +93,7 @@ Fuera de las cajas:
 | R5 | Tiene `.gitignore` | toda caja | ✗ | `estructura.py arreglar` lo crea sin pisar nada |
 | R6 | `.env`, `.claude/settings.local.json` y `CLAUDE.local.md` no están en GitHub | toda caja | ✗ | sacarlo de GitHub sin borrarlo (`git rm --cached <archivo>`); si tenía claves, cambiarlas |
 | R7 | Si hay `.env`, hay `.env.example` | toda caja | aviso | `estructura.py arreglar` crea el `.env.example` con los nombres, sin los valores |
-| R8 | El repositorio no guarda las cajas de adentro (las ignora por patrón) | empresa y área | ✗ | llevar cada caja de adentro a su propio repositorio: es un cambio grande, se planifica con Claude antes de tocar nada |
+| R8 | El repositorio no guarda las cajas de adentro ni las esconde de git (ver «Carpetas con repositorio propio») | empresa y área | ✗ si las guarda; aviso si las esconde | si las guarda, llevar cada una a su propio repositorio: es un cambio grande, se planifica con Claude antes de tocar nada. Si las esconde, no cambiar de rama y sacar la línea que las ignora, con la carpeta ya subida a GitHub |
 | R9 | Cada skill (`.claude/skills/<nombre>/SKILL.md`) y cada agente (`.claude/agents/*.md`) tiene encabezado con `name` y `description` | toda caja | ✗ | agregar `name:` y `description:` al encabezado del archivo |
 | R10 | Si la empresa o el área de arriba tiene paquete, `settings.json` lo activa | toda caja de adentro | aviso | activar el paquete en `.claude/settings.json` |
 | R11 | `~/Proyectos/` no es un repositorio | raíz | ✗ | sacar el `.git` de la carpeta de proyectos, con respaldo: lo hace Claude con tu OK |
@@ -121,6 +121,8 @@ Fuera de las cajas:
 `{"regla": "R8", "ruta": "mi-caja", "motivo": "por qué se deja", "fecha": "AAAA-MM-DD"}` (`ruta` es la carpeta de la que
 habla el aviso, relativa a esa raíz; `.` es la raíz misma). El control la muestra como `• excepción …` y no la cuenta como
 falla. Sin motivo o sin fecha no vale (se ignora y se avisa). R6 y R11 no se pueden exceptuar.
+
+**Carpetas con repositorio propio** (R8). La caja de adentro no se guarda en el repositorio de afuera **ni se pone en su `.gitignore`** (tampoco en `.git/info/exclude`). Git trata lo ignorado como descartable: si alguna rama vieja guardó esa carpeta, cambiar a esa rama, traerla o deshacer un cambio la pisa o la vacía sin avisar, también lo que no estaba guardado. Sin ignorar, git se niega solo (salvo que lo único que la rama vieja guardó sea algo que la propia carpeta de adentro ignora: ante la duda, una rama vieja se abre en una copia de trabajo). Lo que se ve y es normal: `git status` la muestra como nueva (`?? carpeta/`). Lo que no se hace: `git add -A` (guardaría un puntero; se saca con `git rm --cached carpeta`, sin borrar nada) ni `git clean -ffd` (borra también repositorios). Si ya estaba ignorada, la línea se saca en todas las ramas que se usen: git mira el `.gitignore` de la rama en la que está. El control solo avisa, también por repositorios un nivel más abajo (`clientes/acme`), no más hondo; no cambia el archivo ni toca la carpeta.
 
 **«Terminado» se mide en GitHub, no en la carpeta de la Mac:** `estructura.py remoto` hace `git fetch` de cada caja y cuenta qué hay en la rama principal del repositorio; `revisar` mira la carpeta del disco, que puede ir atrasada.
 
@@ -255,8 +257,8 @@ Textos que muestra el dibujo para cada nivel. El molde define qué archivos exis
 | .claude/prompts/REANUDAR.md | empresa | .claude/prompts/REANUDAR.md | el texto de reanudación (lo deja /cerrar) |
 | .claude/prompts/REANUDAR.md | area | .claude/prompts/REANUDAR.md | el texto de reanudación (lo deja /cerrar) |
 | .claude/prompts/REANUDAR.md | proyecto | .claude/prompts/REANUDAR.md | el texto de reanudación (lo deja /cerrar) |
-| .gitignore | empresa | .gitignore | no guarda las carpetas de adentro (cada una tiene su repositorio) |
-| .gitignore | area | .gitignore | no guarda las carpetas de los proyectos |
+| .gitignore | empresa | .gitignore | lo que no se sube a GitHub (las carpetas de adentro no van acá) |
+| .gitignore | area | .gitignore | lo que no se sube a GitHub (las carpetas de los proyectos no van acá) |
 | .gitignore | proyecto | .gitignore | lo que no se sube a GitHub |
 | plugins/<paquete>/ | empresa | plugins/kit-empresa/ <span class="q">+ .claude-plugin/</span> | el paquete de la empresa: skills, agentes, avisos automáticos y conectores que usan todos |
 | plugins/<paquete>/ | area | plugins/kit-ventas/ <span class="q">(opcional)</span> | paquete del área, si sus proyectos comparten skills o agentes |

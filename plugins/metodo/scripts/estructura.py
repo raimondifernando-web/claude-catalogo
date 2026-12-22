@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import reanudar_ruta as RR  # noqa: E402  (único lugar que sabe dónde vive el REANUDAR.md)
@@ -603,7 +604,6 @@ def ejecutar_git(*args, cwd=None, timeout=10, config=()):
     if not shutil.which("git"):
         return None, "git no está disponible"
     if LIMITE_GIT is not None:
-        import time
         resto = LIMITE_GIT - time.monotonic()
         if resto <= 0:
             return None, "se terminó el tiempo de la pasada"
@@ -1146,6 +1146,114 @@ def _contenido_reanudar(carpeta: Path) -> list:
     return h
 
 
+SIN_RIESGO = "aunque hoy sin riesgo: ninguna rama la guardó nunca"   # R8: se informa, no se pide arreglarlo
+SEGUNDOS_HISTORIA = 4   # tope para mirar la historia entera en R8
+
+
+def _escondidas(carpeta: Path, nombres: list) -> dict:
+    """{nombre: archivo de ignorados que la esconde} de esas carpetas de adentro (o de su contenido). Las que git ve no están."""
+    res = {}
+    for i in range(0, len(nombres), 100):   # de a tandas: una llamada a git por carpeta tarda demasiado al abrir sesión
+        # «/caja/» esconde la carpeta; «/caja/*», lo de adentro
+        rutas = [r for n in nombres[i:i + 100] for r in (n + "/", n + "/cualquier-archivo")]
+        _c, out = ejecutar_git("check-ignore", "-v", "--no-index", "--", *rutas, cwd=carpeta)
+        for m in filter(None, (re.match(r"(.*?):\d+:(.*)\t(.*)$", l) for l in (out or "").splitlines())):
+            fuente, patron, ruta = m.groups()
+            if ruta.startswith('"'):   # git pone comillas a los nombres con comillas o barras
+                ruta = ruta[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+            if patron.startswith("!"):
+                continue
+            nombre = ruta[:-1] if ruta.endswith("/") else ruta.rsplit("/", 1)[0]
+            if fuente.replace("\\", "/").endswith("info/exclude"):
+                fuente = ".git/info/exclude"
+            elif Path(fuente).is_absolute():
+                fuente = "la lista global de ignorados de esta computadora"
+            res.setdefault(nombre, fuente)
+    return res
+
+
+def _guardada_alguna_vez(carpeta: Path, nombres: list, hasta: float):
+    """¿Alguna rama, etiqueta, apartado o copia de trabajo guardó algo en esas rutas? True, False, o None si no se pudo saber
+    (historia incompleta o pasada la hora `hasta`): lo que no se comprobó no se da por seguro. Sin distinguir mayúsculas (en Mac
+    y Windows «CRM» y «crm» son la misma carpeta). Un puntero no cuenta: git no pisa con él; un archivo o un enlace, sí."""
+    def preguntar(*args):
+        resto = hasta - time.monotonic()
+        return ejecutar_git(*args, cwd=carpeta, timeout=resto) if resto > 0 else (None, "")
+    rutas = [":(top,glob,icase)" + "".join("\\" + c if c in "*?[\\" else c for c in n) for n in nombres]
+    c1, out = preguntar("rev-list", "--all", "--full-history", "-1", "--", *[r + "/**" for r in rutas])
+    if c1 == 0 and out:
+        return True
+    c2, out = preguntar("log", "--all", "--full-history", "-m", "--raw", "--no-renames", "--format=", "--", *rutas)
+    if c2 == 0 and any(modo not in ("000000", "160000") for l in out.splitlines() if l.startswith(":") for modo in l[1:].split(" ")[:2]):
+        return True
+    completa = ejecutar_git("rev-parse", "--is-shallow-repository", cwd=carpeta) == (0, "false")
+    return False if c1 == 0 and c2 == 0 and completa else None
+
+
+def _repos_un_nivel_mas_abajo(carpeta: Path) -> list:
+    """Repositorios adentro de una carpeta común («clientes/acme»): no son cajas de esta, pero esconderlos tiene el mismo riesgo."""
+    res = []
+    for d in sorted(carpeta.iterdir()):
+        try:
+            if _es_carpeta_visible(d) and not es_caja(d) and d.name != "node_modules":
+                res += [h for h in sorted(d.iterdir()) if _es_carpeta_visible(h) and (h / ".git").exists()]
+        except OSError:   # una carpeta sin permiso no tapa a las que siguen
+            continue
+    return res
+
+
+def _revisar_cajas_de_adentro(carpeta: Path, nivel: str) -> list:
+    """R8. Rojo: el repositorio de afuera guarda una caja de adentro. Aviso: la esconde de git (ignorada), porque git trata lo
+    ignorado como descartable y la vacía al pasar por una rama que la haya guardado. Ni guardada ni ignorada = bien: git la
+    muestra como nueva («??») y se niega a pisarla. Solo mira; nunca cambia un archivo de ignorados ni toca la caja."""
+    hallazgos, archivos, punteros, escondidas = [], [], [], {}
+    excepciones, _avisos, raiz_repo = cargar_excepciones(carpeta)
+    cajas = cajas_hijas(carpeta) if nivel in ("empresa", "area") else []
+    abajo = {h.relative_to(carpeta).as_posix(): h for h in _repos_un_nivel_mas_abajo(carpeta)}
+    fuentes_de = _escondidas(carpeta, [h.name for h in cajas] + list(abajo))
+    for hija in cajas:
+        code, out = ejecutar_git("ls-files", "-s", "--", ":(top,literal)" + hija.name, cwd=carpeta)
+        guardada = code == 0 and bool(out)
+        fuente = None if guardada else fuentes_de.get(hija.name)
+        if not guardada and fuente is None:
+            continue
+        motivo = excepciones.get(("R8", ruta_en_repo(raiz_repo, hija))) if raiz_repo else None
+        if motivo:
+            que = "guarda en su repositorio" if guardada else "esconde de git"
+            hallazgos.append(("excepcion", "R8", f"{que} la caja de adentro {hija.name} (motivo: {motivo})"))
+        elif not guardada:
+            escondidas[hija.name] = fuente
+        elif all(l.startswith("160000 ") for l in out.splitlines()):
+            punteros.append(hija.name)
+        else:
+            archivos.append(hija.name)
+    if archivos:
+        hallazgos.append(("error", "R8", "guarda en su repositorio las cajas de adentro (" + ", ".join(archivos)
+                          + "): cada una va en su propio repositorio"))
+    if punteros:
+        hallazgos.append(("error", "R8", "guarda un puntero a las cajas de adentro (" + ", ".join(punteros) + "), casi siempre por un "
+                          "«git add» de todo: se saca con `git rm --cached <caja>`, que no borra la carpeta"))
+    for rel, h in abajo.items():
+        if rel in fuentes_de and not (raiz_repo and ("R8", ruta_en_repo(raiz_repo, h)) in excepciones):
+            escondidas[rel] = fuentes_de[rel]
+    if escondidas:
+        hasta = time.monotonic() + SEGUNDOS_HISTORIA   # para todas juntas: el aviso de apertura tiene un tope
+        grupos = {True: [], False: [], None: []}
+        alguna = _guardada_alguna_vez(carpeta, list(escondidas), hasta)   # una sola pregunta; una por una solo si hace falta
+        for n in escondidas:
+            grupos[_guardada_alguna_vez(carpeta, [n], hasta) if alguna and len(escondidas) > 1 else alguna].append(n)
+        grupos[False] = [n for n in grupos[False] if n not in abajo]   # sin riesgo y sin ser caja: nada que decir
+        for estado, texto in (
+                (True, "y alguna rama o versión vieja sí la guardó: al pasar por ahí, git la vacía sin avisar, también lo no guardado"),
+                (None, "y no pude comprobar si alguna rama vieja la guardó: si es así, al pasar por ahí git la vacía sin avisar"),
+                (False, SIN_RIESGO)):
+            if grupos[estado]:
+                fuentes = ", ".join(sorted({escondidas[n] for n in grupos[estado]}))
+                hallazgos.append(("aviso", "R8", f"esconde de git ({fuentes}) {len(grupos[estado])} carpeta(s) con lo suyo adentro "
+                                  f"({', '.join(grupos[estado])}), {texto}"))
+    return hallazgos
+
+
 def revisar_caja(carpeta: Path, nivel: str, parent_caja: Path = None) -> list:
     """Aplica las reglas R1-R10 y R12 a una caja concreta, descontando las excepciones escritas.
     Retorna [(tipo, id, mensaje)]; tipo «excepcion» = lo decidido dejar así (no cuenta como falla)."""
@@ -1241,24 +1349,9 @@ def _revisar_caja(carpeta: Path, nivel: str, parent_caja: Path = None) -> list:
     if env_file.exists() and not env_example.is_file():
         hallazgos.append(("aviso", "R7", "hay .env pero falta .env.example"))
 
-    # R8: El repositorio no guarda las cajas de adentro (empresa y área): cada caja de adentro tiene que estar
-    # ignorada por el .gitignore y no tener nada versionado en este repositorio. Se pregunta a git (check-ignore,
-    # ls-files) en vez de buscar un asterisco en el texto: «*.pyc» no ignora ninguna caja.
-    if nivel in ("empresa", "area") and git_dir.exists() and shutil.which("git"):
-        problemas = []
-        excepciones, _avisos, raiz_repo = cargar_excepciones(carpeta)
-        for hija in cajas_hijas(carpeta):
-            code_ls, out_ls = ejecutar_git("ls-files", "--", hija.name, cwd=carpeta)
-            code_ci, _ = ejecutar_git("check-ignore", "-q", "--no-index", hija.name + "/", cwd=carpeta)
-            if (code_ls == 0 and out_ls) or code_ci == 1:
-                motivo = excepciones.get(("R8", ruta_en_repo(raiz_repo, hija))) if raiz_repo else None
-                if motivo:
-                    hallazgos.append(("excepcion", "R8", f"guarda en su repositorio la caja de adentro {hija.name} (motivo: {motivo})"))
-                else:
-                    problemas.append(hija.name)
-        if problemas:
-            hallazgos.append(("error", "R8", "guarda en su repositorio las cajas de adentro ("
-                              + ", ".join(problemas) + "): cada una va en su propio repositorio y el .gitignore las ignora"))
+    # R8: el repositorio no guarda las cajas de adentro ni las esconde de git (ver «Carpetas con repositorio propio»)
+    if git_dir.exists() and shutil.which("git"):
+        hallazgos.extend(_revisar_cajas_de_adentro(carpeta, nivel))
 
     # R9: Encabezado de skills y agentes con name y description
     skills_dir = carpeta / ".claude" / "skills"
@@ -1403,7 +1496,7 @@ def _imprimir_aviso(lineas_salida, registro, total_errores, aqui=None):
         ruta_de = {C.clave_de(r, p.name): p for _t, r, _n, _m, p, _v in registro}
         otras = [x for x in todos if not _dentro(ruta_de.get(x[0]), aqui)]
         todos = [x for x in todos if x not in otras]
-    candidatos = [x for x in todos if C.toca_mostrar(x[0], x[2]["medida"], memoria, hoy)]
+    candidatos = [x for x in todos if C.toca_mostrar(x[0], x[2]["medida"], memoria, hoy, x[2].get("insiste", False))]
     sesion = sorted((x for x in candidatos if x[2]["accion"] == "sesion"), key=lambda x: -x[2]["rinde"])
     al_pasar = [x for x in candidatos if x[2]["accion"] == "al_pasar"]
     clave_otras = "OTRAS:" + (aqui.name if aqui is not None else "")
@@ -1459,7 +1552,7 @@ def comando_brief(carpeta_arg=None) -> int:
     memoria = C.cargar()
     hoy = date.today()
     sesion = [(k, c) for k, _n, c in sorted(_consejos_de(registro), key=lambda x: -x[2]["rinde"])
-              if c["accion"] == "sesion" and not ((memoria.get(k) or {}).get("descartado") and not C.empeoro(c["medida"], (memoria.get(k) or {}).get("medida", 0)))]
+              if c["accion"] == "sesion" and not ((memoria.get(k) or {}).get("descartado") and not C.empeoro(c["medida"], (memoria.get(k) or {}).get("medida", 0), c.get("insiste", False)))]
     if not (errores or sesion):
         print(f"Nada que valga una sesión en {objetivo.name} ✓")
         return 0
@@ -1504,7 +1597,7 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     arreglos = cargar_arreglos(origen_arg)
 
     def con_arreglo(r_id, linea):
-        return f"{linea} → {arreglos[r_id]}" if arreglos.get(r_id) else linea
+        return f"{linea} → {arreglos[r_id]}" if arreglos.get(r_id) and not linea.endswith(SIN_RIESGO) else linea
 
     lineas_salida = []
     lineas_excepcion = []  # lo decidido dejar así: se muestra, pero no cuenta como falla
@@ -1838,8 +1931,8 @@ def plan_seguro(carpeta: Path, nivel: str) -> list:
                      "# settings.json SÍ se sube (permisos y paquetes de la caja); esta línea le gana a un ignore global de la persona",
                      "!.claude/settings.json"]
         if nivel in ("empresa", "area"):
-            lineas_gi.extend(["", "# Cajas de adentro: cada una tiene su propio repositorio",
-                              "/*/", "!/.claude/", "!/plugins/", "!/docs/"])
+            lineas_gi.extend(["", "# Las carpetas de adentro con su propio repositorio NO se ponen acá: git borra lo ignorado sin avisar al",
+                              "# pasar por una rama vieja que las haya guardado. Que «git status» las muestre como nuevas (??) está bien."])
         plan.append((".gitignore", "\n".join(lineas_gi) + "\n", "R5"))
     if (carpeta / ".env").exists() and not (carpeta / ".env.example").exists():
         cuerpo = "# Claves y variables de entorno requeridas (sin valores)\n"
@@ -1959,7 +2052,7 @@ def comando_arreglar(carpeta_arg=None, todas=False, raiz_arg=None, origen_arg=No
             cubiertas.discard("R12")  # algo falta y el plan no lo crea (ruta ocupada): queda para hacer a mano
         # lo que queda se mide ANTES de aplicar y sin lo que el plan va a resolver
         resto = [h for h in revisar_caja(c_path, c_nivel, parent_caja=parent)
-                 if h[1] not in cubiertas and h[0] != "excepcion"]
+                 if h[1] not in cubiertas and h[0] != "excepcion" and not h[2].endswith(SIN_RIESGO)]
         if not plan and not resto:
             continue
         print(f"== {rel} ==")

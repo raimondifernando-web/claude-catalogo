@@ -213,11 +213,14 @@ class TestControl(unittest.TestCase):
             sk_dir.mkdir(parents=True)
             (sk_dir / "SKILL.md").write_text("---\nname: mi_skill\n---\nSin descripcion\n", encoding="utf-8")
 
-            # 6. Falla plantada R8: área cuyo .gitignore no ignora la caja de adentro (el caso real: subcarpetas de
-            # un mismo repositorio). Nota: «git add» de un archivo que está dentro de otro repositorio no agrega
-            # nada, por eso la falla se planta en el .gitignore y no versionando un archivo de crm.
+            # 6. Falla plantada R8: el área guarda en su repositorio un archivo de la caja de adentro (el caso real: subcarpetas
+            # de un mismo repositorio). Se agrega ANTES de que crm tenga su .git: después, git solo guardaría un puntero.
+            # Que crm no esté en el .gitignore del área NO es falla (test_carpetas_con_repo_propio.py).
             caja_r8 = raiz / "area_versiona_proyecto"
             _armar_base_caja(caja_r8)
+            (caja_r8 / "crm").mkdir()
+            (caja_r8 / "crm" / "codigo.txt").write_text("x\n", encoding="utf-8")
+            subprocess.run(["git", "add", "crm/codigo.txt"], cwd=caja_r8, capture_output=True, check=True)
             _armar_base_caja(caja_r8 / "crm")
 
             # Ejecutar revisión con --todas

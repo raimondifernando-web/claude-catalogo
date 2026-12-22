@@ -239,6 +239,32 @@ def git(repo, *args, ok=(0,)):
     return sh("git", "-C", str(repo), *args, ok=ok)
 
 
+def pisaria(repo, desde, hasta):
+    """Rutas que pasar de `desde` a `hasta` escribiría sobre algo que está en el disco y no en git. Lo ignorado git lo pisa sin
+    avisar (una unión, una reversión o un retroceso no tienen opción para evitarlo), así que se mira antes. Lo que git reemplaza
+    sabiendo (un enlace o archivo suyo que pasa a carpeta, o al revés) no cuenta, ni un puntero: con él git no escribe archivos."""
+    crudo = git(repo, "diff", "--raw", "--no-renames", "--diff-filter=d", "-z", desde, hasta, "--").stdout
+    indice = git(repo, "ls-files", "-s", "-z").stdout
+    indice = [x.split("\t", 1) for x in indice.split("\0") if "\t" in x]
+    guardadas = {ruta.casefold() for meta, ruta in indice if not meta.startswith("160000 ")}   # en Mac y Windows «CRM/x» y «crm/x» son lo mismo
+    pisa, crudo = [], crudo.split("\0")
+    for meta, ruta in zip(crudo[0::2], crudo[1::2]):   # «:modo_viejo modo_nuevo sha sha estado»
+        partes = ruta.split("/")
+        tramos = ["/".join(partes[:n]) for n in range(1, len(partes) + 1)]
+        if any(t.casefold() in guardadas for t in tramos):
+            continue
+        for t in tramos:
+            en_disco = os.path.join(str(repo), *t.split("/"))
+            if not os.path.lexists(en_disco):
+                break
+            if os.path.islink(en_disco) or not os.path.isdir(en_disco):
+                pisa.append(ruta)
+                break
+            if t == ruta and meta.split(" ")[1] != "160000" and git(repo, "ls-files", "--others", "-z", "--", ":(top,literal)" + ruta).stdout:
+                pisa.append(ruta)   # llega un archivo donde hay una carpeta con algo sin guardar en git
+    return pisa
+
+
 def nombre_repo(url):
     m = re.search(r"[:/]([^/:]+?)/([^/]+?)(?:\.git)?/?$", url or "")
     return m.group(2) if m else ""
@@ -721,6 +747,11 @@ def _principal(a, revisor=None, aprobador=None):
 
     base = base_de_main(repo)
     if git(repo, "merge-base", "--is-ancestor", base, "HEAD", ok=(0, 1)).returncode:
+        comun = git(repo, "merge-base", base, "HEAD", ok=(0, 1)).stdout.strip()
+        pisa = pisaria(repo, comun, base) if comun else []
+        if pisa:
+            raise Frena(f"traer main a la rama pisaría {pisa[0]}{f' y {len(pisa) - 1} más' if len(pisa) > 1 else ''}, que está en el disco y "
+                        "no en git: guardá una copia aparte y sacá esa ruta de los archivos ignorados antes de volver a correrlo (no se tocó nada)")
         r = git(repo, "merge", "--no-edit", "-q", base, ok=(0, 1, 128))
         if r.returncode:
             git(repo, "merge", "--abort", ok=(0, 128))
@@ -864,15 +895,18 @@ def _principal(a, revisor=None, aprobador=None):
         raise Frena("main cambió mientras tanto o el push fue rechazado (nunca se fuerza): volvé a correrlo\n"
                     + r.stderr.strip()[-600:])
     git(repo, "fetch", "-q", "origin", "main")
-    git(repo, "merge", "--ff-only", "-q", "origin/main", ok=(0, 1, 128))   # la rama queda igual a main
+    git(repo, "merge", "--ff-only", "--no-overwrite-ignore", "-q", "origin/main", ok=(0, 1, 128))   # la rama queda igual a main
     carpeta_main = ""
     for bloque in git(repo, "worktree", "list", "--porcelain").stdout.split("\n\n"):
         if "branch refs/heads/main" in bloque.splitlines():
             carpeta_main = bloque.split("\n", 1)[0].replace("worktree ", "", 1).strip()
     nota = ""
-    if carpeta_main:
-        r = git(carpeta_main, "merge", "--ff-only", "-q", "origin/main", ok=(0, 1, 128))
-        nota = "" if r.returncode == 0 else f" · la carpeta {carpeta_main} se pone al día en su próximo pull"
+    if carpeta_main:   # --no-overwrite-ignore: si pisaría una carpeta ignorada con su propio repositorio, no avanza (R8)
+        r = git(carpeta_main, "merge", "--ff-only", "--no-overwrite-ignore", "-q", "origin/main", ok=(0, 1, 128))
+        if r.returncode:
+            pisa = pisaria(carpeta_main, "HEAD", "origin/main")
+            nota = (f" · ⚠ NO hagas pull en {carpeta_main}: pisaría {pisa[0]}, que está en el disco y no en git; primero guardá una copia y "
+                    "sacá esa ruta de los archivos ignorados" if pisa else f" · la carpeta {carpeta_main} se pone al día en su próximo pull")
     try:  # el rastro local es un extra: si falla, la unión ya quedó hecha y escrita en main
         comun = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
         (comun / "sellos").mkdir(exist_ok=True)

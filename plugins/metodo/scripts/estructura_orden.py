@@ -372,6 +372,34 @@ def _trae_sensibles(caja: Path, rama: str) -> list:
     return sens
 
 
+def pisaria(caja, desde, hasta):
+    """Rutas que pasar de `desde` a `hasta` escribiría sobre algo que está en el disco y no en git. Lo ignorado git lo pisa sin
+    avisar (una unión, una reversión o un retroceso no tienen opción para evitarlo), así que se mira antes. Lo que git reemplaza
+    sabiendo (un enlace o archivo suyo que pasa a carpeta, o al revés) no cuenta, ni un puntero: con él git no escribe archivos."""
+    c1, crudo = git(caja, "diff", "--raw", "--no-renames", "--diff-filter=d", "-z", desde, hasta, "--")
+    c2, indice = git(caja, "ls-files", "-s", "-z")
+    if c1 != 0 or c2 != 0:
+        return ["(no se pudo mirar)"]
+    indice = [x.split("\t", 1) for x in indice.split("\0") if "\t" in x]
+    guardadas = {ruta.casefold() for meta, ruta in indice if not meta.startswith("160000 ")}   # en Mac y Windows «CRM/x» y «crm/x» son lo mismo
+    pisa, crudo = [], crudo.split("\0")
+    for meta, ruta in zip(crudo[0::2], crudo[1::2]):   # «:modo_viejo modo_nuevo sha sha estado»
+        partes = ruta.split("/")
+        tramos = ["/".join(partes[:n]) for n in range(1, len(partes) + 1)]
+        if any(t.casefold() in guardadas for t in tramos):
+            continue
+        for t in tramos:
+            en_disco = os.path.join(str(caja), *t.split("/"))
+            if not os.path.lexists(en_disco):
+                break
+            if os.path.islink(en_disco) or not os.path.isdir(en_disco):
+                pisa.append(ruta)
+                break
+            if t == ruta and meta.split(" ")[1] != "160000" and git(caja, "ls-files", "--others", "-z", "--", ":(top,literal)" + ruta)[1]:
+                pisa.append(ruta)   # llega un archivo donde hay una carpeta con algo sin guardar en git
+    return pisa
+
+
 def _plan_al_dia(caja: Path):
     code, rama = git(caja, "branch", "--show-current")
     c2, ppal = git(caja, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
@@ -532,8 +560,12 @@ def aplicar_uno(h: dict, verificado_por: str = "") -> dict:
             return dict(base, estado="omitido", motivo="tiene cambios sin guardar")
         if _trae_sensibles(caja, h["rama"]):
             return dict(base, estado="omitido", motivo="lo que trae GitHub incluye archivos sensibles (hooks, permisos, lo que corre solo): lo decide la persona")
+        pisa = pisaria(caja, "HEAD", f"origin/{h['rama']}")
+        if pisa:
+            return dict(base, estado="omitido", motivo=f"traer lo de GitHub pisaría {pisa[0]}, que está en el disco y no en git (R8)")
         c0, previo = git(caja, "rev-parse", "HEAD")
-        code, _ = git(caja, "merge", "-q", "--ff-only", f"origin/{h['rama']}")
+        # --no-overwrite-ignore: si lo que llega pisaría algo ignorado (una carpeta con su propio repositorio), no avanza
+        code, _ = git(caja, "merge", "-q", "--ff-only", "--no-overwrite-ignore", f"origin/{h['rama']}")
         c1, atras = git(caja, "rev-list", "--count", f"HEAD..origin/{h['rama']}")
         if code != 0 or atras != "0":
             return dict(base, estado="fallo", motivo="no pudo avanzar")
@@ -681,12 +713,16 @@ def comando_deshacer(id_: str) -> int:
                 if cabeza != e.get("cabeza_nueva"):   # hubo commits propios después: no se retrocede a ciegas
                     print("No se deshace: la carpeta tiene commits posteriores al avance (se perderían). Hacelo a mano o pedime ayuda.")
                     return 1
-                code, out = git(caja, "reset", "--keep", e["commit"], "--")
+                pisa = pisaria(caja, "HEAD", e["commit"])
+                code, out = (1, "") if pisa else git(caja, "reset", "--keep", e["commit"], "--")
             else:
-                code, out = git(caja, "revert", "--no-edit", e["commit"], "--")
-                if code != 0:
+                pisa = pisaria(caja, e["commit"], e["commit"] + "^")
+                code, out = (1, "") if pisa else git(caja, "revert", "--no-edit", e["commit"], "--")
+                if code != 0 and not pisa:
                     git(caja, "revert", "--abort")   # nunca dejar el repositorio a mitad de un conflicto
             if code != 0:
+                if pisa:
+                    out = f"pisaría {pisa[0]}, que está en el disco y no en git"
                 print(f"No se pudo deshacer (la carpeta quedó como estaba): {out[:200]}")
                 return 1
             registrar(dict(id=id_, fecha=datetime.now().isoformat(timespec="seconds"), caja=e["caja"], tipo=e["tipo"], grupo=e["grupo"],

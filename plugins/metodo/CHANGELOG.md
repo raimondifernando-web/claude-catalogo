@@ -1,5 +1,14 @@
 # metodo — qué cambia para vos
 
+## 0.89.7 — 2026-12-22
+**Una carpeta con su propio repositorio, adentro de otro, ya no se pone en el `.gitignore`.** Llega solo con el paquete; no mueve ni borra nada tuyo.
+- **Por qué:** git trata lo ignorado como descartable. Si una rama vieja guardó esa carpeta, pasar por ahí la vaciaba sin avisar, también lo no guardado. Sin ignorar, git se niega (la única excepción, rara, está en ESTRUCTURA.md).
+- **Antes** el control de estructura (R8) pedía ignorarla y daba ✗ si no lo estaba. Ahora eso está bien: ✗ solo si el repositorio de afuera la guarda.
+- **Si ya la tenés ignorada** y alguna rama vieja la guardó, te avisa al abrir sesión, cada semana hasta que se arregle, y dice cómo salir. Si ninguna la guardó, no hay riesgo y no molesta.
+- **Archivos nuevos:** `estructura.py completar` y `arreglar` ya no escriben esa línea.
+- **Los programas que cambian de rama solos** (el orden semanal y su «deshacer», la unión a `main` y la vuelta al cerrar) miran antes: si pisarían algo que está en el disco y no en git, no avanzan y dicen qué.
+- **Lo que vas a ver:** `git status` muestra la carpeta como nueva (`??`). Es normal: no se agrega ni se ignora. Delegar a otra IA ya no lo toma como «cambios sin guardar».
+
 ## 0.89.6 — 2026-12-22
 **«Poner todo al día» ya no te devuelve Codex a una versión vieja.** Llega solo con el paquete (en Mac; en Windows Codex se instala aparte).
 - **Antes** dejaba siempre la 0.158, de septiembre, aunque tuvieras una más nueva. Ahora hay un mínimo revisado, la 0.177.1: si tenés esa o una más nueva, no la toca; si tenés una anterior o ninguna, instala esa.

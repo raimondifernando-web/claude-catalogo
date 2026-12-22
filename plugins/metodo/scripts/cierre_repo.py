@@ -105,6 +105,12 @@ def volver(repo, a=None):
     rama, b = git(repo, "branch", "--show-current"), a or base(repo)
     if not rama or not b:
         return False, "no pude saber en qué rama estás o cuál es la base"
+    ruta = os.path.join(repo, REANUDAR)
+    if os.path.lexists(ruta + ".apartado"):   # una corrida anterior se cortó a mitad: el texto del cierre quedó aparte
+        if os.path.lexists(ruta) and git(repo, "status", "--porcelain", "--ignored", "--", REANUDAR) != "":
+            os.replace(ruta + ".apartado", ruta + ".anterior")   # ya hay uno más nuevo escrito: se conservan los dos
+        else:
+            os.replace(ruta + ".apartado", ruta)
     if rama == b:
         return True, f"ya estás en «{b}»"
     if git(repo, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{rama}") is None or git(repo, "rev-list", "--count", f"origin/{rama}..{rama}") != "0":
@@ -114,10 +120,21 @@ def volver(repo, a=None):
               and l.strip().split(None, 1)[-1].strip('"') not in (REANUDAR.replace(os.sep, "/"), "REANUDAR.md")]   # el REANUDAR cambia en cada cierre: no cuenta como «sin guardar»
     if sucios:
         return False, f"hay {len(sucios)} archivo(s) versionados sin guardar ({sucios[0].strip()[:60]}…): guardalos (commit) antes de volver"
-    ruta = os.path.join(repo, REANUDAR)
     guardado = _leer(ruta)
-    r = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, "-C", repo, "checkout", "-q", b], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # sin versionar en esta rama (nuevo o ignorado): se aparta un momento, para que git no lo pise ni se niegue por él
+    apartado = ruta + ".apartado" if guardado is not None and not git(repo, "ls-files", "--", REANUDAR) else None
+    if apartado:
+        os.replace(ruta, apartado)
+    try:
+        r = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, "-C", repo, "checkout", "-q", "--no-overwrite-ignore", b], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env={**os.environ, "LC_ALL": "C"})   # el motivo se reconoce por su texto en inglés
+    finally:
+        if apartado:
+            os.replace(apartado, ruta)
     if r.returncode != 0:
+        if "untracked working tree files" in r.stderr:   # --no-overwrite-ignore: git avisa en vez de pisar lo ignorado
+            return False, (f"no cambié de rama: «{b}» guarda archivos que acá están en el disco y no en git, y los pisaría "
+                           f"({', '.join(l.strip() for l in r.stderr.splitlines() if l.startswith(chr(9)))[:160]}). Quedaste en «{rama}»; no se tocó nada")
         return False, f"git checkout {b} falló: {r.stderr.strip()[:160]}"
     if guardado is not None and _leer(ruta) != guardado:
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
