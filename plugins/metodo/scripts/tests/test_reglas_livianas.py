@@ -26,8 +26,10 @@ class ReglasCortas(unittest.TestCase):
         d = os.path.join(METODO, "reglas-al-actuar")
         for a in sorted(os.listdir(d)):
             t = open(os.path.join(d, a), encoding="utf-8").read()
-            m = re.match(r"---\nherramientas: (.+)\npatron: (.+)\n---\n", t)
+            m = re.match(r"---\nherramientas: (.+)\npatron: (.+)\n(lecturas: pasan\n)?---\n", t)
             self.assertTrue(m, a)
+            if m.group(3):   # dejar pasar lecturas se decide regla por regla: sumar una acá es a propósito
+                self.assertIn(a, ("ajustes-de-claude.md", "unir-a-main.md"))
             re.compile(m.group(1))
             re.compile(m.group(2))
             self.assertNotRegex(t.lower(), "eb" + "ras|\\b" + "da" + "ni\\b", a)

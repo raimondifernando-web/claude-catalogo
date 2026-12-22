@@ -1,5 +1,14 @@
 # metodo — qué cambia para vos
 
+## 0.89.5 — 2026-12-22
+**Los recordatorios de seguridad saltan cuando corresponde, y los textos dejan de contradecirse.** Llega solo con el paquete.
+- **Leer ya no frena:** mirar un archivo de ajustes o el programa de unión no muestra el recordatorio. Cambiarlo o ejecutarlo, sí, igual que antes; ante la duda, frena.
+- **No repite lo ya visto:** cuando un ayudante resumía su conversación, borraba los avisos vistos por todos. Ahora borra solo los suyos.
+- **`/cerrar`:** ya no choca con su propio freno al abrir la sesión de relevo, y no pide un OK para unir que las reglas no piden.
+- **Una sola forma de respuesta por caso:** decisión, pasos o nota de una sesión hija. No rige para documentos.
+- **Reglas:** la 18 completa dice lo mismo que la corta; el texto viejo repetido pasó a un archivo aparte (13 KB menos por lectura).
+- **Modelos:** sin precios ni versiones escritas a mano; se miran con `radar.py modelos`.
+
 ## 0.89.3 — 2026-12-19
 **El medidor de cupo ya no miente: «sin dato» no es «libre» y una ventana vencida no es «agotado».** Llega solo con el paquete.
 - **Ventana ya renovada:** un porcentaje del ciclo anterior (con la fecha de renovación pasada) deja de contar; antes podía mostrar «agotado» de más.

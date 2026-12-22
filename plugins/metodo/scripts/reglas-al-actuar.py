@@ -10,10 +10,13 @@ Qué hace: cada regla es un archivo `reglas-al-actuar/<tema>.md` con un encabeza
     patron: gh\\s+workflow\\s+run         (regex, sin mayúsculas, sobre el texto de la llamada)
     ---
     <texto entero de la regla>
+Con `lecturas: pasan` en el encabezado, un comando que SOLO lee (lista cerrada en `solo_lee`: cat, grep, ls, git log…) no
+frena: nombrar un archivo no es tocarlo. Todo lo que no se reconoce con seguridad como lectura frena como siempre.
 El «texto de la llamada» es: el comando (Bash/PowerShell), la ruta (Read/Write/Edit/MultiEdit/NotebookEdit) o la
 llamada entera en JSON (el resto, p. ej. herramientas de conectores). La PRIMERA vez que una sesión (o un ayudante
 dentro de ella) intenta una acción que coincide, la frena (exit 2) mostrando el texto de la regla; al reintentar deja
-pasar. La marca es por sesión + ayudante + regla y se borra al compactar, igual que la ficha se vuelve a cargar.
+pasar. La marca es por sesión + ayudante + regla y se borra al compactar, igual que la ficha se vuelve a cargar (si el que
+compacta es un ayudante, se borran solo las suyas: antes borraba las de todos y los frenos ya vistos volvían a saltar).
 
 Dónde busca reglas: las del plugin (<plugin>/reglas-al-actuar/) y las de la persona (<config de Claude>/reglas-al-actuar/,
 que se suman; si una repite el nombre de otra del plugin vale la del plugin, salvo en la computadora de quien mantiene el
@@ -28,6 +31,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -93,6 +97,7 @@ def leer_regla(path, de_proyecto=False):
             "herr": re.compile(meta.get("herramientas") or ".*"),
             "patron": re.compile(meta["patron"], re.I),
             "texto": cuerpo.strip(),
+            "lecturas_pasan": meta.get("lecturas") == "pasan",
             "ruta": path,
         }
     except re.error:
@@ -177,6 +182,52 @@ def texto_de(tool, ti):
     return tool + " " + json.dumps(ti, ensure_ascii=False)
 
 
+LEEN = {"cat", "head", "tail", "grep", "egrep", "fgrep", "ls", "wc", "diff", "cmp", "stat", "echo", "pwd", "cd",
+        "basename", "dirname", "cut", "tr", "jq", "true", "test"}
+GIT_LEE = {"status", "diff", "log", "show", "ls-files", "ls-tree", "rev-parse"}
+SIN_SALIDA = re.compile(r"(?:[12]?>\s*/dev/null|2>&1)(?=\s|$|[;|&])")
+
+
+# Lo que la shell puede armar o leer distinto que este control: variables y sustituciones, llaves, comentarios, barra antes de
+# comilla o de salto de línea, y separadores entre comillas o escapados al empezar una palabra. Con cualquiera de esos, frena.
+RARO = re.compile(r"""[$`{]|\\[\n'"]|(?:^|[\s;|&])\#|(?<![^\s;|&])(?:''|"")*(?:['"][;|&\n]+['"]|\\[;|&])""")
+
+
+def _tramo_lee(p):
+    """Una orden precedida por asignaciones (PATH=…, GIT_EXTERNAL_DIFF=…) no está en la lista: frena."""
+    if not p:
+        return True
+    if p[0] in LEEN:
+        return True
+    if p[0] == "sed":   # solo «sed -n 3,9p archivo»: ni -i ni órdenes que escriben
+        return len(p) >= 3 and p[1] == "-n" and re.fullmatch(r"\d+(,\d+)?p", p[2]) is not None and not any(x.startswith("-") for x in p[3:])
+    if p[0] == "git":
+        p = p[3:] if p[1:2] == ["-C"] else p[1:]
+        return bool(p) and p[0] in GIT_LEE and not any(x.startswith(("--output", "--ext-diff", "--textconv")) for x in p[1:])
+    return False
+
+
+def solo_lee(cmd):
+    """True solo si CADA tramo del comando es una lectura conocida. Sustituciones, redirecciones, heredocs o algo raro: False."""
+    try:
+        c = SIN_SALIDA.sub(" ", cmd)
+        if RARO.search(cmd) or RARO.search(c):
+            return False
+        lex = shlex.shlex(c, posix=True, punctuation_chars="();<>|&\n")
+        lex.whitespace, lex.commenters, lex.whitespace_split = " \t\r", "", True
+        tramos = [[]]
+        for tok in lex:
+            if tok and set(tok) <= set("();<>|&\n"):
+                if not set(tok) <= set(";|&\n"):
+                    return False
+                tramos.append([])
+            else:
+                tramos[-1].append(tok)
+        return any(tramos) and all(_tramo_lee(p) for p in tramos)
+    except Exception:
+        return False
+
+
 def dir_sesion(sesion):
     seguro = re.sub(r"[^A-Za-z0-9_.-]", "_", sesion or "sin-sesion")[:120]
     if not seguro.strip("."):
@@ -197,9 +248,11 @@ def tomar_marca(sesion, agente, regla):
         return False
 
 
-def borrar_sesion(sesion):
+def borrar_sesion(sesion, agente=None):
+    """Borra las marcas de la sesión entera o, si se nombra un ayudante, solo las de él."""
     d = dir_sesion(sesion)
-    for p in glob.glob(os.path.join(d, "*")):
+    prefijo = re.sub(r"[^A-Za-z0-9_.-]", "_", str(agente) + "__")[:200] if agente else ""
+    for p in glob.glob(os.path.join(glob.escape(d), glob.escape(prefijo) + "*")):
         try:
             os.remove(p)
         except Exception:
@@ -251,7 +304,7 @@ def main(argv):
     sesion = d.get("session_id") or ""
     if evento == "SessionStart":
         if d.get("source") in ("compact", "clear"):
-            borrar_sesion(sesion)
+            borrar_sesion(sesion, d.get("agent_id") if d.get("source") == "compact" else None)
         limpiar_viejas()
         return 0
     tool = d.get("tool_name") or ""
@@ -263,6 +316,8 @@ def main(argv):
     nuevas = []
     for r in reglas(d.get("cwd") or os.getcwd()):
         if not r["herr"].fullmatch(tool) or not r["patron"].search(texto):
+            continue
+        if r["lecturas_pasan"] and tool == "Bash" and solo_lee(texto):
             continue
         try:
             if tomar_marca(sesion, agente, r["nombre"]):
