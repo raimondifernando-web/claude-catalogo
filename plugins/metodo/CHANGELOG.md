@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.89.6 — 2026-12-22
+**«Poner todo al día» ya no te devuelve Codex a una versión vieja.** Llega solo con el paquete (en Mac; en Windows Codex se instala aparte).
+- **Antes** dejaba siempre la 0.158, de septiembre, aunque tuvieras una más nueva. Ahora hay un mínimo revisado, la 0.177.1: si tenés esa o una más nueva, no la toca; si tenés una anterior o ninguna, instala esa.
+- **Si una versión más nueva está rota,** te avisa y no la reemplaza por una anterior.
+
 ## 0.89.4 — 2026-12-22
 **El radar recomienda con los modelos de hoy: Claude 5.6, GPT-6.3 Astra y Gemini 4.** Llega solo con el paquete.
 - **Modelos:** `sonnet` y `opus` pasan a 5.6 (mismo precio que 5.5); los 5.5 siguen andando y con precio. La guía de modelos toma el id del radar.
