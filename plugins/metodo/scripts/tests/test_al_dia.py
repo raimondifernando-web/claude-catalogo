@@ -330,6 +330,126 @@ class AlDiaConfiguracionAntigravity(unittest.TestCase):
         self.assertNotRegex(self.BLOQUE, r'\.(append|extend|insert)\(|setdefault\(|"deny"')
 
 
+@unittest.skipIf(os.name == "nt", "al-dia.sh es un script de bash (en Windows no instala Codex)")
+class AlDiaCodexNuncaBaja(unittest.TestCase):
+    """C332: CXV es un mínimo revisado. Con «codex», «npm» y «node» falsos, sin red."""
+    BLOQUE = tramo("# 5f. Codex de OpenAI", "# 5g. Antigravity de Google")
+    MINIMA = re.search(r"local CXV=([0-9]+\.[0-9]+\.[0-9]+) ", TEXTO).group(1)
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, str(self.d), True)
+        self.bin = self.d / "falsos"; self.local = self.d / ".local" / "bin"; self.npmg = self.d / ".local" / "share" / "npm-global"
+        for c in (self.bin, self.local, self.npmg / "bin"):
+            c.mkdir(parents=True)
+        self.programa(self.bin / "node", "exit 0")
+        # npm falso: anota el pedido e «instala» un codex falso de esa versión donde diga --prefix
+        self.programa(self.bin / "npm", """echo "$@" >> '%s/npm-pedidos'
+[ -n "${FAKE_NPM_FALLA:-}" ] && exit 1
+while [ $# -gt 0 ]; do case "$1" in --prefix) P="$2"; shift;; @openai/codex@*) V="${1##*@}";; esac; shift; done
+mkdir -p "$P/bin" "$P/lib/node_modules/@openai/codex"
+printf '{\\n  "name": "@openai/codex",\\n  "version": "%%s"\\n}\\n' "$V" > "$P/lib/node_modules/@openai/codex/package.json"
+printf '#!/bin/bash\\n[ "$1" = --version ] && echo "codex-cli %%s"\\nexit 0\\n' "$V" > "$P/bin/codex"
+chmod +x "$P/bin/codex" """ % self.d)
+
+    @staticmethod
+    def programa(ruta, cuerpo):
+        ruta.write_text("#!/bin/bash\n%s\n" % cuerpo); ruta.chmod(0o755)
+
+    def instalado(self, version, responde=True):
+        """Codex puesto en la carpeta de siempre, con su enlace."""
+        p = self.npmg / "lib" / "node_modules" / "@openai" / "codex"; p.mkdir(parents=True)
+        (p / "package.json").write_text(json.dumps({"name": "@openai/codex", "version": version}, indent=2))
+        self.programa(self.npmg / "bin" / "codex", '[ "$1" = --version ] && echo "codex-cli %s"\nexit 0' % version if responde else "exit 1")
+        (self.local / "codex").symlink_to(self.npmg / "bin" / "codex")
+
+    def correr(self, **extra):
+        guion = ("set -u\nf() {\n  local avisos=() falta=() HOME=%s NPMG=%s x\n%s\n"
+                 "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n}\nf\n") % (self.d, self.npmg, self.BLOQUE)
+        env = {**os.environ, "PATH": "%s:%s:/usr/bin:/bin" % (self.local, self.bin), **extra}
+        r = subprocess.run(["/bin/bash", "-c", guion], capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        v = subprocess.run(["/bin/bash", "-c", "codex --version"], capture_output=True, text=True, env=env).stdout.strip()
+        pedidos = self.d / "npm-pedidos"
+        return r.stdout, v, pedidos.read_text().splitlines() if pedidos.exists() else []
+
+    def test_mas_nueva_no_se_toca(self):
+        mayor, medio, _ = self.MINIMA.split(".")
+        for v in ("%s.%d.0" % (mayor, int(medio) + 1), "%s.%s.99" % (mayor, medio), "%d.0.0" % (int(mayor) + 1), "%s.%d.0-alpha.3" % (mayor, int(medio) + 1)):
+            with self.subTest(v):
+                self.setUp()
+                self.instalado(v)
+                self.assertEqual(self.correr(), ("", "codex-cli " + v, []))
+
+    def test_igual_no_se_toca(self):
+        self.instalado(self.MINIMA)
+        self.assertEqual(self.correr(), ("", "codex-cli " + self.MINIMA, []))
+
+    def test_vieja_sube_a_la_minima(self):
+        for v in ("0.158.0", "0.99.0", "0.9.9"):      # 0.99 es menor que 0.177: se comparan números, no texto
+            with self.subTest(v):
+                self.setUp()
+                self.instalado(v)
+                out, queda, pedidos = self.correr()
+                self.assertEqual((out, queda), ("", "codex-cli " + self.MINIMA))
+                self.assertEqual(len(pedidos), 1)
+                self.assertIn("--ignore-scripts", pedidos[0])
+                self.assertTrue(pedidos[0].endswith("@openai/codex@" + self.MINIMA))
+
+    def test_sin_codex_instala_la_minima_y_repetir_no_hace_nada(self):
+        out, queda, pedidos = self.correr()
+        self.assertEqual((out, queda, len(pedidos)), ("", "codex-cli " + self.MINIMA, 1))
+        self.assertEqual(self.correr()[2], pedidos)
+
+    def test_sin_red_no_rompe_lo_que_hay_y_lo_dice(self):
+        self.instalado("0.158.0")
+        out, queda, _ = self.correr(FAKE_NPM_FALLA="1")
+        self.assertEqual((out, queda), ("FALTA:Codex\n", "codex-cli 0.158.0"))
+
+    def test_mas_nueva_pero_rota_avisa_y_no_la_baja(self):
+        self.instalado("9.0.0", responde=False)
+        out, _, pedidos = self.correr()
+        self.assertEqual(pedidos, [])
+        self.assertIn("FALTA:Codex (está la 9.0.0, pero al escribir codex responde nada", out)
+
+    def test_la_minima_rota_se_reinstala(self):
+        self.instalado(self.MINIMA, responde=False)
+        self.assertEqual(self.correr()[:2], ("", "codex-cli " + self.MINIMA))
+
+    def test_una_copia_ajena_vieja_que_tapa_a_la_buena_se_avisa_sin_reinstalar(self):
+        self.instalado("9.0.0")
+        (self.local / "codex").unlink()
+        self.programa(self.local / "codex", 'echo "codex-cli 0.158.0"')      # no es nuestro enlace: no se pisa
+        out, queda, pedidos = self.correr()
+        self.assertEqual((queda, pedidos), ("codex-cli 0.158.0", []))
+        self.assertIn("está la 9.0.0, pero al escribir codex responde 0.158.0", out)
+
+    def test_salidas_raras_no_confunden_ni_ejecutan_nada(self):
+        marca = self.d / "EJECUTADO"
+        for raro in ("aviso: node 22.1.0 es viejo\\ncodex-cli 9.0.0", "codex-cli 9.0.0 $(touch %s)" % marca):
+            with self.subTest(raro):
+                self.setUp()
+                self.instalado("9.0.0")
+                self.programa(self.npmg / "bin" / "codex", "printf '%%b\\n' '%s'" % raro)
+                self.assertEqual(self.correr()[::2], ("", []))
+        self.assertFalse(marca.exists())
+        self.setUp()
+        self.instalado("0.158.0")
+        self.programa(self.npmg / "bin" / "codex", "echo 'codex-cli 99999999999999999999.1.1'")   # un número imposible no cuenta como versión
+        self.assertEqual(self.correr()[1], "codex-cli " + self.MINIMA)
+
+    def test_package_json_en_una_linea(self):
+        self.instalado("9.0.0", responde=False)
+        (self.npmg / "lib/node_modules/@openai/codex/package.json").write_text('{"license":"Apache-2.0","name":"@openai/codex","version":"9.0.0"}')
+        self.assertEqual(self.correr()[2], [])
+
+    def test_copia_vieja_de_otro_lado_no_baja_la_nueva_de_la_carpeta(self):
+        self.instalado("9.0.0")
+        (self.local / "codex").unlink()
+        self.programa(self.bin / "codex", 'echo "codex-cli 0.150.0"')
+        self.assertEqual(self.correr(), ("", "codex-cli 9.0.0", []))
+
+
 class AlDiaPythonAislado(unittest.TestCase):
     """N3: ningún Python con código en línea carga módulos plantados en la carpeta desde la que se corre al-dia."""
 

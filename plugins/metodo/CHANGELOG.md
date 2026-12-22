@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.89.6 — 2026-12-22
+**«Poner todo al día» ya no te devuelve Codex a una versión vieja.** Llega solo con el paquete (en Mac; en Windows Codex se instala aparte).
+- **Antes** dejaba siempre la 0.158, de septiembre, aunque tuvieras una más nueva. Ahora hay un mínimo revisado, la 0.177.1: si tenés esa o una más nueva, no la toca; si tenés una anterior o ninguna, instala esa.
+- **Si una versión más nueva está rota,** te avisa y no la reemplaza por una anterior.
+
 ## 0.89.5 — 2026-12-22
 **Los recordatorios de seguridad saltan cuando corresponde, y los textos dejan de contradecirse.** Llega solo con el paquete.
 - **Leer ya no frena:** mirar un archivo de ajustes o el programa de unión no muestra el recordatorio. Cambiarlo o ejecutarlo, sí, igual que antes; ante la duda, frena.
