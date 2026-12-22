@@ -1,9 +1,9 @@
 # RADAR.yaml — qué IA usar para cada cosa, con plan A, B y C. Lo lee `scripts/radar.py`.
 # Lo mantiene un PR automático (.github/workflows/radar.yml) que una persona aprueba; el RADAR.md se genera con `radar.py md`.
-actualizado: 2026-12-03
+actualizado: 2026-12-22
 nota: "Datos iniciales de docs/specs/INVESTIGACION-radar-de-modelos.md. Lo marcado verificado: false es «a verificar»: abrí la fuente antes de usar una cifra textual. Orden A/B/C revisado a mano el 2026-10-29 contra Arena, Artificial Analysis y otras fuentes independientes; cada plan trae su evidencia."
 vigentes:
-  actualizado: 2026-12-03
+  actualizado: 2026-12-22
   familias:
     - id: claude-haiku
       nombre: Claude Haiku
@@ -13,14 +13,14 @@ vigentes:
       alias: haiku
     - id: claude-sonnet
       nombre: Claude Sonnet
-      modelo_api: claude-sonnet-5-5
-      alta: 2026-09-28
+      modelo_api: claude-sonnet-5-6
+      alta: 2026-12-21
       fuente: models.dev
       alias: sonnet
     - id: claude-opus
       nombre: Claude Opus
-      modelo_api: claude-opus-5-5
-      alta: 2026-09-22
+      modelo_api: claude-opus-5-6
+      alta: 2026-12-21
       fuente: models.dev
       alias: opus
     - id: claude-fable
@@ -36,8 +36,8 @@ vigentes:
       fuente: models.dev
     - id: gpt-astra
       nombre: GPT Astra
-      modelo_api: gpt-6.2-astra
-      alta: 2026-11-17
+      modelo_api: gpt-6.3-astra
+      alta: 2026-12-11
       fuente: models.dev
     - id: gpt-luna
       nombre: GPT Luna
@@ -1784,10 +1784,10 @@ fuentes_auto:
   paginas_retiros:
     anthropic:
       url: "https://platform.claude.com/docs/en/about-claude/model-deprecations"
-      hash: a09b8fa52ca291f8
+      hash: 18a3930fb0d7914d
     openai:
       url: "https://developers.openai.com/api/docs/deprecations"
-      hash: 27dab17f61468a26
+      hash: d1f233cf5bca74de
     google:
       url: "https://ai.google.dev/gemini-api/docs/deprecations"
       hash: 89a2cf370a523f6c
@@ -1796,86 +1796,86 @@ fuentes_auto:
       proveedor: Anthropic
       titulo: Prompting best practices
       url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices.md"
-      hash: d7ec9c9d475760b2
-      cambio: 2026-12-03
+      hash: 4d1ae97c97c6909b
+      cambio: 2026-12-22
     anthropic_migracion:
       proveedor: Anthropic
       titulo: "Guías de migración por modelo (índice)"
       url: "https://platform.claude.com/docs/en/about-claude/models/migration-guide.md"
-      hash: bf43b51539c8230e
-      cambio: 2026-11-10
+      hash: cef6c865b3bc305f
+      cambio: 2026-12-22
     openai_ultimo_modelo:
       proveedor: OpenAI
       titulo: "Using GPT-6 (último modelo, prompting y migración)"
       url: "https://developers.openai.com/api/docs/guides/latest-model.md"
-      hash: 2e2f20c8dcd8d557
-      cambio: 2026-12-03
+      hash: f8fe75f6ad6f44ad
+      cambio: 2026-12-22
     openai_prompting:
       proveedor: OpenAI
       titulo: Prompt engineering
       url: "https://developers.openai.com/api/docs/guides/prompt-engineering.md"
-      hash: 92ed02202f18d538
-      cambio: 2026-12-03
+      hash: 2c6d15dfdc493657
+      cambio: 2026-12-22
     google_ultimo_modelo:
       proveedor: Google
       titulo: "Novedades y migración del último Gemini"
       url: "https://ai.google.dev/gemini-api/docs/latest-model.md.txt"
-      hash: b41ec9fa1413969c
-      cambio: 2026-12-03
+      hash: 5cfbefd73f1d8e5b
+      cambio: 2026-12-22
     google_prompting:
       proveedor: Google
       titulo: Prompt design strategies
       url: "https://ai.google.dev/gemini-api/docs/prompting-strategies.md.txt"
-      hash: 69742c6871f7306e
-      cambio: 2026-12-03
+      hash: 805f06a06871247a
+      cambio: 2026-12-22
     claude_code_memory:
       proveedor: Claude Code
       titulo: "Claude Code — memory (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/memory.md"
-      hash: 3bfe3a341b9e23f7
-      cambio: 2026-12-03
+      hash: 0575c833b515bcd8
+      cambio: 2026-12-22
     claude_code_settings:
       proveedor: Claude Code
       titulo: "Claude Code — settings (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/settings.md"
-      hash: 7289fc95536d0372
-      cambio: 2026-12-03
+      hash: dcc7114a530fc73b
+      cambio: 2026-12-22
     claude_code_skills:
       proveedor: Claude Code
       titulo: "Claude Code — skills (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/skills.md"
-      hash: ee5c36c85624781b
-      cambio: 2026-12-03
+      hash: 5c2252a8163a3c79
+      cambio: 2026-12-22
     claude_code_sub_agents:
       proveedor: Claude Code
       titulo: "Claude Code — sub-agents (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/sub-agents.md"
-      hash: 378794c209adf6d7
-      cambio: 2026-12-03
+      hash: 9c10360e8196b831
+      cambio: 2026-12-22
     claude_code_mcp:
       proveedor: Claude Code
       titulo: "Claude Code — mcp (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/mcp.md"
-      hash: 54d635ce9b11713d
-      cambio: 2026-12-03
+      hash: 92c957686bf43698
+      cambio: 2026-12-22
     claude_code_plugins_reference:
       proveedor: Claude Code
       titulo: "Claude Code — plugins-reference (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/plugins-reference.md"
-      hash: 0aa5ce5ca76a5fc5
-      cambio: 2026-12-03
+      hash: a564c4f9e5f92f65
+      cambio: 2026-12-22
     claude_code_plugin_marketplaces:
       proveedor: Claude Code
       titulo: "Claude Code — plugin-marketplaces (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/plugin-marketplaces.md"
-      hash: c03b29da131e902e
-      cambio: 2026-12-03
+      hash: 6b38405c96f4f920
+      cambio: 2026-12-22
     claude_code_large_codebases:
       proveedor: Claude Code
       titulo: "Claude Code — large-codebases (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/large-codebases.md"
-      hash: e99ade9527dd56da
-      cambio: 2026-12-03
+      hash: 727b4fbcd77bcbc3
+      cambio: 2026-12-22
   proveedores:
     - id: anthropic
       nombre: Anthropic
@@ -2118,10 +2118,14 @@ fuentes_auto:
         - desktop-linux
         - desktop-quickstart
         - desktop-scheduled-tasks
+        - desktop-ssh
+        - desktop-ssh-admin
+        - desktop-ssh-troubleshooting
         - desktop-wsl
         - devcontainer
         - env-vars
         - errors
+        - eval-builder
         - fast-mode
         - feature-availability
         - features-overview
@@ -2204,11 +2208,23 @@ fuentes_auto:
         - quickstart
         - remote-control
         - routines
+        - sandbox-admin-config
         - sandbox-environments
+        - sandbox-reference
+        - sandbox-setup
+        - sandbox-troubleshooting
         - sandboxing
         - scheduled-tasks
         - security
         - security-guidance
+        - self-hosted-agent-proxy
+        - self-hosted-agent-proxy-credentials
+        - self-hosted-agent-proxy-data
+        - self-hosted-agent-proxy-deploy
+        - self-hosted-agent-proxy-hooks
+        - self-hosted-agent-proxy-reference
+        - self-hosted-agent-proxy-setup
+        - self-hosted-agent-proxy-troubleshooting
         - self-hosted-environments
         - self-hosted-environments-configuration
         - self-hosted-environments-deploy
@@ -2237,12 +2253,14 @@ fuentes_auto:
         - ultrareview
         - voice-dictation
         - vs-code
+        - vs-code-guide
+        - vs-code-settings
+        - vs-code-troubleshooting
         - web-quickstart
         - workflows
         - worktrees
         - zero-data-retention
       nuevas:
-        - auto-mode-classifier-billing 2026-10-13
         - code-review-costs 2026-10-29
         - code-review-customize 2026-10-29
         - code-review-local 2026-10-29
@@ -2267,92 +2285,111 @@ fuentes_auto:
         - share-sessions 2026-12-03
         - ship-command 2026-12-03
         - ship-command-troubleshooting 2026-12-03
+        - desktop-ssh 2026-12-22
+        - desktop-ssh-admin 2026-12-22
+        - desktop-ssh-troubleshooting 2026-12-22
+        - eval-builder 2026-12-22
+        - sandbox-admin-config 2026-12-22
+        - sandbox-reference 2026-12-22
+        - sandbox-setup 2026-12-22
+        - sandbox-troubleshooting 2026-12-22
+        - self-hosted-agent-proxy 2026-12-22
+        - self-hosted-agent-proxy-credentials 2026-12-22
+        - self-hosted-agent-proxy-data 2026-12-22
+        - self-hosted-agent-proxy-deploy 2026-12-22
+        - self-hosted-agent-proxy-hooks 2026-12-22
+        - self-hosted-agent-proxy-reference 2026-12-22
+        - self-hosted-agent-proxy-setup 2026-12-22
+        - self-hosted-agent-proxy-troubleshooting 2026-12-22
+        - vs-code-guide 2026-12-22
+        - vs-code-settings 2026-12-22
+        - vs-code-troubleshooting 2026-12-22
     paginas:
       mods:
         titulo: Mods
         url: "https://code.claude.com/docs/en/plugins/mods/overview.md"
-        hash: 0f9bc808b28959f4
-        cambio: 2026-12-03
+        hash: af5cf9f8ec84a82a
+        cambio: 2026-12-22
       goal:
         titulo: /goal
         url: "https://code.claude.com/docs/en/goal.md"
-        hash: f2f9d4960f4e1d68
-        cambio: 2026-12-03
+        hash: d815befa38e577dd
+        cambio: 2026-12-22
       canales:
         titulo: Canales
         url: "https://code.claude.com/docs/en/channels.md"
-        hash: d16d67b63ff9865f
-        cambio: 2026-12-03
+        hash: 48842d3021ea63db
+        cambio: 2026-12-22
       rutinas:
         titulo: Rutinas
         url: "https://code.claude.com/docs/en/routines.md"
-        hash: b85e87ba987e4dff
-        cambio: 2026-12-03
+        hash: c883e9a401b2e7ea
+        cambio: 2026-12-22
       worktrees:
         titulo: Worktrees
         url: "https://code.claude.com/docs/en/worktrees.md"
-        hash: 22bf82733fc5d8ac
-        cambio: 2026-12-03
+        hash: bd4eb921ebd10d7a
+        cambio: 2026-12-22
       subagentes:
         titulo: Subagentes
         url: "https://code.claude.com/docs/en/sub-agents.md"
-        hash: 378794c209adf6d7
-        cambio: 2026-12-03
+        hash: 9c10360e8196b831
+        cambio: 2026-12-22
       hooks:
         titulo: Hooks
         url: "https://code.claude.com/docs/en/hooks-guide.md"
-        hash: 37a484dd79ebb498
-        cambio: 2026-12-03
+        hash: 6a8ae2bcc9b63252
+        cambio: 2026-12-22
       skills:
         titulo: Skills
         url: "https://code.claude.com/docs/en/skills.md"
-        hash: ee5c36c85624781b
-        cambio: 2026-12-03
+        hash: 5c2252a8163a3c79
+        cambio: 2026-12-22
       plugins:
         titulo: Plugins
         url: "https://code.claude.com/docs/en/plugins/overview.md"
-        hash: 59492afe8fcf235c
-        cambio: 2026-12-03
+        hash: a7008ff269da78a9
+        cambio: 2026-12-22
       loop:
         titulo: /loop y tareas programadas
         url: "https://code.claude.com/docs/en/scheduled-tasks.md"
-        hash: 905ac418d152c509
-        cambio: 2026-12-03
+        hash: 21dd59d33394bb88
+        cambio: 2026-12-22
       scheduled_escritorio:
         titulo: Scheduled tasks de escritorio
         url: "https://code.claude.com/docs/en/desktop-scheduled-tasks.md"
-        hash: cc14784840b84484
-        cambio: 2026-12-03
+        hash: c15244a7bbbbfa50
+        cambio: 2026-12-22
       workflows:
         titulo: "Workflows dinámicos y ultracode"
         url: "https://code.claude.com/docs/en/workflows.md"
-        hash: 40ba53a77ada1c6d
-        cambio: 2026-12-03
+        hash: 721503f7242cca92
+        cambio: 2026-12-22
       nube:
         titulo: Sesiones en la nube
         url: "https://code.claude.com/docs/en/claude-code-on-the-web.md"
-        hash: 24f6924997f067b7
-        cambio: 2026-12-03
+        hash: 63cbc64f5933c8d3
+        cambio: 2026-12-22
       agentes_paralelo:
         titulo: Agentes en paralelo
         url: "https://code.claude.com/docs/en/agents.md"
-        hash: 19deb1d3a74a51c9
-        cambio: 2026-12-03
+        hash: 7da57ef7577bed0c
+        cambio: 2026-12-22
       modelo_effort:
         titulo: "Configuración de modelo y effort"
         url: "https://code.claude.com/docs/en/model-config.md"
-        hash: 7e227c38b68cdc1e
-        cambio: 2026-12-03
+        hash: caabbbaf3a1c8ff6
+        cambio: 2026-12-22
     changelogs:
       claude_code:
         proveedor: Anthropic
         titulo: Claude Code
         url: "https://github.com/anthropics/claude-code/releases.atom"
         tipo: atom_estable
-        version: "2.1.335"
+        version: "2.1.355"
         corte: 2
         paso: 25
-        cambio: 2026-12-03
+        cambio: 2026-12-22
       codex:
         proveedor: OpenAI
         titulo: Codex CLI
@@ -2366,6 +2403,6 @@ fuentes_auto:
         titulo: Gemini CLI
         url: "https://raw.githubusercontent.com/google-gemini/gemini-cli/main/docs/changelogs/latest.md"
         tipo: gemini_latest
-        version: "0.71.0"
+        version: "0.74.0"
         corte: 2
-        cambio: 2026-12-03
+        cambio: 2026-12-22
