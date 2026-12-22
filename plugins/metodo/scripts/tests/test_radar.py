@@ -713,6 +713,11 @@ class TestComandos(Base):
             self.assertEqual(r.returncode, esperado, (args, r.stderr.decode()))
 
 
+def vigente_real(alias):
+    """El id que hoy da el radar publicado para ese alias: así un modelo nuevo no rompe la prueba."""
+    return next(f["modelo_api"] for f in R.leer_yaml(YAML_REAL)["vigentes"]["familias"] if f.get("alias") == alias)
+
+
 class TestRedSimulada(Base):
     def test_sin_red_usa_la_cache(self):
         def sin_red(*a, **k):
@@ -756,14 +761,14 @@ class TestRedSimulada(Base):
 
         def falso(url, cabeceras=None, datos=None, timeout=0):
             if "anthropic" in url:
-                return 200, json.dumps({"data": [{"id": "claude-opus-5-5"}]}).encode()
+                return 200, json.dumps({"data": [{"id": vigente_real("opus")}]}).encode()
             if "countTokens" in url:
                 raise urllib.error.HTTPError(url, 404, "no longer available to new users", {}, None)
             return 200, json.dumps({"models": [{"name": "models/gemini-3.8-flash"}, {"name": "models/gemini-3.1-pro-preview"}]}).encode()
         radar = R.leer_yaml(YAML_REAL)
         res = R.probar(radar, falso)
-        self.assertTrue(res["claude-opus-5-5"]["disponible"])
-        self.assertFalse(res["claude-sonnet-5-5"]["disponible"])
+        self.assertTrue(res[vigente_real("opus")]["disponible"])
+        self.assertFalse(res[vigente_real("sonnet")]["disponible"])
         self.assertFalse(res["gemini-3.8-flash"]["disponible"])
         self.assertIn("cuentas nuevas", res["gemini-3.8-flash"]["motivo"])
         self.assertNotIn("gpt-6-luna", res)  # sin clave de OpenAI no se prueba
@@ -783,7 +788,7 @@ class TestRedSimulada(Base):
     def test_la_prueba_guardada_hace_saltar_el_plan(self):
         (self.tmp / "config" / "metodo").mkdir(parents=True)
         (self.tmp / "config" / "metodo" / "radar-probe.json").write_text(json.dumps(
-            {"claude-opus-5-5": {"disponible": False, "motivo": "prueba", "fecha": "2026-10-09"}}), encoding="utf-8")
+            {vigente_real("opus"): {"disponible": False, "motivo": "prueba", "fecha": "2026-10-09"}}), encoding="utf-8")
         codigo, salida = self.correr("elegir", "escritura")
         self.assertEqual(codigo, 0)
         self.assertIn("Saltó", salida)

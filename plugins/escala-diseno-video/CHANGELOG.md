@@ -1,5 +1,8 @@
 # escala-diseno-video
 
+## 0.1.16 — 2026-12-22
+- `ui-ux-pro-max` al día con su autor: mejor búsqueda en otros idiomas, SwiftUI, Nuxt y Three.js.
+
 ## 0.1.15 — 2026-12-22
 - Retoques en `animation-vocabulary`, al día con su autor.
 

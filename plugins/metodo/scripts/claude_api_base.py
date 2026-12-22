@@ -33,8 +33,9 @@ VAR_LLAVE = "METODO_CLAUDE_API_KEY"               # último recurso (Linux sin a
 API_URL = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
 # US$ por millón de tokens (entrada, salida). Precios públicos de Anthropic (platform.claude.com/docs/en/about-claude/pricing,
-# verificados 2026-10-29). Si cambian: actualizar acá y en CHANGELOG; un modelo sin precio frena con salida 69.
-PRECIOS = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
+# 5.6 verificados 2026-12-22; 5.5, 2026-10-29). Si cambian: actualizar acá y en CHANGELOG; un modelo sin precio frena con salida 69.
+PRECIOS = {"claude-opus-5-6": (4.0, 20.0), "claude-sonnet-5-6": (2.0, 10.0),
+           "claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
 PRECIOS_HAIKU_LARGO = (0.50, 2.50)                # Haiku 5.5 con más de 100.000 tokens de entrada
 LIMITES_DEF = {"credito_usd": 20.0, "tope_corrida_usd": 5.0, "tope_diario_usd": 20.0}
 LIMITES_MAX = {"credito_usd": 100000.0, "tope_corrida_usd": 100.0, "tope_diario_usd": 1000.0}   # solo para frenar un error de tipeo
