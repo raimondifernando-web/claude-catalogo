@@ -1,5 +1,8 @@
 # escala-diseno-video
 
+## 0.1.15 — 2026-12-22
+- `ui-ux-pro-max` al día (mejor búsqueda en otros idiomas, SwiftUI, Nuxt y Three.js) y retoques en `animation-vocabulary`.
+
 ## 0.1.14 — 2026-12-15
 **Las imágenes llegan a la presentación de PowerPoint.** Llega solo con el paquete.
 - `huashu-design`: en Windows, y en Mac si la carpeta tenía espacios o acentos, el PPTX no encontraba las imágenes. Arreglado.

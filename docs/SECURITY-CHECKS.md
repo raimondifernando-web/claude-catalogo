@@ -1531,3 +1531,9 @@ Revisión de solo lectura (agente `security-reviewer`, distinto del autor) del d
 - Riesgo residual aceptado (bajo): texto de internet puede orientar la búsqueda nueva, pero la reescritura igual pasa por Decisions; el tope de la verificación puede pasarse como mucho por una búsqueda (~US$0,01); líneas de hasta 4000 caracteres siguen siendo de costo cuadrático (segundos, no horas).
 - Pruebas: 46 en verde con servidor y llavero falsos. Humo real: 2 corridas de `--verificar-fuentes` en nivel fast, US$0,009 en total. `--office` sin corrida real.
 - Vía de escáneres: manual, motivo: el programa usa solo la biblioteca estándar de Python (no hay `requirements.txt` ni `package-lock.json` que escanear); `escala-desarrollo:revision-seguridad` no se usó porque pide el OK de la persona comando por comando y la sesión es hija. Claves en los commits del PR: 0 (búsqueda por patrones AKIA, sk_live/test, ghp_, xox, llaves privadas, pplx- largas; solo conteo, sin valores).
+
+### 2026-12-22 · agent-skills @6d9652e (diff e997ac5 → 6d9652e, 93 commits) — PASS con condiciones
+Diff leído por un revisor; los programas de `hooks/` se leyeron una segunda vez aparte. Mejora la seguridad: la caché de páginas solo consulta direcciones https públicas y no sigue redirecciones, y se corrige una inyección en `audit-a11y.sh`. El paquete no registra hooks (no trae `hooks.json`), así que nada nuevo corre solo. Sin conectores ni permisos nuevos. Condición que sigue: preguntar antes de correr `npx` o `npm`. No se ejecutó código del autor.
+
+### 2026-12-22 · voltagent-* @bb1ae62 (diff 82b7382 → bb1ae62, 39 commits) — PASS con condiciones
+Solo cambian textos de agentes, versiones y una imagen: sin hooks, programas ni conectores. Agentes nuevos; `session-historian` lee conversaciones guardadas en la computadora. Condiciones que siguen: nunca modo bypass y preguntar antes de `agent-installer`, `curl|bash` o `npm -g`.

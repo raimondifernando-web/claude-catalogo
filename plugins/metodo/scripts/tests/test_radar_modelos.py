@@ -172,6 +172,23 @@ class TestEstados(unittest.TestCase):
         self.assertEqual(est["claude-opus-6-preview"], "vista previa")
         self.assertEqual(est["claude-sonnet-3"], "anterior")   # nada de hace más de un año es «el vigente»
 
+    def test_variante_de_rubro_no_reemplaza_al_modelo_general_ni_se_destaca(self):
+        f = fuentes_base()
+        mods = f["modelsdev"]["anthropic"]["models"]
+        mods["claude-opus-9-healthcare"] = md("claude-opus-9-healthcare", "Claude Opus 9 Healthcare", "claude-opus", "2026-10-20")
+        cat, _ = RM.construir(f, PROVEEDORES, None, HOY)
+        est = {m["id"]: m["estado"] for m in cat["modelos"]}
+        self.assertEqual(est["claude-opus-5-5"], "vigente")
+        self.assertNotIn("claude-opus-9-healthcare", [m["id"] for m in RM.destacados(cat, "anthropic", 10)])
+
+    def test_una_ia_sin_modelos_nuevos_hace_un_anio_conserva_el_mas_nuevo(self):
+        regs = [{"id": "sonar-viejo", "proveedor": "perplexity", "tipo": "chat", "alta": "2024-01-01"},
+                {"id": "busqueda-pro", "proveedor": "perplexity", "tipo": "chat", "alta": "2025-01-01"},
+                {"id": "lab-viejo-1", "proveedor": "lab", "tipo": "chat", "alta": "2025-01-01"},
+                {"id": "lab-nuevo-9", "proveedor": "lab", "tipo": "chat", "alta": HOY.isoformat()}]
+        est = {r["id"]: r["estado"] for r in RM._estados(regs, HOY)}
+        self.assertEqual(est, {"sonar-viejo": "anterior", "busqueda-pro": "vigente", "lab-viejo-1": "anterior", "lab-nuevo-9": "vigente"})
+
     def test_retiro_anunciado_ya_vencido_es_retirado(self):
         f = fuentes_base(openrouter={"data": [{"id": "openai/gpt-6.1-sol", "expiration_date": "2026-10-01"}]})
         cat, _ = RM.construir(f, PROVEEDORES, None, HOY)
@@ -326,13 +343,19 @@ class Base(unittest.TestCase):
         (self.tmp / "cerebro").mkdir()
 
 
+def publicado(familia):
+    """El id vigente de esa familia en el catálogo que se publica: la prueba no se rompe cuando sale un modelo nuevo."""
+    cat = RM.desde_texto((PLUGIN / "radar" / "MODELOS.json").read_text(encoding="utf-8"))
+    return next(i for i in sorted(ids(cat, "vigente")) if i.startswith(familia + "-"))
+
+
 class TestRadarPyConCatalogo(Base):
     def test_hoy_muestra_todas_las_ias_incluido_fable(self):
         radar = R.leer_yaml(PLUGIN / "radar" / "RADAR.yaml")
         lineas = R.hoy_lineas(radar)
         self.assertTrue(4 <= len(lineas) <= 6, lineas)
         primera = lineas[0]
-        for esperado in ("Fable = claude-fable-5-1", "OpenAI:", "Google:", "Perplexity:", "ElevenLabs:", "catálogo de modelos del"):
+        for esperado in ("Fable = " + publicado("claude-fable"), "OpenAI:", "Google:", "Perplexity:", "ElevenLabs:", "catálogo de modelos del"):
             self.assertIn(esperado, primera)
         self.assertIn("radar.py comparar", "\n".join(lineas))   # la sesión sabe qué correr en vez de contestar de memoria
 
@@ -341,7 +364,7 @@ class TestRadarPyConCatalogo(Base):
         for pid, info in cat["proveedores"].items():
             if info["integrado"]:
                 self.assertTrue(RM.vigentes(cat, pid, None), "sin modelos vigentes: " + pid)
-        self.assertIn("claude-fable-5-1", ids(cat, "vigente"))
+        self.assertTrue(publicado("claude-fable"))
 
     def test_lo_que_va_al_contexto_no_trae_ids_con_forma_rara(self):
         cat, _ = RM.construir(fuentes_base(), PROVEEDORES, None, HOY)
@@ -357,15 +380,15 @@ class TestRadarPyConCatalogo(Base):
     def test_modelos_y_comparar_por_consola(self):
         codigo, salida = self.correr("modelos", "anthropic")
         self.assertEqual(codigo, 0)
-        self.assertIn("claude-fable-5-1", salida)
+        self.assertIn(publicado("claude-fable"), salida)
         codigo, salida = self.correr("comparar", "opus", "fable")
         self.assertEqual(codigo, 0)
-        for esperado in ("claude-opus-5-5", "claude-fable-5-1", "para qué sirve", "Ruteo de Claude"):
+        for esperado in (publicado("claude-opus"), publicado("claude-fable"), "para qué sirve", "Ruteo de Claude"):
             self.assertIn(esperado, salida)
         self.assertEqual(self.correr("comparar", "opus", "modelo-que-no-existe")[0], 2)
         self.assertEqual(self.correr("modelos", "laboratorio-inexistente")[0], 2)
         codigo, salida = self.correr("comparar", "opus", "fable", "--json")
-        self.assertEqual(json.loads(salida)["modelos"][1]["modelo"]["id"], "claude-fable-5-1")
+        self.assertEqual(json.loads(salida)["modelos"][1]["modelo"]["id"], publicado("claude-fable"))
 
 
 class TestActualizar(Base):

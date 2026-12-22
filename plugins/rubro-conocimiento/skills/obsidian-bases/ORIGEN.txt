@@ -1,2 +1,3 @@
-origen: github:kepano/obsidian-skills//plugins/obsidian/skills/obsidian-bases@9c9560a
+origen: github:obsidianmd/obsidian-skills//plugins/obsidian/skills/obsidian-bases@43d0e1f
 actualizado: 2026-11-27 9b736ba -> 9c9560a (vigía; el autor movió la carpeta a plugins/obsidian/skills)
+actualizado: 2026-12-22 9c9560a -> 43d0e1f (vigía, Mand. XVI; fusión de 3 vías, se conserva lo propio; revisado el diff: solo texto)

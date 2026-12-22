@@ -1,5 +1,8 @@
 # escala-automatizacion
 
+## 0.2.3 — 2026-12-22
+- 4 skills de n8n al día con su autor: funciones, errores comunes, nodos y falsos positivos.
+
 ## 0.2.2 — 2026-11-27
 - Sincronizadas skills desde ~/.claude/skills.
 

@@ -21,13 +21,23 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 MARCA = "<!-- guia-modelos del paquete metodo: se arma sola desde el radar, no editar a mano -->"
 
-# (id del radar, alias, escalón, para qué) — de barato a caro
+# (alias, ids conocidos del más nuevo al más viejo, escalón, para qué) — de barato a caro. El id sale de `vigentes` del radar;
+# estos son el respaldo para un radar o un catálogo anterior.
 CLAUDE = [
-    ("claude-haiku-5-5", "haiku", "0 sí", "buscar, contar, listar, mover o resumir algo ya decidido"),
-    ("claude-sonnet-5-5", "sonnet", "1 sí", "implementar algo acotado, planillas y datos, investigar en la web, revisar"),
-    ("claude-opus-5-5", "opus", "2 sí", "arquitectura, seguridad, plata o algo irreversible; juzgar y decidir"),
-    ("claude-fable-5-1", "fable", "3 sí", "SOLO si la persona lo pide: tarea larga y autónoma donde errar sale muy caro"),
+    ("haiku", ("claude-haiku-5-5",), "0 sí", "buscar, contar, listar, mover o resumir algo ya decidido"),
+    ("sonnet", ("claude-sonnet-5-6", "claude-sonnet-5-5"), "1 sí", "implementar algo acotado, planillas y datos, investigar en la web, revisar"),
+    ("opus", ("claude-opus-5-6", "claude-opus-5-5"), "2 sí", "arquitectura, seguridad, plata o algo irreversible; juzgar y decidir"),
+    ("fable", ("claude-fable-5-2", "claude-fable-5-1"), "3 sí", "SOLO si la persona lo pide: tarea larga y autónoma donde errar sale muy caro"),
 ]
+
+
+def id_de(alias, conocidos, radar, por_id):
+    """El id del alias: el vigente del radar; si el catálogo no lo tiene, el primero conocido que sí esté vigente."""
+    patron = r"claude-%s-\d+(-\d+)*" % alias
+    del_radar = [f.get("modelo_api") for f in (((radar or {}).get("vigentes") or {}).get("familias") or [])
+                 if isinstance(f, dict) and f.get("alias") == alias and re.fullmatch(patron, str(f.get("modelo_api") or ""))]
+    candidatos = del_radar + list(conocidos)
+    return next((m for m in candidatos if (por_id.get(m) or {}).get("estado") == "vigente"), candidatos[0])
 
 
 def corto(n, tope=34):
@@ -88,9 +98,11 @@ def armar(modelos, radar=None, fecha="", con_etapas=False, con_ranking=False):
     `con_ranking` = sumar la lista por categoría (0.71.0: por defecto NO, porque pesa ~4 KB en cada sesión; en su lugar
     va una línea que manda a `radar.py elegir <categoría>`, y el aviso del radar al abrir ya da el plan A de cada una)."""
     por_id = {m.get("id"): m for m in modelos if isinstance(m, dict)}
-    caro = por_id.get("claude-opus-5-5")
+    ids = {alias: id_de(alias, conocidos, radar, por_id) for alias, conocidos, _e, _p in CLAUDE}
+    caro = por_id.get(ids["opus"])
     filas = []
-    for mid, alias, _escalon, para in CLAUDE:
+    for alias, _conocidos, _escalon, para in CLAUDE:
+        mid = ids[alias]
         m = por_id.get(mid)
         if not m or m.get("estado") != "vigente":
             filas.append("- **%s** (`%s`): el radar no lo da como vigente; mirá `radar.py ver` antes de usarlo." % (alias, mid))
@@ -135,7 +147,7 @@ def armar(modelos, radar=None, fecha="", con_etapas=False, con_ranking=False):
         *etapas,
         "**Esfuerzo** (doc oficial de Anthropic): `low` rápido y barato · `medium` equilibrado · `high` calidad alta · "
         "`xhigh` trabajo largo y autónomo · `max` sin tope de gasto, solo a pedido. Anthropic usa por defecto `medium` en "
-        "Opus 5.5 y Haiku 5.5, y `high` en Sonnet 5.5 y Fable 5.1. Bajá a `low` solo en tareas mecánicas: Haiku en `low` a veces "
+        "Opus, Sonnet y Haiku, y `high` en Fable. Bajá a `low` solo en tareas mecánicas: Haiku en `low` a veces "
         "corta antes de terminar en agentes largos, ahí usá `medium`. Si el resultado sale flojo, subí un escalón antes de cambiar de modelo.",
         "",
         "**Reglas fijas:** en `model:` de agentes y skills va SIEMPRE el alias (`haiku`/`sonnet`/`opus`), nunca un id de versión; "
@@ -158,7 +170,8 @@ def texto_actual():
     radar = radar_mod.leer_yaml(radar_mod.RADAR_EMPAQUETADO) if radar_mod.RADAR_EMPAQUETADO.exists() else None
     catalogo, _ = radar_mod.cargar_modelos()
     modelos = (catalogo or {}).get("modelos") or []
-    if not any(isinstance(m, dict) and m.get("id") == "claude-opus-5-5" for m in modelos):
+    por_id = {m.get("id"): m for m in modelos if isinstance(m, dict)}
+    if id_de("opus", CLAUDE[2][1], radar, por_id) not in por_id:
         return None
     fecha = fecha_ok(str((catalogo or {}).get("actualizado") or (radar or {}).get("actualizado") or "")[:10])
     return armar(modelos, radar, fecha, con_etapas=hasattr(radar_mod, "cmd_ruteo")) + _excepcion_propia()
@@ -180,7 +193,7 @@ def probar():
              {"id": "claude-haiku-5-5", "estado": "retirado"}]
     t = armar(falso, fecha="2000-01-01")
     assert t.startswith(MARCA) and "2.5× el precio de Opus" in t and "no lo da como vigente" in t
-    assert "`claude-sonnet-5-5`" in t and "US$4 entrada / US$20 salida" in t and "SOLO si la persona lo pide" in t
+    assert "`claude-sonnet-5-6`" in t and "US$4 entrada / US$20 salida" in t and "SOLO si la persona lo pide" in t
     assert "Quién rinde mejor" not in t and "radar.py ruteo" not in t
     assert not re.search(r"Fer\b|Mandamiento|TIBP|\bPM\b", t)  # nada personal: es para cualquier cliente
     radar = {"categorias": [{"id": "desarrollo", "nombre": "Desarrollo",
