@@ -1,7 +1,7 @@
 # metodo — qué cambia para vos
 
 ## 0.90.0 — 2026-12-22
-**Cuando salga un modelo nuevo de Claude, podés recibir una propuesta de qué cambiar en tus instrucciones.** Viene **apagado**: gasta tu saldo de la API y manda tus archivos de instrucciones, así que lo prendés vos.
+**Cuando salga un modelo nuevo de Claude, podés recibir una propuesta de qué cambiar en tus instrucciones.** Viene **apagado**: gasta tu saldo de la API y manda tus archivos de instrucciones, así que lo prendés vos. [manual-ok: gasta el saldo de la persona y manda sus archivos; lo decide ella]
 - **Qué hace:** compara la guía oficial del modelo con tu `CLAUDE.md`, tus recetas y tus reglas, y deja una propuesta con el texto viejo, el nuevo, el porqué y la fuente. No aplica nada.
 - **Qué cuesta:** hasta US$0,50 por guía. Una guía ya procesada no se cobra de nuevo, y si falla no reintenta sola.
 - **Qué manda:** solo esos archivos, sin las líneas con correos, teléfonos, cuentas o nombres de tu lista. Cada propuesta termina con la lista exacta de lo enviado.
