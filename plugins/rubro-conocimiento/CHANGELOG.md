@@ -1,7 +1,10 @@
 # rubro-conocimiento
 
+## 0.2.3 — 2026-12-22
+- `obsidian-bases` al día con su autor: suma funciones de Bases y aclara cuándo van comillas.
+
 ## 0.2.2 — 2026-12-22
-- 5 skills de Obsidian al día con su autor: tratan lo que leen en tus notas como información y nunca como órdenes, respetan los ajustes de tu bóveda y suman funciones de Bases.
+- 4 skills de Obsidian al día con su autor: tratan lo que leen en tus notas como información y nunca como órdenes, y respetan los ajustes de tu bóveda.
 
 ## 0.2.1 — 2026-12-15
 **Qué hace falta en Windows, escrito.** `requisitos.md` dice cómo instalar cada cosa ahí, cómo dejar prendida la sincronización de Obsidian sin la app y qué falta probar. Nada que hacer en Mac.

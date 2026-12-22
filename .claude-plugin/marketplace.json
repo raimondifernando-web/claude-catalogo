@@ -63,7 +63,7 @@
       "name": "escala-diseno-video",
       "source": "./plugins/escala-diseno-video",
       "description": "Escala de diseño y video (L4): presentaciones, animaciones y videos cortos, prototipos de pantallas, infografías y arte generativo, y animación de páginas web con GSAP. huashu-design te muestra 3 direcciones antes de hacer nada; el set de video de HyperFrames viene sin actualizaciones solas (la telemetría se apaga con dos variables). 26 skills. Recomendado junto con base-segura.",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "category": "design",
       "tags": [
         "l4",
@@ -324,7 +324,7 @@
       "name": "rubro-conocimiento",
       "source": "./plugins/rubro-conocimiento",
       "description": "Pack de rubro (L2): gestión del conocimiento — capturar y organizar notas, reuniones e investigaciones en Notion y en Obsidian (bases, CLI, markdown, lienzos, sincronización y fichas desde una web) (10 skills). Requiere base-segura.",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "category": "productivity",
       "tags": [
         "l2",
