@@ -180,6 +180,7 @@ class TestEstados(unittest.TestCase):
         est = {m["id"]: m["estado"] for m in cat["modelos"]}
         self.assertEqual(est["claude-opus-5-5"], "vigente")
         self.assertNotIn("claude-opus-9-healthcare", [m["id"] for m in RM.destacados(cat, "anthropic", 10)])
+        self.assertEqual(R._vigente_de_alias({"vigentes": {}}, cat, "opus"), "claude-opus-5-5")   # ni sale como «el Opus vigente» al abrir
 
     def test_una_ia_sin_modelos_nuevos_hace_un_anio_conserva_el_mas_nuevo(self):
         regs = [{"id": "sonar-viejo", "proveedor": "perplexity", "tipo": "chat", "alta": "2024-01-01"},

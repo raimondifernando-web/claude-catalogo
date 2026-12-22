@@ -188,7 +188,7 @@ class GuiaModelosTest(unittest.TestCase):
     def test_crea_la_guia_y_la_importa(self):
         r = correr(self.cfg)
         self.assertIn("Guía de modelos: guía de modelos al día, importada en tu ficha", r.stdout)
-        self.assertIn("claude-opus-5-5", self.guia.read_text(encoding="utf-8"))
+        self.assertRegex(self.guia.read_text(encoding="utf-8"), r"\*\*opus\*\* `claude-opus-[\d-]+` \(US\$")   # el vigente del radar, sin nombrar la versión
         self.assertEqual(self.ficha.read_text(encoding="utf-8").count("@GUIA-MODELOS.md"), 1)
 
     def test_segunda_corrida_no_hace_nada(self):
