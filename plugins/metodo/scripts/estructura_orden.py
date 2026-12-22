@@ -28,6 +28,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -426,25 +427,24 @@ def todos(raiz: Path, tope_segundos: float = 0) -> list:
     if tope_segundos:
         nuevo = time.monotonic() + tope_segundos
         E.LIMITE_GIT = nuevo if previo is None else min(previo, nuevo)
-    out = []
+
+    def una(caja):
+        c_path, c_nivel, _parent = caja
+        try:
+            _queda_tiempo()
+            hs = hallazgos_caja(c_path, c_nivel)
+            _queda_tiempo()   # una caja cortada a la mitad no deja hallazgos a medias
+            return hs
+        except TiempoAgotado:
+            return []
+        except Exception as e:   # un hallazgo roto no tapa a los demás
+            return [dict(id=_id(str(c_path), "err"), grupo=2, tipo="no_se_pudo_revisar", caja=str(c_path), nombre=c_path.name,
+                         evidencia=f"no se pudo revisar ({type(e).__name__})")]
     try:
-        for c_path, c_nivel, _parent in E.descubrir_cajas(raiz):
-            if E.LIMITE_GIT is not None and time.monotonic() >= E.LIMITE_GIT:
-                break
-            if c_path.name.startswith("."):
-                continue
-            try:
-                hs = hallazgos_caja(c_path, c_nivel)
-                _queda_tiempo()   # una caja cortada a la mitad no deja hallazgos a medias
-                out.extend(hs)
-            except TiempoAgotado:
-                break
-            except Exception as e:   # un hallazgo roto no tapa a los demás
-                out.append(dict(id=_id(str(c_path), "err"), grupo=2, tipo="no_se_pudo_revisar", caja=str(c_path), nombre=c_path.name,
-                                evidencia=f"no se pudo revisar ({type(e).__name__})"))
+        with ThreadPoolExecutor(E.HILOS_REVISAR) as hilos:   # solo mira; los arreglos se aplican después, de a uno
+            return [h for hs in hilos.map(una, [c for c in E.descubrir_cajas(raiz) if not c[0].name.startswith(".")]) for h in hs]
     finally:
         E.LIMITE_GIT = previo
-    return out
 
 
 # ---------------------------------------------------------------- aplicar
@@ -812,7 +812,7 @@ def comando_semanal(raiz_arg=None) -> int:
     semana = f"{iso[0]}-W{iso[1]:02d}"
     try:
         previa = marca.read_text(encoding="utf-8").split() if marca.is_file() else []
-        if previa[:1] == [semana] and (previa[1:] == ["hecho"] or 0 <= time.time() - float(previa[1]) < OTRA_LO_ESTA_HACIENDO):
+        if previa[:1] == [semana] and (previa[1:] == ["hecho"] or abs(time.time() - float(previa[1])) < OTRA_LO_ESTA_HACIENDO):
             return 0
     except (OSError, ValueError, IndexError):
         pass   # marca ilegible: se corre

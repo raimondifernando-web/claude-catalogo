@@ -126,7 +126,7 @@ class TestLoQueCreaElPrograma(Base):
         import unicodedata
         (a / unicodedata.normalize("NFD", "diseño")).mkdir()
         with open(a / ".gitignore", "a", encoding="utf-8") as fh:
-            fh.write(unicodedata.normalize("NFD", "/diseño/\n"))
+            fh.write(unicodedata.normalize("NFC", "/diseño/\n"))   # como se tipea
         if sys.platform == "darwin":   # solo Mac guarda la «ñ» en dos piezas y git la muestra en una
             self.assertIn(unicodedata.normalize("NFD", "diseño"), E._escondidas(a, [unicodedata.normalize("NFD", "diseño")]))
         self.assertIsNone(E.crear_nuevo(a, "nuevo.txt", "a\n\nb\n"))
