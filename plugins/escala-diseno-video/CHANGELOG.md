@@ -1,5 +1,8 @@
 # escala-diseno-video
 
+## 0.1.15 — 2026-12-22
+- Retoques en `animation-vocabulary`, al día con su autor.
+
 ## 0.1.14 — 2026-12-15
 **Las imágenes llegan a la presentación de PowerPoint.** Llega solo con el paquete.
 - `huashu-design`: en Windows, y en Mac si la carpeta tenía espacios o acentos, el PPTX no encontraba las imágenes. Arreglado.

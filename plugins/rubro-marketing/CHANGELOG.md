@@ -1,5 +1,8 @@
 # rubro-marketing
 
+## 0.5.3 — 2026-12-22
+- **16 skills de marketing al día con su autor:** correo en frío (tamaño de muestra, envíos), cro (simplificar pantallas), lanzamientos (semana de lanzamiento), revops (cuentas del embudo) `sales-enablement` deja de inventar porcentajes y hay arreglos en el resto. Cada cambio se leyó y se auditó. No entraron las versiones nuevas de `ads`, `ai-seo` ni `seo-audit`: agregaban programas o recomendaban productos del autor.
+
 ## 0.5.2 — 2026-12-16
 - Retoques del instalador de `revisar-perfiles` y `achicar-datos-grandes`: entiende una ruta con varias barras al final, avisa si la carpeta está detrás de un enlace, y en Windows usa rutas que funcionan con cualquier configuración de Git.
 

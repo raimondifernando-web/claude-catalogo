@@ -1,2 +1,3 @@
-origen: github:obsidianmd/obsidian-skills//plugins/obsidian/skills/obsidian-headless@9c9560a
+origen: github:obsidianmd/obsidian-skills//plugins/obsidian/skills/obsidian-headless@43d0e1f
 traída: 2026-12-07 por cuarentena-skills (auditor PASS, puro texto, leída por Tech); OK de Fer en el chat de Tech («si, y probemoslas»). Sin cambios propios.
+actualizado: 2026-12-22 9c9560a -> 43d0e1f (vigía, Mand. XVI; fusión de 3 vías, se conserva lo propio; revisado el diff: solo texto)

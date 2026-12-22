@@ -1,5 +1,8 @@
 # rubro-estudio-arquitectura
 
+## 0.14.12 — 2026-12-22
+- `pricing` y `social` al día con su autor (límites por plataforma, carruseles y video corto).
+
 ## 0.14.11 — 2026-12-15
 **Qué hace falta en Windows, escrito.** `requisitos.md` dice cómo instalar cada cosa ahí y qué falta probar. Nada que hacer en Mac.
 
