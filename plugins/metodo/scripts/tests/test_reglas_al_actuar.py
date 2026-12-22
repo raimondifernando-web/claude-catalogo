@@ -57,6 +57,38 @@ class ReglasAlActuar(unittest.TestCase):
         correr(self.cfg, {"hook_event_name": "SessionStart", "session_id": "s1", "source": "compact"})
         self.assertEqual(correr(self.cfg, bash("gh pr merge 3 --squash --auto"))[0], 2)
 
+    def test_compacta_un_ayudante_y_no_borra_lo_de_los_demas(self):
+        union = "gh pr merge 3 --squash --auto"
+        for agente in (None, "a1", "a2"):
+            self.assertEqual(correr(self.cfg, bash(union, agente=agente))[0], 2)
+        correr(self.cfg, {"hook_event_name": "SessionStart", "session_id": "s1", "source": "compact", "agent_id": "a1"})
+        self.assertEqual(correr(self.cfg, bash(union))[0], 0)
+        self.assertEqual(correr(self.cfg, bash(union, agente="a2"))[0], 0)
+        self.assertEqual(correr(self.cfg, bash(union, agente="a1"))[0], 2)
+
+    def test_leer_no_frena(self):
+        for c in ("grep -n x scripts/unir-a-main", "cat ~/.claude/settings.json | head -5", "sed -n 3,9p ~/.claude/hooks/a.py",
+                  "cd /x && ls ~/.claude/hooks/ 2>/dev/null; wc -l scripts/unir-a-main", "git -C /x log -3 -- scripts/unir-a-main",
+                  "echo a\ncat ~/.claude/settings.json", "grep -n 'a\\|b' scripts/unir-a-main"):
+            self.assertEqual(correr(self.cfg, bash(c)), (0, ""), c)
+
+    def test_lo_que_no_es_lectura_segura_sigue_frenando(self):
+        aj, un = "~/.claude/settings.json", "scripts/unir-a-main"
+        casos = [un, "python3 -I " + un, "cd /x && " + un, "echo listo; " + un, "cat x\n" + un, "ls | xargs " + un, 'cat "$(%s)"' % un,
+                 "cat `%s`" % un, "echo {} > " + aj, "echo {} >> " + aj, "cat x | tee " + aj, "sed -i '' s/a/b/ " + aj, "sed -n 'w /x' " + aj,
+                 "sed -n 1p -i " + aj, "cp x " + aj, "mv x " + aj, "rm " + aj, "python3 cambiar.py " + aj, "jq . x >" + aj,
+                 "cat > %s <<'E'\n{}\nE" % aj, "git show HEAD:x --output=" + aj, "git checkout -- " + aj, "cat 'sin cerrar " + aj,
+                 "ls 2>/dev/null & " + un, "echo x >/dev/null; " + un, "diff <(%s) x" % un, "(%s)" % un, "find ~/.claude/hooks/ -delete",
+                 "gh pr merge 3", "echo x | git push origin main",
+                 # revisión de seguridad 2026-12-22: lo que la shell ejecuta y el control podía leer como lectura
+                 "GIT_EXTERNAL_DIFF=%s git diff" % un, "GIT_TRACE=/u/x/.claude/settings.json git status", "PATH=~/.claude/hooks/:/bin; ls",
+                 "git status # don't\n%s # it's" % un, "git status # don't\ngh pr merge 3 --squash # it's", "echo $'\\''; %s #'" % un,
+                 "O=--output=%s; git diff $O" % aj, "git diff {--output=%s,--stat}" % aj, "git diff $'--output=%s'" % aj,
+                 "p='w %s'; sed -n $p x" % aj, "sed -n 1p {-i,} " + aj, "git diff ';' echo --output=" + aj, "git diff \\; echo --output=" + aj,
+                 "a='$'; b='(%s)'; c=$a$b; echo \"${(e)c}\"" % un, 'echo "$\\\n(%s)"' % un, "cat x \\\n%s" % un, "P=%s; $P" % un, "printf -v PATH %s /u/x/.claude/hooks/; ls"]
+        for i, c in enumerate(casos):
+            self.assertEqual(correr(self.cfg, bash(c, sesion="c%d" % i))[0], 2, c)
+
     def test_ruta_de_ajustes_frena_en_write(self):
         d = {"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Write",
              "tool_input": {"file_path": "/u/x/.claude/settings.json", "content": "{}"}}

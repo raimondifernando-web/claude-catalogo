@@ -11,7 +11,7 @@ description: "Cierre de sesión en un solo gesto: guarda un handoff (qué se hiz
 
 El problema que resuelve: una sesión que cierra sin dejar registro obliga a la siguiente a arrancar ciega,
 re-hacer trabajo y volver a discutir lo decidido. Por eso el cierre tiene **un entregable que no se puede
-saltear: el prompt de reanudación copiable**, que el usuario pega al abrir la próxima sesión.
+saltear: el prompt de reanudación copiable**. Queda guardado para `/arrancar`; la copia en el chat es respaldo.
 
 ## ⛔ Regla de oro
 **El ÚLTIMO mensaje de la sesión SIEMPRE es el prompt de reanudación copiable** (en la app de escritorio, el paso 10 sigue en esa misma
@@ -33,7 +33,7 @@ abre **primero**, mientras la vuelta es tuya (tu `/cerrar`). Hacelo ANTES del Pa
    frena el mensaje y le dice que lo deje como carta en la carpeta (`cartas.py dejar …`); la sesión nueva las lee al arrancar.
 2. `start_session`, una sola llamada: `initiation: "user_asked"` (tu `/cerrar` es el pedido), `context: "fresh"`, `use_worktree: false` (la sesión nueva trabaja en la MISMA
    carpeta), `cwd` = esta carpeta, `model` = el de la línea «Modelo para abrir» de tu REANUDAR anterior (por defecto el mismo que usás), `title` = el siguiente de la serie
-   (mismo ancho: «03» → «04»; conservá TODO lo que va antes del número, emoji incluido, y sacá un «(fork)» final: «🧬 SERIE SETUP. 04 (fork)» → «🧬 SERIE SETUP. 05»), `prompt`: «Sesión abierta por la mudanza de <slug>. NO ejecutes nada todavía: esperá el mensaje "traspaso listo" de la sesión que cierra y
+   (mismo ancho: «03» → «04»; conservá TODO lo que va antes del número, emoji incluido, y sacá un «(fork)» final: «🧬 SERIE SETUP. 04 (fork)» → «🧬 SERIE SETUP. 05»), `prompt`: «Ruteo: Claude/<modelo>/<esfuerzo> porque es el relevo del cierre. Sesión abierta por la mudanza de <slug>. NO ejecutes nada todavía: esperá el mensaje "traspaso listo" de la sesión que cierra y
    recién ahí ejecutá la skill /arrancar en esta carpeta.». Enseguida `detach_session(<id nuevo>)` (nace colgada de esta y al archivar esta se archivaría con ella) y, si esta
    sesión tiene grupo en la barra lateral (`get_session("self")`), `move_sessions([<id nuevo>], group_id = el de esta)`.
 3. `CM abierta <id nuevo>` → ✓ (comprueba que existe, es de esta carpeta y está suelta; con ✗ lo arreglás y repetís: la mudanza no sigue sin esto).
@@ -49,8 +49,8 @@ sesiones (las ves en la barra lateral de la app) o copias de trabajo con rama pr
 2. Si todas están «idle», **leé el último mensaje de cada una y mirá su entrega en el disco** (regla 1) antes de cerrar:
    una hija «idle» puede tener un resultado que nadie revisó.
 3. Corré `git branch --no-merged main` y `git worktree list` en cada repo que tocaste. Cada rama o copia abierta se
-   resuelve (la juntás con el OK del usuario, regla 13) o queda anotada en `PENDIENTES.md` con su dueño.
-**Lo que frena el cierre se RESUELVE ACÁ, no se le pasa a quien te acompaña** (2026-10-15: «si lo frena, que haga el trabajo y después cierre»).
+   resuelve (la juntás como dice el paso 5: lo deciden los controles, sin pedir OK) o queda anotada en `PENDIENTES.md` con su dueño.
+**Lo que frena el cierre se RESUELVE ACÁ, no se le pasa a quien te acompaña**.
 `cerrar-check` imprime, por cada hija con algo pendiente, una línea `✗ hija … → <acción>`. Hacela y repetí el chequeo hasta que caiga el ✗:
 - hija con **trabajo sin guardar** → `SendMessage` a la hija («guardá lo tuyo, subí tu rama y avisame "listo"») y esperá a que termine su turno (la app te avisa; si tarda, `ScheduleWakeup`; nunca una tarea para la persona);
 - hija que **no entregó el informe** → esperá que lo entregue o pedíselo; **informe sin leer** → leelo (`get_session`) y pasá lo que sirva a `PENDIENTES.md`;
@@ -60,7 +60,7 @@ Solo le llega a la persona, en UNA línea y en criollo, lo que **solo ella** pue
 **Repo que no une solo.** Si el repo de la carpeta **no está en `~/.claude/unir-a-main.txt`**, `cerrar-check` lo dice UNA vez (`• REPO SIN UNIÓN AUTOMÁTICA: …`; también `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cierre_repo.py" estado`) y el cierre NO queda a medias: después del push hacés vos, en este orden: (1) `gh pr create --fill` desde la rama de cierre si no hay PR (y `bind_pr` + `set_monitor` si la app los tiene; informá los controles consultándolos, nunca «pendientes» sin mirar); (2) `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/unir-pr" <N>` (C158): decide solo —unión programada si hay controles, directa si no— y termina en «Unido ✓» / «Unión programada ✓» / «Falta: …». **A la persona no se le deja ningún comando de unión.** Solo con «Falta: …» avisás esa línea en criollo y va al `REANUDAR.md` con dueño (zona sensible = único caso que pide OK; conflicto o rojo = lo arregla quien hizo el PR); (3) `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cierre_repo.py" volver` → vuelve a la rama base **sin perder el `REANUDAR.md`** (se niega si hay commits sin subir o cambios sin guardar); no te quedes parado en la rama de cierre; (4) seguí con el paso 10 (terminar la mudanza y archivarte): un PR abierto con dueño no es motivo para saltearlo. Una rama ya subida a GitHub que figura en el chequeo con `•` tampoco lo impide.
 `cerrar-check` (paso 8 bis) imprime las ramas y copias abiertas y repite este punto como ítem MANUAL.
 
-**Archivar hijas NO es una pregunta (C123, 2026-10-15).** Una hija que `cerrar-check` lista en «HIJAS A ARCHIVAR» (idle, trabajo unido, informe leído) se archiva sola: en el paso 10, `CM hijas` te da la acción de cada una (`archive_session(id)` para las terminadas). Si la app pide su aprobación por llamada, esa tarjeta es de la app: no se la trasladás a la persona en el chat. **El REANUDAR no afirma ni ofrece estados de sesiones** (ni «siguen en la barra lateral» ni «ofrecer archivarlas»): el estado cambia y lo mide `/arrancar` desde el disco; si una hija quedó con trabajo, va a PENDIENTES con dueño. `cerrar-check` marca ✗ el REANUDAR que lo diga.
+**Archivar hijas NO es una pregunta.** Una hija que `cerrar-check` lista en «HIJAS A ARCHIVAR» (idle, trabajo unido, informe leído) se archiva sola: en el paso 10, `CM hijas` te da la acción de cada una (`archive_session(id)` para las terminadas). Si la app pide su aprobación por llamada, esa tarjeta es de la app: no se la trasladás a la persona en el chat. **El REANUDAR no afirma ni ofrece estados de sesiones** (ni «siguen en la barra lateral» ni «ofrecer archivarlas»): el estado cambia y lo mide `/arrancar` desde el disco; si una hija quedó con trabajo, va a PENDIENTES con dueño. `cerrar-check` marca ✗ el REANUDAR que lo diga.
 
 ## Secuencia
 1. **Fecha + tema.** Fecha de hoy (`date +%F`) y tema en minúsculas con guiones. El archivo del handoff se
@@ -186,8 +186,8 @@ Solo le llega a la persona, en UNA línea y en criollo, lo que **solo ella** pue
    con su resultado real**. Si dice «Falta: … ✗», resolvelo y volvé a correrlo. Si el ✗ es por un archivo sin guardar que NO tocó esta sesión (lo dejó otra que trabaja a la vez), el chequeo lo avisa solo cuando sabe que es ajeno; si no lo sabe, mirá su `git diff` y, solo si de verdad no es tuyo, repetí con `--ajeno <ruta>`. Nunca lo uses para tapar algo que editaste vos. Después sigue el paso 9: el prompt
    de reanudación sigue siendo el último mensaje.
 9. **⛔ EMITÍ EL PROMPT DE REANUDACIÓN COPIABLE.** Es el último mensaje de la sesión. **La única fuente es el
-   archivo del paso 8: el chat NO se redacta de nuevo, se COPIA de él** (vista en la práctica: la sesión emitió en el chat
-   unas 14 líneas mientras el archivo tenía 35; faltaban «Hecho esta sesión» y el detalle de los pendientes). Procedimiento
+   archivo del paso 8: el chat NO se redacta de nuevo, se COPIA de él** (al redactarlo de nuevo se pierden
+   «Hecho esta sesión» y el detalle de los pendientes). Procedimiento
    obligatorio:
    a. Releé el `REANUDAR.md` recién escrito (no confíes en lo que recordás haber escrito).
    b. Pegá ese texto **carácter por carácter** dentro del bloque de código, sin la línea `<!-- cierre … -->`.
