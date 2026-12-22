@@ -115,6 +115,23 @@ class TestLoQueCreaElPrograma(Base):
                     _git(a, "checkout", "-q", "main", falla=True)
                     self.assertTrue(self.intacta(a), f"{orden[0]} pisó la carpeta de adentro")
 
+    def test_un_gitignore_con_fin_de_linea_de_windows_no_acusa_a_la_carpeta_segura(self):
+        """Con CRLF, git lee una línea vacía como un patrón vacío que coincide con «crm/»: el control la daba por escondida."""
+        a = self.raiz / "crlf"
+        for c in ("", "crm", "otra"):
+            (a / c).mkdir(parents=True, exist_ok=True)
+            _git(a / c, "init", "-q", "-b", "main")
+        (a / ".gitignore").write_bytes(b".env\r\n/otra/\r\n\r\n# nota\r\n")
+        self.assertEqual(E._escondidas(a, ["crm", "otra"]), {"otra": ".gitignore"})
+        import unicodedata
+        (a / unicodedata.normalize("NFD", "diseño")).mkdir()
+        with open(a / ".gitignore", "a", encoding="utf-8") as fh:
+            fh.write(unicodedata.normalize("NFD", "/diseño/\n"))
+        if sys.platform == "darwin":   # solo Mac guarda la «ñ» en dos piezas y git la muestra en una
+            self.assertIn(unicodedata.normalize("NFD", "diseño"), E._escondidas(a, [unicodedata.normalize("NFD", "diseño")]))
+        self.assertIsNone(E.crear_nuevo(a, "nuevo.txt", "a\n\nb\n"))
+        self.assertEqual((a / "nuevo.txt").read_bytes(), b"a\n\nb\n")   # lo que crea el programa, igual en todas las computadoras
+
     def test_completar_y_arreglar_no_ignoran_la_carpeta_de_adentro(self):
         for comando in ("completar", "arreglar"):
             with self.subTest(comando):

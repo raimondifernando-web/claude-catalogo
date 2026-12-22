@@ -24,6 +24,7 @@ Subcomandos:
 - arreglar [CARPETA] [--todas] [--raiz RUTA] [--origen RUTA] [--si]   (sin --si solo muestra el plan)
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import json
 import unicodedata
@@ -1154,21 +1155,23 @@ def _escondidas(carpeta: Path, nombres: list) -> dict:
     """{nombre: archivo de ignorados que la esconde} de esas carpetas de adentro (o de su contenido). Las que git ve no están."""
     res = {}
     for i in range(0, len(nombres), 100):   # de a tandas: una llamada a git por carpeta tarda demasiado al abrir sesión
-        # «/caja/» esconde la carpeta; «/caja/*», lo de adentro
-        rutas = [r for n in nombres[i:i + 100] for r in (n + "/", n + "/cualquier-archivo")]
-        _c, out = ejecutar_git("check-ignore", "-v", "--no-index", "--", *rutas, cwd=carpeta)
+        # «/caja/» esconde la carpeta; «/caja/*», lo de adentro. La carpeta va sin barra final: con barra, una línea vacía de un
+        # .gitignore con fin de línea de Windows (CRLF) coincide con cualquiera y acusaría a la que git sí ve.
+        pedidas = {r: n for n in nombres[i:i + 100] for r in (n, n + "/cualquier-archivo")}
+        rutas = {unicodedata.normalize("NFC", r): n for r, n in pedidas.items()}   # en Mac el disco y git escriben distinto la «ñ»
+        _c, out = ejecutar_git("check-ignore", "-v", "--no-index", "--", *pedidas, cwd=carpeta)
         for m in filter(None, (re.match(r"(.*?):\d+:(.*)\t(.*)$", l) for l in (out or "").splitlines())):
             fuente, patron, ruta = m.groups()
             if ruta.startswith('"'):   # git pone comillas a los nombres con comillas o barras
                 ruta = ruta[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-            if patron.startswith("!"):
+            ruta = unicodedata.normalize("NFC", ruta)
+            if patron.startswith("!") or ruta not in rutas:
                 continue
-            nombre = ruta[:-1] if ruta.endswith("/") else ruta.rsplit("/", 1)[0]
             if fuente.replace("\\", "/").endswith("info/exclude"):
                 fuente = ".git/info/exclude"
             elif Path(fuente).is_absolute():
                 fuente = "la lista global de ignorados de esta computadora"
-            res.setdefault(nombre, fuente)
+            res.setdefault(rutas[ruta], fuente)
     return res
 
 
@@ -1452,6 +1455,25 @@ def descubrir_cajas(raiz: Path):
 
 
 MAX_LINEAS_AVISO = 10
+# Si la app corta un hook por tiempo, descarta todo lo que dijo: el tope de hooks.json (60 s) tiene que sobrar. Por lo mismo el
+# bucle de orden, que es lo más largo, corre en su propio hook (`estructura.py orden-semanal`).
+SEGUNDOS_AVISO = 20
+HILOS_REVISAR = 4   # casi todo el tiempo es esperar a git
+
+
+def _revisar_todas(cajas: list, limite=None) -> list:
+    """[(carpeta, nivel, hallazgos)] en el orden recibido. Pasado `limite` no empieza otra caja y la deja con hallazgos None;
+    las dos primeras (la de la sesión y una pendiente) van siempre, así cada pasada avanza. Una que falla no tapa a las demás."""
+    def una(par):
+        i, (c_path, c_nivel, parent) = par
+        if limite is not None and i > 1 and time.monotonic() >= limite:
+            return c_path, c_nivel, None
+        try:
+            return c_path, c_nivel, revisar_caja(c_path, c_nivel, parent_caja=parent)
+        except Exception as e:
+            return c_path, c_nivel, [("error", "SIN-REVISAR", f"no se pudo revisar ({type(e).__name__})")]
+    with ThreadPoolExecutor(HILOS_REVISAR) as hilos:
+        return list(hilos.map(una, enumerate(cajas)))
 
 
 def _palabra_aviso(n: int) -> str:
@@ -1582,15 +1604,12 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
         semana_actual = f"{iso_year}-W{iso_week:02d}"
 
         primera_vez_semana = False
+        pendientes = []   # carpetas que la pasada de esta semana no llegó a revisar: líneas 2 en adelante de la marca
         try:
-            if estado_file.is_file():
-                if estado_file.read_text(encoding="utf-8").strip() != semana_actual:
-                    primera_vez_semana = True
-            else:
-                primera_vez_semana = True
-
-            if primera_vez_semana:
-                todas = True  # la marca se guarda al terminar la pasada: si el aviso se corta por tiempo, se repite
+            marca = estado_file.read_text(encoding="utf-8").splitlines() if estado_file.is_file() else []
+            primera_vez_semana = not marca or marca[0].strip() != semana_actual
+            pendientes = [] if primera_vez_semana else [l for l in marca[1:] if l.strip()]
+            todas = todas or primera_vez_semana or bool(pendientes)
         except Exception:
             pass
 
@@ -1603,8 +1622,10 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     lineas_excepcion = []  # lo decidido dejar así: se muestra, pero no cuenta como falla
     registro = []          # (tipo, regla, nombre a mostrar, mensaje, carpeta, nivel): el aviso lo convierte en consejos
     total_errores = 0
+    sin_revisar = []
 
     if todas:
+        limite = time.monotonic() + SEGUNDOS_AVISO if aviso else None
         # Revisar R11 en la raíz
         for tipo, r_id, msg in revisar_raiz(raiz):
             total_errores += 1
@@ -1612,9 +1633,18 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
 
         # Recorrer cajas
         cajas = descubrir_cajas(raiz)
-        for c_path, c_nivel, parent in cajas:
-            rel_display = str(c_path.relative_to(raiz))
-            hallazgos = revisar_caja(c_path, c_nivel, parent_caja=parent)
+        if aviso:   # primero la de esta sesión, sea o no una de las cajas; si la semana ya empezó, solo las que faltaban
+            aqui = Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()
+            cajas = [c for c in cajas if not pendientes or str(c[0]) in pendientes or _misma_carpeta(c[0], aqui)]
+            mia = [c for c in cajas if _misma_carpeta(c[0], aqui)]
+            if not mia and not _misma_carpeta(aqui, raiz):
+                mia = [(aqui, detectar_nivel_carpeta(aqui, raiz), aqui.parent if aqui.parent != raiz and es_caja(aqui.parent) else None)]
+            cajas = mia + [c for c in cajas if c not in mia]
+        for c_path, c_nivel, hallazgos in _revisar_todas(cajas, limite):
+            rel_display = str(c_path.relative_to(raiz)) if raiz in c_path.parents else c_path.name
+            if hallazgos is None:
+                sin_revisar.append(c_path)
+                continue
             for tipo, r_id, msg in hallazgos:
                 if tipo == "error":
                     total_errores += 1
@@ -1649,19 +1679,16 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     total_avisos = sum(1 for l in lineas_salida if not l.startswith("✗"))
     # En modo aviso: si todo está bien, no imprime nada y sale 0. Si hay fallas, imprime y sale 0.
     if aviso:
-        if primera_vez_semana:
-            try:
-                estado_dir.mkdir(parents=True, exist_ok=True)
-                estado_file.write_text(semana_actual, encoding="utf-8")
-            except OSError:
-                pass
-            try:   # el bucle de orden (C140): la primera vez de la semana, y solo ahí
-                import estructura_orden
-                estructura_orden.semanal(raiz)
-            except Exception:
-                pass
         _imprimir_aviso(lineas_salida, registro, total_errores,
                         aqui=(Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()) if todas else None)
+        if sin_revisar:
+            print(f"• No llegué a revisar {len(sin_revisar)} carpeta(s) esta vez: sigo con esas al abrir la próxima sesión.")
+        if primera_vez_semana or pendientes:   # la marca va al final: si se corta antes, la próxima sesión lo repite
+            try:
+                estado_dir.mkdir(parents=True, exist_ok=True)
+                estado_file.write_text("\n".join([semana_actual] + [str(c) for c in sin_revisar]), encoding="utf-8")
+            except OSError:
+                pass
         return 0
 
     # Modo normal
@@ -1912,7 +1939,7 @@ def crear_nuevo(carpeta: Path, rel: str, contenido: str):
         if base not in destino.parent.resolve().parents and destino.parent.resolve() != base:
             return "saldría de la caja"
         destino.parent.mkdir(parents=True, exist_ok=True)
-        with open(destino, "x", encoding="utf-8") as fh:  # "x": jamás pisa un archivo existente
+        with open(destino, "x", encoding="utf-8", newline="\n") as fh:  # "x": jamás pisa un archivo existente
             fh.write(contenido)
     except OSError as e:
         return f"{e.__class__.__name__}; se deja a mano"
@@ -2135,13 +2162,15 @@ def main():
     p_deshacer.add_argument("id")
     p_resumen = subparsers.add_parser("resumen", help="Resumen semanal de 3 líneas del bucle de orden")
     p_resumen.add_argument("--raiz", default=None)
+    p_sem = subparsers.add_parser("orden-semanal", help="Para el hook de apertura: corre el bucle de orden una vez por semana")
+    p_sem.add_argument("--raiz", default=None, help="Raíz de proyectos (por defecto ~/Proyectos)")
     p_cfg = subparsers.add_parser("orden-config", help="Muestra, enciende o apaga la aplicación automática (viene encendida por defecto)")
     p_cfg.add_argument("--encender", action="store_true")
     p_cfg.add_argument("--apagar", action="store_true")
 
     args = parser.parse_args()
 
-    if args.comando in ("auto", "aplicar", "deshacer", "resumen", "orden-config"):
+    if args.comando in ("auto", "aplicar", "deshacer", "resumen", "orden-semanal", "orden-config"):
         import estructura_orden as O
         if args.comando == "auto":
             sys.exit(O.comando_auto(raiz_arg=args.raiz, aplicar=args.si))
@@ -2151,6 +2180,8 @@ def main():
             sys.exit(O.comando_deshacer(args.id))
         if args.comando == "resumen":
             sys.exit(O.comando_resumen(raiz_arg=args.raiz))
+        if args.comando == "orden-semanal":
+            sys.exit(O.comando_semanal(raiz_arg=args.raiz))
         sys.exit(O.comando_config(args.encender, args.apagar))
 
     if args.comando == "remoto":

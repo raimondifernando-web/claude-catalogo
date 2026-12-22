@@ -3,12 +3,15 @@
 from contextlib import redirect_stdout
 from datetime import date, timedelta
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -190,6 +193,97 @@ class TestSemanal(Base):
         sal = buf.getvalue()
         self.assertNotIn("[R3:ajena]", sal)                 # no manda a arreglar lo de otra carpeta
         self.assertIn("en otras carpetas", sal)
+
+    def _raiz_con_cajas(self, *nombres):
+        raiz = Path(self.td) / "Proyectos"
+        for n in nombres:
+            (raiz / n).mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=raiz / n, check=True)
+        marca = Path(self.td) / "estado" / "semana-revisar.txt"
+        marca.unlink()
+        return raiz, marca
+
+    def _abrir(self, caja, raiz):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            estructura.comando_revisar(carpeta_arg=str(caja), aviso=True, raiz_arg=str(raiz))
+        return buf.getvalue()
+
+    def test_el_aviso_no_espera_al_bucle_de_orden(self):
+        """Un hook cortado por tiempo pierde todo lo que dijo: juntos, el bucle (lo más largo) se llevaba el aviso de la semana."""
+        raiz, marca = self._raiz_con_cajas("mia")
+        with mock.patch("estructura_orden.semanal") as bucle:
+            self.assertIn("✗ R2 mia", self._abrir(raiz / "mia", raiz))
+        bucle.assert_not_called()
+        self.assertTrue(marca.is_file())
+
+    def test_una_carpeta_rota_no_tapa_a_las_demas(self):
+        raiz, _marca = self._raiz_con_cajas("a1", "mia")
+        real = estructura.revisar_caja
+
+        def revisar(c, *a, **k):
+            if c.name == "a1":
+                raise PermissionError(13, "sin permiso")
+            return real(c, *a, **k)
+        with mock.patch.object(estructura, "revisar_caja", revisar):
+            sal = self._abrir(raiz / "mia", raiz)
+        self.assertIn("✗ R2 mia", sal)
+        self.assertIn("✗ SIN-REVISAR a1: no se pudo revisar (PermissionError)", sal)
+
+    def test_con_pendientes_una_carpeta_de_afuera_recibe_lo_suyo(self):
+        raiz, marca = self._raiz_con_cajas("a1")
+        iso = date.today().isocalendar()
+        marca.write_text(f"{iso[0]}-W{iso[1]:02d}\n{raiz.resolve() / 'a1'}", encoding="utf-8")
+        afuera = Path(self.td) / "afuera"
+        afuera.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=afuera, check=True)
+        sal = self._abrir(afuera, raiz)
+        self.assertIn("✗ R2 afuera", sal)
+        self.assertIn("✗ R2 a1", sal)
+
+    def test_el_bucle_de_orden_corre_una_vez_por_semana(self):
+        import estructura_orden as O
+        marca = Path(self.td) / "estado" / "semana-orden.txt"
+        with mock.patch.object(O, "semanal") as bucle:
+            O.comando_semanal(self.td)
+            O.comando_semanal(self.td)
+            self.assertEqual(bucle.call_count, 1)
+            semana = marca.read_text(encoding="utf-8").split()[0]
+            marca.write_text(f"{semana} {time.time():.0f}", encoding="utf-8")         # otra sesión lo está corriendo
+            O.comando_semanal(self.td)
+            self.assertEqual(bucle.call_count, 1)
+            marca.write_text(f"{semana} {time.time() - 9999:.0f}", encoding="utf-8")  # se cortó a la mitad: se repite
+            O.comando_semanal(self.td)
+            self.assertEqual(bucle.call_count, 2)
+            marca.write_text("2020-W01 hecho", encoding="utf-8")
+            O.comando_semanal(self.td)
+            self.assertEqual(bucle.call_count, 3)
+
+    def test_sin_tiempo_revisa_primero_lo_suyo_y_sigue_en_la_proxima(self):
+        raiz, marca = self._raiz_con_cajas("a1", "a2", "a3", "mia")
+        with mock.patch.object(estructura, "SEGUNDOS_AVISO", 0), mock.patch.object(estructura, "HILOS_REVISAR", 1):
+            sal = self._abrir(raiz / "mia", raiz)
+            self.assertIn("✗ R2 mia", sal)
+            self.assertNotIn("✗ R2 a2", sal)
+            self.assertIn("No llegué a revisar 2 carpeta(s)", sal)
+            self.assertEqual(marca.read_text(encoding="utf-8").splitlines()[1:], [str(raiz.resolve() / n) for n in ("a2", "a3")])
+            sal = self._abrir(raiz / "mia", raiz)          # la próxima sesión sigue con las que faltan, de a poco
+            self.assertIn("No llegué a revisar 1 carpeta(s)", sal)
+            self.assertIn("✗ R2 a2", sal)
+        sal = self._abrir(raiz / "mia", raiz)
+        self.assertIn("✗ R2 a3", sal)
+        self.assertNotIn("No llegué", sal)
+        self.assertNotIn("a3", marca.read_text(encoding="utf-8"))
+        self.assertNotIn("a3", self._abrir(raiz / "mia", raiz))   # terminada la semana, solo lo suyo
+
+    def test_los_hooks_esperan_lo_que_cada_uno_puede_tardar(self):
+        import estructura_orden as O
+        hooks = json.loads((Path(estructura.__file__).parent.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        topes = {k: [h["timeout"] for g in hooks["SessionStart"] for h in g["hooks"] if f'estructura.py\\" {k}'.replace("\\", "") in h["command"]]
+                 for k in ("revisar --aviso", "orden-semanal")}
+        self.assertEqual([len(v) for v in topes.values()], [1, 1])
+        self.assertGreaterEqual(topes["revisar --aviso"][0], estructura.SEGUNDOS_AVISO + 30)
+        self.assertGreaterEqual(topes["orden-semanal"][0], O.TOPE_TOTAL + 30)
 
     def test_copias_de_terceros_no_dan_consejos(self):
         c = Path(self.td) / "sandbox" / "repo-ajeno"

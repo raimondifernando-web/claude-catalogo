@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """estructura_orden — el bucle de orden que se arregla solo (C140). Lo usa estructura.py (subcomandos auto, aplicar, deshacer, resumen, orden-config).
 
-Disparador: automático — estructura.py revisar --aviso lo llama la primera vez de cada semana (el aviso de arranque ya instalado);
+Disparador: automático — hook de apertura propio (`estructura.py orden-semanal`, hooks.json), la primera vez de cada semana;
 a mano: estructura.py auto | aplicar | deshacer | resumen | orden-config.
 
 Tres grupos (decisión del dueño, 2026-10-16):
@@ -783,7 +783,7 @@ def comando_config(encender: bool, apagar: bool) -> int:
 
 
 def semanal(raiz: Path):
-    """Lo que corre la primera vez de cada semana, desde el aviso de arranque. Nunca rompe el arranque."""
+    """Lo que corre la primera vez de cada semana, al abrir sesión. Nunca rompe el arranque."""
     try:
         if not aplicar_encendido() and not leer_registro():
             return   # apagado y sin historia: no recorre las carpetas en el arranque
@@ -798,3 +798,32 @@ def semanal(raiz: Path):
             print(l)
     except Exception:
         pass
+
+
+OTRA_LO_ESTA_HACIENDO = 300   # segundos: pasado esto, una corrida que no terminó se da por cortada
+
+
+def comando_semanal(raiz_arg=None) -> int:
+    """El hook de apertura del bucle de orden. Va aparte del aviso de estructura: si la app corta un hook por tiempo descarta lo
+    que dijo, y juntos el más largo se llevaba al otro. Marca: «semana hecho» o «semana <cuándo empezó>» (otra sesión lo corre)."""
+    base = os.environ.get("CLAUDE_PLUGIN_DATA")
+    marca = (Path(base) if base else Path.home() / ".claude" / "metodo-estado") / "semana-orden.txt"
+    iso = datetime.now().isocalendar()
+    semana = f"{iso[0]}-W{iso[1]:02d}"
+    try:
+        previa = marca.read_text(encoding="utf-8").split() if marca.is_file() else []
+        if previa[:1] == [semana] and (previa[1:] == ["hecho"] or 0 <= time.time() - float(previa[1]) < OTRA_LO_ESTA_HACIENDO):
+            return 0
+    except (OSError, ValueError, IndexError):
+        pass   # marca ilegible: se corre
+    try:
+        marca.parent.mkdir(parents=True, exist_ok=True)
+        marca.write_text(f"{semana} {time.time():.0f}", encoding="utf-8")
+    except OSError:
+        return 0   # sin poder marcar correría en cada apertura
+    semanal(Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos")
+    try:
+        marca.write_text(f"{semana} hecho", encoding="utf-8")
+    except OSError:
+        pass
+    return 0
