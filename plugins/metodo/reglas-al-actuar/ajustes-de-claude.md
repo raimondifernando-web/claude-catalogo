@@ -1,6 +1,7 @@
 ---
 herramientas: Write|Edit|MultiEdit|Bash|PowerShell
 patron: \.claude[/\\]settings(\.local)?\.json|\.claude[/\\]hooks[/\\]
+lecturas: pasan
 ---
 Vas a cambiar los ajustes o los avisos automáticos (hooks) de Claude en esta computadora (regla 3: lo que corre solo en tu computadora lleva el OK de la persona).
 1. Pedí el OK en el chat para ESE cambio, diciendo en criollo qué va a pasar distinto.

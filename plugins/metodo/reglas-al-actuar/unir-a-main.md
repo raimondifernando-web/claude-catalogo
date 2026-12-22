@@ -1,6 +1,7 @@
 ---
 herramientas: Bash|PowerShell
 patron: gh\s+pr\s+merge|\bunir-a-main\b|git\s+push\s+\S+\s+(HEAD:)?(main|master)\b
+lecturas: pasan
 ---
 Vas a unir trabajo a `main` (regla 3 y regla 13 del método).
 1. Antes: las pruebas de CADA proyecto que el cambio toca. Si fallan, arreglá el código (nunca la prueba) y reintentá; si faltan, escribilas. Hasta 3 vueltas, sin preguntarle nada técnico a la persona; después, una frase con qué prueba falla.

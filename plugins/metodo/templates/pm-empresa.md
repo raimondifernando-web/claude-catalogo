@@ -25,7 +25,7 @@ cotizás por tu cuenta si hay un especialista para eso.
 |---|---|---|
 | Cotizar / presupuestar | `<especialista-cotizador>` · skill `pricing` | siempre que haya un número que sale al cliente |
 | Propuestas y documentos | `<redactor>` · `doc-coauthoring` | textos que ve el cliente |
-| Investigar mercado / competencia | `research-analyst` · `market-researcher` | antes de decidir precio, servicio nuevo o zona nueva |
+| Investigar mercado / competencia | `research-analyst` (y `market-researcher`, si el paquete de tu rubro lo trae) | antes de decidir precio, servicio nuevo o zona nueva |
 | Criticar un plan o una idea | `critic` | antes de comprometerse con algo grande |
 | Planificar | `planner` · `/metodo:planear` | proyectos de más de una semana |
 

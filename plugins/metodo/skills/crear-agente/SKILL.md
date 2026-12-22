@@ -30,11 +30,11 @@ una disciplina y sirven para cualquier empresa.
    especialista al que le delega, y un PM en `opus` paga caro cada ida y vuelta.
 
    Dos reglas que no se negocian: **siempre alias** (`haiku`/`sonnet`/`opus`/`fable`/`inherit`), **nunca un ID
-   de versión** como `claude-sonnet-4-6` (queda clavado y no sigue a los modelos nuevos); y **`fable` no se
+   de versión** (`claude-<familia>-<versión>`: queda clavado y no sigue a los modelos nuevos); y **`fable` no se
    clava en ningún agente** — corre en el modelo más caro también para la versión trivial de su tarea, así que
    se pide en el momento («usá fable para esto: …»).
 
-   El detalle, con lo que cuesta cada uno y cómo queda repartido: `templates/RUTEO-DE-MODELOS.md`.
+   Esto fija el `model:` de un agente; para una tarea o una sesión manda la regla 18. El detalle: `templates/RUTEO-DE-MODELOS.md`.
 
 ## Dónde se guarda
 - Agente **personal** (sirve en todas tus carpetas): `~/.claude/agents/<nombre>.md`
@@ -108,8 +108,8 @@ agentes se ve cuál es de qué proyecto y se nota qué versión general falta. L
 
 ## Errores típicos
 - Crear un agente que nadie invoca (sin `Disparador:` ni quién lo llame) → no existe: nada lo ejecuta (regla 23).
-- Crear un agente para cada tarea → termina con 30 agentes que nadie usa. Regla: si en 2 semanas no lo
-  invocaste 3 veces, archivalo.
+- Crear un agente para cada tarea → termina con 30 agentes que nadie usa. Antes de
+  crear uno, preguntate quién lo va a invocar; si nadie, no lo crees. Archivar por poco uso, solo mirando qué cubre.
 - PM que hace de todo → se convierte en un chat genérico. El PM **deriva**; si no tiene a quién derivar, primero
   se crea el especialista.
 - Meter en el PM las reglas que toda sesión debe cumplir → una sesión que no lo invoque nunca las ve. Van en el `CLAUDE.md` de la carpeta.

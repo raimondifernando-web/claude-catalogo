@@ -23,6 +23,8 @@ Ante cualquier agente o tarea, contá los "sí":
 | 2 | **¿Equivocarse sale caro, o el error pasa inadvertido?** | Un error en un listado se ve al instante. Un error en una propuesta a un cliente aparece tarde y ya costó. |
 | 3 | **¿Hay que sostener mucho contexto o muchos pasos encadenados?** | Es donde los modelos chicos pierden el hilo a mitad de camino. |
 
+Esto fija el `model:` de un agente; para una tarea o una sesión manda la regla 18 (`radar.py ruteo`).
+
 **0 sí → Haiku · 1 sí → Sonnet · 2 sí → Opus · 3 sí y además tarea larga y autónoma → Fable, a pedido.**
 
 Ante la duda entre dos escalones, **elegí el de abajo y medí**: subir después es un cambio de una palabra;
@@ -30,17 +32,9 @@ haber corrido seis meses en el modelo caro no se recupera.
 
 ## Qué cuesta cada uno
 
-Precios de la API por millón de tokens (entrada/salida, ref. 2026-06):
-
-| Modelo | Precio | Contra Sonnet |
-|---|---|---|
-| Fable 5.1 | $10 / $50 | 5× |
-| Opus 5 | $5 / $25 | 2,5× |
-| Sonnet 5 | $2 / $10 | — |
-| Haiku 4.5 | $1 / $5 | 0,5× |
-
-Con una suscripción no se paga por token: se consume cuota. La proporción es la misma — un agente en Opus
-gasta tu semana 2,5 veces más rápido que en Sonnet para el mismo trabajo.
+Los precios y los modelos vigentes cambian: miralos con `radar.py modelos`, nunca de memoria. Con una suscripción
+no se paga por token, se consume cuota, y la proporción es parecida: el mismo trabajo gasta más semana en un modelo
+más caro.
 
 ## Cómo se escribe
 
@@ -55,7 +49,7 @@ model: sonnet     # ✅ sigue solo al modelo vigente de esa familia
 ```
 
 ```yaml
-model: claude-sonnet-4-6   # ❌ queda clavado en esa versión para siempre
+model: claude-<familia>-<versión>   # ❌ queda clavado en esa versión para siempre
 ```
 
 Un ID fijo envejece: cuando sale un modelo nuevo, el agente se queda atrás y nadie va a editar cincuenta
@@ -66,7 +60,7 @@ completo. Si se omite el campo, Claude Code elige por su propio orden de resoluc
 
 ## Fable: a pedido, no en el frontmatter
 
-Fable es el modelo más capaz y cuesta el doble que Opus. **No se clava en ningún agente**, y el motivo es
+Fable es el modelo más capaz y bastante más caro que Opus. **No se clava en ningún agente**, y el motivo es
 concreto: un agente con `model: fable` corre en Fable *siempre*, también para la versión trivial de su
 tarea. El mismo agente que revisa una decisión de treinta mil dólares revisa un texto de tres párrafos.
 
