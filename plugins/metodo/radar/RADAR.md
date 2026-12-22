@@ -1,6 +1,6 @@
 # Radar de modelos
 
-> Generado desde `RADAR.yaml` (`radar.py md`). No se edita a mano. Última actualización: **2026-12-03**.
+> Generado desde `RADAR.yaml` (`radar.py md`). No se edita a mano. Última actualización: **2026-12-21**.
 > `[a verificar]` = dato de la investigación que todavía no se leyó de primera mano.
 
 Para elegir: `radar.py elegir <categoría>`; si falta el plan A te devuelve el B o el C.
@@ -65,7 +65,7 @@ Orden respaldado por 3 fuentes independientes.
 | B | Codex (OpenAI, GPT-6.1 Sol) | Codex con GPT-6.1 Sol: 54 en el índice de Artificial Analysis (con GPT-6 Astra, 55), 58,2% en Terminal-Bench 4.0 (igual que Astra, a una quinta parte del costo en esa tabla) y 5.º en Arena WebDev (1751). Otro modelo encuentra otros errores. | sí | Con cuenta gratis, revisá la privacidad de la cuenta antes de mandar código privado. |
 | C | Antigravity (Google, Gemini 4 Argon) [a verificar] | Gemini 4 Argon queda a un punto de Codex en el índice (53 contra 54) pero 11.º contra 5.º en Arena WebDev (1679 contra 1751): empate técnico, se deja B por tener más historia. Gemini 3.8 Flash, el modelo que figuraba acá, rinde mucho menos (37.º en Arena WebDev, 1583). Gemini 4 Carbon (59 en el índice, 4.º en WebDev) todavía no tiene acceso general: cuando salga es candidato a plan B. | no | Gemini 4 Argon en Antigravity es solo para suscriptores de Google AI Ultra (en la app de Gemini, desde AI Pro; por API, US$2/10 por millón hasta el 30/11/2026 y US$4/20 después, según Google). Con otra cuenta, Antigravity usa el mejor Gemini que tenga (delegar.py lo resuelve solo). En el plan gratis Google usa lo que mandás para mejorar sus productos: sin código privado ni datos de clientes. |
 
-Ranking (Arena (dataset en Hugging Face), 2026-10-29): 1. Claude Opus 5.5 (Max); 2. GPT-6 Astra (Max); 3. Claude Sonnet 5.5 (xHigh); 4. Gemini 4 Carbon (High); 5. GPT-6.1 Sol (Max)
+Ranking (Arena (dataset en Hugging Face), 2026-12-21): 1. GPT-6.3 Astra (Max); 2. Claude Opus 5.5 (Max); 3. Claude Fable 5.2 (xHigh); 4. GPT-6.2 Astra (Max); 5. Claude Sonnet 5.5 (xHigh)
 
 ## Revisión de código y seguridad
 
@@ -89,7 +89,7 @@ Orden respaldado por 2 fuentes independientes.
 | B | Codex (OpenAI, GPT-6.1 Sol) [a verificar] | GPT-6.1 Sol es 5.º en Arena WebDev (1751); GPT-6 Astra (también en Codex) es 2.º (1773) y 2.º en Design Arena: sirve de segunda opinión de diseño. | sí |  |
 | C | Antigravity (Google, Gemini 4 Argon) [a verificar] | Gemini 4 Argon es 11.º en Arena WebDev (1679); Gemini 3.8 Flash, el que figuraba acá, 37.º (1583). Gemini 4 Carbon, 4.º (1768), todavía sin acceso general. Para bocetos; no para material de clientes. | no | Gemini 4 Argon en Antigravity es solo para suscriptores de Google AI Ultra (en la app de Gemini, desde AI Pro; por API, US$2/10 por millón hasta el 30/11/2026 y US$4/20 después, según Google). Con otra cuenta, Antigravity usa el mejor Gemini que tenga (delegar.py lo resuelve solo). En el plan gratis Google usa lo que mandás para mejorar sus productos: sin código privado ni datos de clientes. |
 
-Ranking (Arena (dataset en Hugging Face), 2026-10-29): 1. Claude Opus 5.5 (Max); 2. GPT-6 Astra (Max); 3. Claude Sonnet 5.5 (xHigh); 4. Gemini 4 Carbon (High); 5. GPT-6.1 Sol (Max)
+Ranking (Arena (dataset en Hugging Face), 2026-12-21): 1. GPT-6.3 Astra (Max); 2. Claude Opus 5.5 (Max); 3. Claude Fable 5.2 (xHigh); 4. GPT-6.2 Astra (Max); 5. Claude Sonnet 5.5 (xHigh)
 
 ## Escritura en castellano
 
@@ -101,7 +101,7 @@ Orden PROVISORIO: hay 2 fuentes independientes, pero no todos los planes se apoy
 | B | Codex (OpenAI, GPT-6.1 Sol) [a verificar] | A VERIFICAR. GPT-6.1 Sol es 62.º en Arena texto y 80.º en español, y no está entre los 30 primeros de EQ-Bench (que lidera GPT-6 Astra con 2177, pero Astra es 117.º en español de Arena). Las fuentes se contradicen con los GPT: se deja en B por falta de una segunda fuente en castellano. | sí |  |
 | C | app web de Gemini (Google, Gemini 3.8 Flash) [a verificar] | A VERIFICAR. Arena (voto humano) lo ubica bien (Gemini 3.8 Flash: 9.º en texto, 14.º en español) y a Gemini 4 Argon mejor todavía (2.º en texto, 6.º en español, 3.º en creativa), pero EQ-Bench los pone al fondo (Argon 31.º, 1758; Flash 1748). Argon necesita Google AI Pro o Ultra en la app de Gemini. Si una segunda fuente en castellano confirma Arena, Argon pasa a plan B. | no | En el plan gratis Google usa lo que mandás para mejorar sus productos: sin código privado ni datos de clientes. |
 
-Ranking (Arena (dataset en Hugging Face), 2026-10-29): 1. Gemini 4 Carbon (High); 2. Gemini 4 Argon (High); 3. Claude Opus 5.5 (High); 4. Claude Fable 5.1 (Max); 5. Claude Opus 5 (Max)
+Ranking (Arena (dataset en Hugging Face), 2026-12-21): 1. GPT-6.3 Astra (Max); 2. Gemini 4 Carbon (High); 3. Gemini 4 Argon (High); 4. Gemini 4 Neon (xHigh); 5. Claude Opus 5.5 (High)
 
 ## Investigación web
 
@@ -112,9 +112,9 @@ Orden PROVISORIO: hay 3 fuentes independientes, pero no todos los planes se apoy
 | A | app web (ChatGPT deep research) (OpenAI, GPT-6 Astra) [a verificar] | 1.º en Arena búsqueda con GPT-5.6 Sol (1261); GPT-6 Astra, 7.º (1234). En BrowseComp el mejor es GPT-5.6 Sol con 4 agentes (92,2%, cifra de OpenAI), Gemini 3.1 Pro 85,9% (cifra de Google) y Perplexity (alto) 86% en la prueba de Parallel: casi empatados, elegir por el cupo que quede. | sí |  |
 | B | Codex (OpenAI, GPT-6.1 Sol) [a verificar] | Por consola: `codex --search exec --sandbox read-only`. Es lo que se puede automatizar desde una sesión. GPT-6.1 Sol es 8.º en Arena búsqueda (1233). | sí |  |
 | C | app web (Gemini Deep Research) (Google, Deep Research) [a verificar] | A VERIFICAR. Es el peor ubicado de los medidos: Gemini 3.1 Pro con búsqueda es 15.º en Arena búsqueda (1209 contra 1261) y saca 72% en BrowseComp en la prueba de Parallel (contra 85-86% de GPT y Perplexity). Pero en DeepSearchQA le gana a Perplexity (77 contra 68%). Nadie midió el Deep Research de Google en BrowseComp. Gratis en la app con los planes de Google AI. | no | En el plan gratis Google usa lo que mandás para mejorar sus productos: sin código privado ni datos de clientes. |
-| D | Perplexity (MCP oficial, desde una sesión de Claude) (Perplexity, Agent API) [a verificar] | A VERIFICAR el lugar. Su buscador es el mejor medido por Artificial Analysis (BrowseComp 87 contra 74 del de OpenAI, mismo modelo; índice 80, empatado 1.º con Exa) y su Agent API saca 86% en BrowseComp en la prueba de Parallel (GPT-5.6 Sol: 85%); pero en DeepSearchQA queda en 68% (Gemini 77, GPT 85) y no figura en Arena búsqueda. Respuesta ya sintetizada y con citas (`perplexity_ask`, preset fast); `perplexity_search` da resultados crudos con fecha y dominio; `perplexity_research` es el profundo y caro. El MCP oficial (v1.0) ya corre sobre la Agent API. | sí | La API no entrena con lo que mandás por defecto; sin retención cero salvo acuerdo escrito. Claves y secretos nunca en la consulta. |
+| D | Perplexity (MCP oficial, desde una sesión de Claude) (Perplexity, Agent API) [a verificar] | A VERIFICAR el lugar. Su buscador es el mejor medido por Artificial Analysis (BrowseComp 87 contra 74 del de OpenAI, mismo modelo; índice 80, empatado 1.º con Exa) y su Agent API saca 86% en BrowseComp en la prueba de Parallel (GPT-5.6 Sol: 85%); pero en DeepSearchQA queda en 68% (Gemini 77, GPT 85) y no figura en Arena búsqueda. Tiene un nivel por tamaño de pregunta (ver «niveles»): para un dato, `perplexity_ask`; para leer muchas páginas públicas, `perplexity_context`; para investigar con fuentes, `perplexity_research`. El conector oficial 1.5.0 corre sobre la Agent API. | sí | La API no entrena con lo que mandás por defecto; sin retención cero salvo acuerdo escrito. Claves y secretos nunca en la consulta. |
 
-Ranking (Arena (dataset en Hugging Face), 2026-11-09): 1. Qwen3.8-Max; 2. GPT-5.6 Sol (xHigh); 3. Claude Opus 4.6 (Search); 4. GPT-5.5 (Search); 5. Claude Opus 5 (High)
+Ranking (Arena (dataset en Hugging Face), 2026-12-21): 1. Amazon-Web-Search-Agent; 2. Qwen3.8-Max; 3. GPT-5.6 Sol (xHigh); 4. Claude Opus 4.6 (Search); 5. GPT-5.5 (Search)
 
 ## Documentos largos
 
@@ -162,7 +162,7 @@ Orden PROVISORIO: hay 2 fuentes independientes, pero no todos los planes se apoy
 | B | API de Wan 3.0 (Alibaba) (Alibaba, Wan 3.0) [a verificar] | 1.º en texto a video de Artificial Analysis (1174) y 6.º en Arena (1476); 3.º en imagen a video en Arena y 4.º en Artificial Analysis. Reemplaza a Sora: OpenAI la discontinuó (app web el 2026-04-26, API el 2026-09-24). Para imagen a video, MiniMax H3 es 1.º en Arena y en Artificial Analysis (empatado). | no | Sin cuenta propia todavía: hay que contratarla. Proveedor chino: sin material de clientes. |
 | C | Adobe Express (conector) (Adobe) [a verificar] | Cortes rápidos y redimensionado con el conector de Adobe (sin medición independiente). | sí | Sin medición independiente. |
 
-Ranking (Arena (dataset en Hugging Face), 2026-11-09): 1. Gemini Omni 1.2 Flash; 2. Gemini Omni 1.1 Flash; 3. gemini-omni-flash; 4. FLUX 3 Video; 5. Grok Imagine Video 1.5
+Ranking (Arena (dataset en Hugging Face), 2026-12-21): 1. Muse Video 2; 2. Gemini Omni 1.2 Flash; 3. Gemini Omni 1.1 Flash; 4. Gemini Omni Flash; 5. kling-4.0-20261103
 
 ## Transcripción de audio
 

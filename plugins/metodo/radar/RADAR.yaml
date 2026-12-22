@@ -1,6 +1,6 @@
 # RADAR.yaml — qué IA usar para cada cosa, con plan A, B y C. Lo lee `scripts/radar.py`.
 # Lo mantiene un PR automático (.github/workflows/radar.yml) que una persona aprueba; el RADAR.md se genera con `radar.py md`.
-actualizado: 2026-12-03
+actualizado: 2026-12-21
 nota: "Datos iniciales de docs/specs/INVESTIGACION-radar-de-modelos.md. Lo marcado verificado: false es «a verificar»: abrí la fuente antes de usar una cifra textual. Orden A/B/C revisado a mano el 2026-10-29 contra Arena, Artificial Analysis y otras fuentes independientes; cada plan trae su evidencia."
 vigentes:
   actualizado: 2026-12-03
@@ -507,24 +507,24 @@ categorias:
           - Arena WebDev
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
-      fecha: 2026-10-29
+      fecha: 2026-12-21
       verificado: false
       items:
         - puesto: 1
-          modelo: "Claude Opus 5.5 (Max)"
-          puntaje: 1810
+          modelo: "GPT-6.3 Astra (Max)"
+          puntaje: 1942
         - puesto: 2
-          modelo: "GPT-6 Astra (Max)"
-          puntaje: 1773
+          modelo: "Claude Opus 5.5 (Max)"
+          puntaje: 1819
         - puesto: 3
-          modelo: "Claude Sonnet 5.5 (xHigh)"
-          puntaje: 1770
+          modelo: "Claude Fable 5.2 (xHigh)"
+          puntaje: 1818
         - puesto: 4
-          modelo: "Gemini 4 Carbon (High)"
-          puntaje: 1768
+          modelo: "GPT-6.2 Astra (Max)"
+          puntaje: 1777
         - puesto: 5
-          modelo: "GPT-6.1 Sol (Max)"
-          puntaje: 1751
+          modelo: "Claude Sonnet 5.5 (xHigh)"
+          puntaje: 1771
     arena:
       config: webdev
       split: latest
@@ -691,24 +691,24 @@ categorias:
           - Arena WebDev
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
-      fecha: 2026-10-29
+      fecha: 2026-12-21
       verificado: false
       items:
         - puesto: 1
-          modelo: "Claude Opus 5.5 (Max)"
-          puntaje: 1810
+          modelo: "GPT-6.3 Astra (Max)"
+          puntaje: 1942
         - puesto: 2
-          modelo: "GPT-6 Astra (Max)"
-          puntaje: 1773
+          modelo: "Claude Opus 5.5 (Max)"
+          puntaje: 1819
         - puesto: 3
-          modelo: "Claude Sonnet 5.5 (xHigh)"
-          puntaje: 1770
+          modelo: "Claude Fable 5.2 (xHigh)"
+          puntaje: 1818
         - puesto: 4
-          modelo: "Gemini 4 Carbon (High)"
-          puntaje: 1768
+          modelo: "GPT-6.2 Astra (Max)"
+          puntaje: 1777
         - puesto: 5
-          modelo: "GPT-6.1 Sol (Max)"
-          puntaje: 1751
+          modelo: "Claude Sonnet 5.5 (xHigh)"
+          puntaje: 1771
     arena:
       config: webdev
       split: latest
@@ -776,24 +776,24 @@ categorias:
         verificado: false
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
-      fecha: 2026-10-29
+      fecha: 2026-12-21
       verificado: false
       items:
         - puesto: 1
-          modelo: "Gemini 4 Carbon (High)"
-          puntaje: 1540
+          modelo: "GPT-6.3 Astra (Max)"
+          puntaje: 1545
         - puesto: 2
-          modelo: "Gemini 4 Argon (High)"
-          puntaje: 1529
+          modelo: "Gemini 4 Carbon (High)"
+          puntaje: 1537
         - puesto: 3
-          modelo: "Claude Opus 5.5 (High)"
-          puntaje: 1516
+          modelo: "Gemini 4 Argon (High)"
+          puntaje: 1531
         - puesto: 4
-          modelo: "Claude Fable 5.1 (Max)"
-          puntaje: 1514
+          modelo: "Gemini 4 Neon (xHigh)"
+          puntaje: 1524
         - puesto: 5
-          modelo: "Claude Opus 5 (Max)"
-          puntaje: 1508
+          modelo: "Claude Opus 5.5 (High)"
+          puntaje: 1511
     arena:
       config: text
       split: latest
@@ -900,24 +900,24 @@ categorias:
         verificado: false
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
-      fecha: 2026-11-09
+      fecha: 2026-12-21
       verificado: false
       items:
         - puesto: 1
-          modelo: Qwen3.8-Max
-          puntaje: 1259
+          modelo: Amazon-Web-Search-Agent
+          puntaje: 1266
         - puesto: 2
-          modelo: "GPT-5.6 Sol (xHigh)"
-          puntaje: 1258
+          modelo: Qwen3.8-Max
+          puntaje: 1261
         - puesto: 3
+          modelo: "GPT-5.6 Sol (xHigh)"
+          puntaje: 1256
+        - puesto: 4
           modelo: "Claude Opus 4.6 (Search)"
           puntaje: 1252
-        - puesto: 4
-          modelo: "GPT-5.5 (Search)"
-          puntaje: 1245
         - puesto: 5
-          modelo: "Claude Opus 5 (High)"
-          puntaje: 1239
+          modelo: "GPT-5.5 (Search)"
+          puntaje: 1246
     arena:
       config: search
       split: latest
@@ -1242,24 +1242,24 @@ categorias:
         verificado: false
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
-      fecha: 2026-11-09
+      fecha: 2026-12-21
       verificado: false
       items:
         - puesto: 1
-          modelo: Gemini Omni 1.2 Flash
-          puntaje: 1540
+          modelo: Muse Video 2
+          puntaje: 1595
         - puesto: 2
+          modelo: Gemini Omni 1.2 Flash
+          puntaje: 1539
+        - puesto: 3
           modelo: Gemini Omni 1.1 Flash
           puntaje: 1513
-        - puesto: 3
-          modelo: gemini-omni-flash
-          puntaje: 1509
         - puesto: 4
-          modelo: FLUX 3 Video
-          puntaje: 1491
+          modelo: Gemini Omni Flash
+          puntaje: 1511
         - puesto: 5
-          modelo: Grok Imagine Video 1.5
-          puntaje: 1488
+          modelo: kling-4.0-20261103
+          puntaje: 1507
     arena:
       config: text_to_video
       split: latest
