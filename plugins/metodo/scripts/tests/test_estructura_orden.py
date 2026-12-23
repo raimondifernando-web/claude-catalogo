@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -712,6 +713,198 @@ class TestC152Tope(Base):
             O.semanal(self.raiz())
         self.assertEqual(_git(c, "rev-parse", "HEAD"), antes)
         self.assertEqual(len(buf.getvalue().strip().splitlines()), 3)   # el resumen igual sale
+
+
+class TestOtraSesionALaVez(Base):
+    """Lo ajeno (sin guardar, preparado para guardar, o escrito mientras corre el arreglo) nunca entra en un commit automático ni se pisa."""
+
+    def _al(self, momentos, hacer, fallar=()):
+        """Reemplaza O.git: la primera vez que el arreglo llega a uno de esos `momentos`, otra sesión hace `hacer()`."""
+        real, hecho = O.git, []
+
+        def git(caja, *a, **k):
+            if any(m in a for m in momentos) and not hecho:
+                hecho.append(1)
+                hacer()
+            return (1, "") if any(f in a for f in fallar) else real(caja, *a, **k)
+        return mock.patch.object(O, "git", git)
+
+    def _ajeno(self, ruta):
+        return lambda: ruta.write_bytes(ruta.read_bytes() + b"AJENO sin guardar\n")
+
+    def _movida(self, c):
+        self.mover(c)
+        return next(h for h in O.todos(self.raiz()) if h["tipo"] == "ruta_movida")
+
+    def test_lo_que_otra_sesion_escribe_justo_antes_del_commit_no_entra(self):
+        c = _caja(self.td)
+        h = self._movida(c)
+        with self._al(("add", "hash-object"), self._ajeno(c / "CLAUDE.md")):
+            e = O.aplicar_uno(h)
+        self.assertEqual(e["estado"], "aplicado")
+        self.assertNotIn("AJENO", _git(c, "log", "-p", "--all"))
+        self.assertIn("AJENO", (c / "CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertEqual(_git(c, "diff", "--name-only"), "CLAUDE.md")          # lo suyo sigue como cambio sin guardar
+        self.assertEqual(_git(c, "diff", "--cached", "--name-only"), "")
+
+    def test_si_el_commit_falla_no_se_pisa_lo_que_escribio_otra_sesion(self):
+        c = _caja(self.td)
+        h = self._movida(c)
+        antes = _git(c, "rev-parse", "HEAD")
+        with self._al(("commit", "commit-tree"), self._ajeno(c / "CLAUDE.md"), fallar=("commit", "commit-tree")):
+            self.assertEqual(O.aplicar_uno(h)["estado"], "fallo")
+        self.assertIn("AJENO", (c / "CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertEqual(_git(c, "rev-parse", "HEAD"), antes)
+
+    def test_lo_preparado_para_guardar_por_otra_sesion_queda_igual(self):
+        c = _caja(self.td)
+        h = self._movida(c)
+        (c / "nuevo.txt").write_text("AJENO preparado\n", encoding="utf-8")
+        (c / "docs" / "destino.md").write_text("AJENO preparado\n", encoding="utf-8")
+        _git(c, "add", "--", "nuevo.txt", "docs/destino.md")
+        (c / "suelto.txt").write_text("AJENO suelto\n", encoding="utf-8")
+        antes = _git(c, "status", "--porcelain")
+        e = O.aplicar_uno(h)
+        O.registrar(e)
+        self.assertEqual(e["estado"], "aplicado")
+        self.assertEqual(_git(c, "show", "--name-only", "--format=", "HEAD"), "CLAUDE.md")
+        self.assertEqual(_git(c, "status", "--porcelain"), antes)
+        with redirect_stdout(io.StringIO()):
+            O.comando_deshacer(e["id"])                                       # deshaga o se niegue, lo ajeno no se toca
+        self.assertEqual(_git(c, "status", "--porcelain"), antes)
+        self.assertFalse((c / ".git" / "REVERT_HEAD").exists())
+
+    def test_un_documento_nuevo_que_otra_sesion_llena_enseguida_no_se_lleva_lo_suyo(self):
+        c = _caja(self.td)
+        (c / "package.json").write_text("{}\n", encoding="utf-8")
+        _git(c, "add", "package.json")
+        _git(c, "commit", "-q", "-m", "código")
+        h = next(h for h in O.todos(self.raiz()) if h["tipo"] == "doc_vivo")
+        with self._al(("add", "hash-object"), self._ajeno(c / h["archivo"])):
+            self.assertEqual(O.aplicar_uno(h)["estado"], "aplicado")
+        self.assertNotIn("AJENO", _git(c, "log", "-p", "--all"))
+        self.assertIn("AJENO", (c / h["archivo"]).read_text(encoding="utf-8"))
+
+    def test_si_cambian_de_rama_justo_ahora_no_guarda_en_la_rama_ajena(self):
+        c = _caja(self.td)
+        h = self._movida(c)
+        _git(c, "branch", "ajena")
+        antes = _git(c, "rev-parse", "HEAD")
+        with self._al(("add", "hash-object"), lambda: _git(c, "symbolic-ref", "HEAD", "refs/heads/ajena")):
+            O.aplicar_uno(h)
+        self.assertEqual(_git(c, "rev-parse", "ajena"), antes)
+
+    def test_el_fin_de_linea_y_los_bytes_raros_no_cambian(self):
+        c = _caja(self.td)
+        _git(c, "config", "core.autocrlf", "false")
+        (c / "CLAUDE.md").write_bytes("# Caja ñ\r\nVer `docs/origen.md`.\r\n".encode("utf-8"))
+        _git(c, "commit", "-q", "-m", "crlf", "--", "CLAUDE.md")
+        self.assertEqual(O.aplicar_uno(self._movida(c))["estado"], "aplicado")
+        self.assertEqual((c / "CLAUDE.md").read_bytes(), "# Caja ñ\r\nVer `docs/destino.md`.\r\n".encode("utf-8"))
+        self.assertEqual(_git(c, "status", "--porcelain"), "")
+
+    def test_un_claude_md_que_no_es_texto_utf8_no_se_toca(self):
+        c = _caja(self.td)
+        crudo = b"# Caja \xf1\nVer `docs/origen.md`.\n"
+        (c / "CLAUDE.md").write_bytes(crudo)
+        _git(c, "commit", "-q", "-m", "latin1", "--", "CLAUDE.md")
+        self.assertEqual(O.aplicar_uno(self._movida(c))["estado"], "omitido")
+        self.assertEqual((c / "CLAUDE.md").read_bytes(), crudo)
+
+    def test_se_deshace_aunque_haya_trabajo_ajeno_preparado_en_otros_archivos(self):
+        c = _caja(self.td)
+        h = self._movida(c)
+        e = O.aplicar_uno(h)
+        O.registrar(e)
+        (c / "nuevo.txt").write_text("AJENO preparado\n", encoding="utf-8")
+        _git(c, "add", "--", "nuevo.txt")
+        (c / "docs" / "destino.md").write_text("AJENO suelto\n", encoding="utf-8")
+        antes = _git(c, "status", "--porcelain")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(O.comando_deshacer(e["id"]), 0)
+        self.assertEqual(_git(c, "status", "--porcelain"), antes)
+        self.assertEqual(_git(c, "show", "--name-only", "--format=", "HEAD"), "CLAUDE.md")
+        self.assertIn("docs/origen.md", (c / "CLAUDE.md").read_text(encoding="utf-8"))
+
+    def test_no_se_deshace_si_el_archivo_tiene_cambios_sin_guardar(self):
+        c = _caja(self.td)
+        e = O.aplicar_uno(self._movida(c))
+        O.registrar(e)
+        self._ajeno(c / "CLAUDE.md")()
+        antes = (c / "CLAUDE.md").read_bytes(), _git(c, "rev-parse", "HEAD")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(O.comando_deshacer(e["id"]), 1)
+        self.assertEqual(((c / "CLAUDE.md").read_bytes(), _git(c, "rev-parse", "HEAD")), antes)
+
+    def test_deshacer_un_documento_creado_y_uno_movido(self):
+        c = _caja(self.td)
+        (c / "package.json").write_text("{}\n", encoding="utf-8")
+        (c / "REANUDAR.md").write_text("# Reanudar\n", encoding="utf-8")
+        _git(c, "add", "package.json", "REANUDAR.md")
+        _git(c, "commit", "-q", "-m", "código")
+        arbol = _git(c, "rev-parse", "HEAD^{tree}")
+        hs = [h for h in O.todos(self.raiz()) if h["grupo"] == 1]
+        self.assertEqual({h["tipo"] for h in hs}, {"doc_vivo", "reanudar_en_raiz"})
+        hechos = [O.aplicar_uno(h) for h in hs]
+        self.assertEqual({e["estado"] for e in hechos}, {"aplicado"})
+        for e in hechos:
+            O.registrar(e)
+        with redirect_stdout(io.StringIO()):
+            for e in reversed(hechos):
+                self.assertEqual(O.comando_deshacer(e["id"]), 0)
+        self.assertEqual(_git(c, "rev-parse", "HEAD^{tree}"), arbol)
+        self.assertEqual(_git(c, "status", "--porcelain"), "")
+        self.assertTrue((c / "REANUDAR.md").is_file())
+        self.assertFalse((c / "docs" / "PRD.md").exists())
+
+    def test_deshacer_un_avance_no_desarma_lo_que_otra_sesion_preparo(self):
+        c = _caja(self.td)
+        _atrasada(self.td, c, "app.py")
+        e = O.aplicar_uno(next(h for h in O.todos(self.raiz()) if h["tipo"] == "caja_atrasada"))
+        self.assertEqual(e["estado"], "aplicado")
+        O.registrar(e)
+        (c / "nuevo.txt").write_text("AJENO preparado\n", encoding="utf-8")
+        _git(c, "add", "--", "nuevo.txt")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(O.comando_deshacer(e["id"]), 1)
+        self.assertEqual(_git(c, "diff", "--cached", "--name-only"), "nuevo.txt")
+
+    def test_primero_trae_lo_de_github_y_despues_arregla(self):
+        c = _caja(self.td)
+        self.mover(c)
+        _atrasada(self.td, c, "app.py")
+        movida = next(h for h in O.todos(self.raiz()) if h["tipo"] == "ruta_movida")
+        self.assertIn("GitHub", O.aplicar_uno(movida)["motivo"])          # suelta, espera
+        with redirect_stdout(io.StringIO()):
+            O.semanal(self.raiz())
+        self.assertEqual([(e["tipo"], e["estado"]) for e in O.leer_registro()], [("caja_atrasada", "aplicado"), ("ruta_movida", "aplicado")])
+        self.assertEqual(_git(c, "rev-list", "--count", "HEAD..origin/main"), "0")
+
+    def test_con_mucho_para_decidir_el_resumen_es_una_linea_y_dice_donde_verlo(self):
+        for n in range(5):
+            (self.raiz() / f"a{n}").mkdir(parents=True)
+            _git(self.raiz() / f"a{n}", "init", "-q", "-b", "main")
+        c = _caja(self.td)
+        self.mover(c)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            O.semanal(self.raiz())
+        lineas = buf.getvalue().strip().splitlines()
+        self.assertEqual(len(lineas), 1, buf.getvalue())
+        self.assertIn("arreglé 1 cosa", lineas[0])
+        self.assertIn("estructura.py auto", lineas[0])
+        self.assertIn("estructura.py deshacer", lineas[0])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(O.comando_deshacer(), 0)
+        self.assertIn(O.leer_registro()[0]["id"], buf.getvalue())
+
+    def test_un_repositorio_de_terceros_no_se_toca(self):
+        c = _caja(self.td, "sandbox/ajeno")
+        (c.parent / "CLAUDE.md").write_text("# Sandbox\n", encoding="utf-8")
+        self.mover(c)
+        self.assertIn(c.resolve(), [x[0].resolve() for x in O.E.descubrir_cajas(self.raiz())])
+        self.assertEqual(O.todos(self.raiz()), [])
 
 
 if __name__ == "__main__":

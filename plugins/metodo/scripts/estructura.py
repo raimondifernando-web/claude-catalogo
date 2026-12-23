@@ -599,7 +599,7 @@ ARCHIVO_CLAVES = ".env"                    # las claves de la persona (nunca a G
 ARCHIVO_CLAVES_EJEMPLO = ".env.example"    # qué claves hacen falta, sin valores (sí a GitHub)
 
 
-def ejecutar_git(*args, cwd=None, timeout=10, config=()):
+def ejecutar_git(*args, cwd=None, timeout=10, config=(), entorno=None):
     """Ejecuta comando git con subprocess, sin shell y con -c core.fsmonitor=.
     `config`: pares «clave=valor» extra para `-c` (el bucle de orden apaga los hooks); `timeout` en segundos."""
     if not shutil.which("git"):
@@ -625,6 +625,7 @@ def ejecutar_git(*args, cwd=None, timeout=10, config=()):
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
+            env={**os.environ, **entorno} if entorno else None,
         )
         return res.returncode, res.stdout.strip()
     except Exception as e:
@@ -1505,7 +1506,7 @@ def _dentro(ruta, base) -> bool:
         return False
 
 
-def _imprimir_aviso(lineas_salida, registro, total_errores, aqui=None):
+def _imprimir_aviso(lineas_salida, registro, total_errores):
     """El aviso de apertura: errores obligatorios + consejos pensados (qué, cuánto cuesta, qué conviene), sin repetir
     lo ya mostrado ni lo decidido, ordenados por lo que más rinde. Los avisos que no valen la pena no se muestran."""
     import estructura_consejo as C
@@ -1513,17 +1514,10 @@ def _imprimir_aviso(lineas_salida, registro, total_errores, aqui=None):
     memoria = C.cargar()
     errores = [l for l in lineas_salida if l.startswith("✗")]
     todos = _consejos_de(registro)
-    otras = []
-    if aqui is not None:   # la pasada semanal ve todas las cajas, pero esta sesión solo atiende la suya
-        ruta_de = {C.clave_de(r, p.name): p for _t, r, _n, _m, p, _v in registro}
-        otras = [x for x in todos if not _dentro(ruta_de.get(x[0]), aqui)]
-        todos = [x for x in todos if x not in otras]
     candidatos = [x for x in todos if C.toca_mostrar(x[0], x[2]["medida"], memoria, hoy, x[2].get("insiste", False))]
     sesion = sorted((x for x in candidatos if x[2]["accion"] == "sesion"), key=lambda x: -x[2]["rinde"])
     al_pasar = [x for x in candidatos if x[2]["accion"] == "al_pasar"]
-    clave_otras = "OTRAS:" + (aqui.name if aqui is not None else "")
-    hay_otras = bool(otras) and C.toca_mostrar(clave_otras, len(otras), memoria, hoy)
-    if not (errores or sesion or al_pasar or hay_otras):
+    if not (errores or sesion or al_pasar):
         return
     for l in errores[:MAX_LINEAS_AVISO]:
         print(l)
@@ -1539,10 +1533,6 @@ def _imprimir_aviso(lineas_salida, registro, total_errores, aqui=None):
         det = ", ".join(f"{k.split(':')[0]} {n}" for k, n, _ in al_pasar[:4])
         print(f"• {len(al_pasar)} detalle(s) chico(s) para corregir de paso, sin abrir una sesión aparte: {det}"
               + (" …" if len(al_pasar) > 4 else "") + " (estructura.py revisar)")
-    if hay_otras:
-        print(f"• Hay {len(otras)} aviso(s) en otras carpetas: no son de esta sesión, no los arregles acá "
-              "(los ve su dueña o Tech con `estructura.py revisar --todas`).")
-        C.anotar_visto(clave_otras, len(otras), memoria, hoy)
     for clave, _n, c in mostrados + al_pasar:
         C.anotar_visto(clave, c["medida"], memoria, hoy)
     C.guardar(memoria)
@@ -1556,6 +1546,29 @@ def _imprimir_aviso(lineas_salida, registro, total_errores, aqui=None):
         print("Claude: no lo arregles en esta sesión. Proponé UNA sesión secundaria (tarjeta `start_session`, «own_initiative») "
               "con el brief de `estructura.py brief` y seguí con lo que te pidieron. Un punto que se decidió no hacer: "
               "`estructura.py descartar <clave>`.")
+
+
+def _imprimir_otras(errores: list, registro: list, sin_revisar: int):
+    """Lo que la pasada semanal encontró en las carpetas que no son de esta sesión: UNA línea con el total, dónde y cómo verlo.
+    `errores`: (regla, nombre de la carpeta) de cada uno."""
+    consejos = _consejos_de(registro)
+    rotas = [n for r_id, n in errores if r_id == "SIN-REVISAR"]
+    errores = [n for r_id, n in errores if r_id != "SIN-REVISAR"]
+    partes = []
+    if errores or consejos:
+        donde = list(dict.fromkeys(errores + [n for _k, n, _c in sorted(consejos, key=lambda x: -x[2]["rinde"])]))
+        partes.append(f"Hay {len(errores)} cosa(s) por arreglar y {len(consejos)} aviso(s) en otras carpetas ({', '.join(donde[:MAX_EJEMPLOS])}"
+                      + (f" y {len(donde) - MAX_EJEMPLOS} más" if len(donde) > MAX_EJEMPLOS else "") + ").")
+        riesgo = [n for _k, n, c in consejos if c.get("insiste")]
+        if riesgo:
+            partes.append(f"Con riesgo de perder trabajo al cambiar de rama: {', '.join(riesgo)}.")
+        partes.append("No son de esta sesión, no las arregles acá: se ven con `estructura.py revisar --todas`.")
+    if rotas:
+        partes.append(f"No se pudo mirar: {', '.join(rotas)}.")
+    if sin_revisar:
+        partes.append(f"No llegué a revisar {sin_revisar} carpeta(s): sigo con esas al abrir la próxima sesión.")
+    if partes:
+        print("• Revisión de la semana. " + " ".join(partes))
 
 
 def comando_brief(carpeta_arg=None) -> int:
@@ -1623,11 +1636,15 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     registro = []          # (tipo, regla, nombre a mostrar, mensaje, carpeta, nivel): el aviso lo convierte en consejos
     total_errores = 0
     sin_revisar = []
+    otras_errores, otras_registro = [], []   # en la pasada semanal, lo de las carpetas que no son de esta sesión
 
     if todas:
         limite = time.monotonic() + SEGUNDOS_AVISO if aviso else None
         # Revisar R11 en la raíz
         for tipo, r_id, msg in revisar_raiz(raiz):
+            if aviso and (Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()) != raiz:
+                otras_errores.append((r_id, raiz.name))
+                continue
             total_errores += 1
             lineas_salida.append(con_arreglo(r_id, f"✗ {r_id} {raiz.name}: {msg}"))
 
@@ -1644,6 +1661,10 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
             rel_display = str(c_path.relative_to(raiz)) if raiz in c_path.parents else c_path.name
             if hallazgos is None:
                 sin_revisar.append(c_path)
+                continue
+            if aviso and not (mia and c_path == mia[0][0]):
+                otras_errores += [(r_id, rel_display) for tipo, r_id, _m in hallazgos if tipo == "error"]
+                otras_registro += [(tipo, r_id, rel_display, msg, c_path, c_nivel) for tipo, r_id, msg in hallazgos if tipo == "aviso"]
                 continue
             for tipo, r_id, msg in hallazgos:
                 if tipo == "error":
@@ -1679,10 +1700,8 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     total_avisos = sum(1 for l in lineas_salida if not l.startswith("✗"))
     # En modo aviso: si todo está bien, no imprime nada y sale 0. Si hay fallas, imprime y sale 0.
     if aviso:
-        _imprimir_aviso(lineas_salida, registro, total_errores,
-                        aqui=(Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()) if todas else None)
-        if sin_revisar:
-            print(f"• No llegué a revisar {len(sin_revisar)} carpeta(s) esta vez: sigo con esas al abrir la próxima sesión.")
+        _imprimir_aviso(lineas_salida, registro, total_errores)
+        _imprimir_otras(otras_errores, otras_registro, len(sin_revisar))
         if primera_vez_semana or pendientes:   # la marca va al final: si se corta antes, la próxima sesión lo repite
             try:
                 estado_dir.mkdir(parents=True, exist_ok=True)
@@ -2149,8 +2168,8 @@ def main():
     p_aplicar.add_argument("id")
     p_aplicar.add_argument("--verificado-por", required=True, help="Qué IA verificó la evidencia (lista cerrada: gemini, codex, gpt, claude, opus, sonnet, haiku, pal, persona). Es una declaración, no un control")
     p_aplicar.add_argument("--raiz", default=None)
-    p_deshacer = subparsers.add_parser("deshacer", help="Deshace un arreglo automático por su id")
-    p_deshacer.add_argument("id")
+    p_deshacer = subparsers.add_parser("deshacer", help="Deshace un arreglo automático por su código (sin código, muestra la lista)")
+    p_deshacer.add_argument("id", nargs="?", default=None)
     p_resumen = subparsers.add_parser("resumen", help="Resumen semanal de 3 líneas del bucle de orden")
     p_resumen.add_argument("--raiz", default=None)
     p_sem = subparsers.add_parser("orden-semanal", help="Para el hook de apertura: corre el bucle de orden una vez por semana")

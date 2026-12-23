@@ -229,7 +229,7 @@ class TestSemanal(Base):
         with mock.patch.object(estructura, "revisar_caja", revisar):
             sal = self._abrir(raiz / "mia", raiz)
         self.assertIn("✗ R2 mia", sal)
-        self.assertIn("✗ SIN-REVISAR a1: no se pudo revisar (PermissionError)", sal)
+        self.assertIn("No se pudo mirar: a1.", sal)
 
     def test_con_pendientes_una_carpeta_de_afuera_recibe_lo_suyo(self):
         raiz, marca = self._raiz_con_cajas("a1")
@@ -240,7 +240,7 @@ class TestSemanal(Base):
         subprocess.run(["git", "init", "-q"], cwd=afuera, check=True)
         sal = self._abrir(afuera, raiz)
         self.assertIn("✗ R2 afuera", sal)
-        self.assertIn("✗ R2 a1", sal)
+        self.assertRegex(sal, r"otras carpetas \(a1\)")
 
     def test_abrir_en_una_subcarpeta_revisa_la_caja_que_la_contiene(self):
         raiz, marca = self._raiz_con_cajas("a1", "mia")
@@ -253,7 +253,7 @@ class TestSemanal(Base):
         sal = self._abrir(raiz / "mia" / "src", raiz)
         self.assertNotIn(" src:", sal)
         self.assertIn("✗ R2 mia", sal)
-        self.assertIn("✗ R2 a1", sal)
+        self.assertRegex(sal, r"otras carpetas \(a1\)")
 
     def test_el_bucle_de_orden_corre_una_vez_por_semana(self):
         import estructura_orden as O
@@ -302,17 +302,28 @@ class TestSemanal(Base):
         with mock.patch.object(estructura, "SEGUNDOS_AVISO", 0), mock.patch.object(estructura, "HILOS_REVISAR", 1):
             sal = self._abrir(raiz / "mia", raiz)
             self.assertIn("✗ R2 mia", sal)
-            self.assertNotIn("✗ R2 a2", sal)
+            self.assertNotIn("a2", sal)
             self.assertIn("No llegué a revisar 2 carpeta(s)", sal)
             self.assertEqual(marca.read_text(encoding="utf-8").splitlines()[1:], [str(raiz.resolve() / n) for n in ("a2", "a3")])
             sal = self._abrir(raiz / "mia", raiz)          # la próxima sesión sigue con las que faltan, de a poco
             self.assertIn("No llegué a revisar 1 carpeta(s)", sal)
-            self.assertIn("✗ R2 a2", sal)
+            self.assertRegex(sal, r"otras carpetas \(a2\)")
         sal = self._abrir(raiz / "mia", raiz)
-        self.assertIn("✗ R2 a3", sal)
+        self.assertRegex(sal, r"otras carpetas \(a3\)")
         self.assertNotIn("No llegué", sal)
         self.assertNotIn("a3", marca.read_text(encoding="utf-8"))
         self.assertNotIn("a3", self._abrir(raiz / "mia", raiz))   # terminada la semana, solo lo suyo
+
+    def test_lo_de_otras_carpetas_sale_en_una_linea_con_el_total_y_donde_verlo(self):
+        """La primera pasada que llega a hablar junta meses de cosas: 25 líneas de golpe no las lee nadie."""
+        raiz, _marca = self._raiz_con_cajas("mia", *(f"a{n}" for n in range(9)))
+        sal = self._abrir(raiz / "mia", raiz)
+        self.assertNotIn("✗ R2 a", sal)
+        otras = [l for l in sal.splitlines() if "a0" in l or "otras carpetas" in l]
+        self.assertEqual(len(otras), 1, sal)
+        self.assertRegex(otras[0], r"Hay \d+ cosa\(s\) por arreglar .* y 6 más\)")
+        self.assertIn("estructura.py revisar --todas", otras[0])
+        self.assertIn("✗ R2 mia", sal)                      # lo de la carpeta de la sesión se sigue viendo entero
 
     def test_los_hooks_esperan_lo_que_cada_uno_puede_tardar(self):
         import estructura_orden as O
