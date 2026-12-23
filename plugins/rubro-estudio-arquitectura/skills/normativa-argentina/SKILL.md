@@ -28,7 +28,7 @@ normas municipales o provinciales, porque varían por jurisdicción y se actuali
 | Necesita | Cómo verificar | Si falta |
 |---|---|---|
 | Los PDFs oficiales de la normativa de la jurisdicción de la obra | Buscalos en el sitio oficial del municipio, del colegio profesional o del ente normativo | La skill te dice dónde conseguirlos y no responde sobre ese nivel de norma |
-| `pdf` o `markitdown` (para leer PDFs largos) | Escribí `/pdf` o `markitdown --version` en la terminal de Claude Code | Instalá la skill `pdf` o `markitdown` (ya incluida en el kit `base-segura`) |
+| `markitdown` (para leer PDFs largos) | Pedile a Claude «¿tenés la skill markitdown?» | Viene en el paquete `base-segura` del kit. Si además tenés la skill de PDF de Anthropic (`anthropic-skills:pdf`), también sirve |
 
 Si tenés los PDFs en Google Drive, podés compartir el enlace de descarga o pegarlos en la conversación.
 
@@ -75,7 +75,7 @@ Reglamento de Edificación y Código Urbano/Urbanístico del municipio donde est
 
 ## Qué hace la skill con los PDFs que le compartís
 
-1. Lee el PDF usando `pdf` o `markitdown`.
+1. Lee el PDF con `markitdown` (o con `anthropic-skills:pdf`, si está).
 2. Busca los artículos, secciones o tablas relevantes a tu pregunta.
 3. Devuelve la respuesta con:
    - Cita textual del artículo o sección

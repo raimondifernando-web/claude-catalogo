@@ -1,7 +1,8 @@
 ---
 name: achicar-datos-grandes
 description: >
-  Usala cuando una herramienta, API o consulta devuelve datos enormes (más de ~20.000 caracteres
+  Usala ANTES de abrir un archivo de datos grande: cuando la app avisa que un resultado era demasiado
+  largo y lo guardó («Output too large», «saved to»), o cuando vas a bajar o consultar datos enormes (más de ~20.000 caracteres
   de JSON, tablas, filas de Meta Ads, Google Ads, ERP/CRM, Shopify, Clarity, catálogos o logs) y
   hay que leerlos o calcular con ellos. Los recodifica sin perder ni una fila (Headroom, modo
   sin pérdida) para gastar menos tokens. No sirve para código ni texto corrido.

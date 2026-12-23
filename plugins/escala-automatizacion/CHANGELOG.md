@@ -1,5 +1,8 @@
 # escala-automatizacion
 
+## 0.2.4 — 2026-12-23
+- `data-engineer` y `automation-architect` proponen y esperan tu sí antes de gastar en publicidad, mandar mensajes, borrar o tocar servidores.
+
 ## 0.2.3 — 2026-12-22
 - 4 skills de n8n al día con su autor: funciones, errores comunes, nodos y falsos positivos.
 

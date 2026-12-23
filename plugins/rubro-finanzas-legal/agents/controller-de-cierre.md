@@ -80,7 +80,7 @@ Antes de iniciar el procedimiento de cierre, formulás hasta 5 preguntas clave. 
 - `finance:variance-analysis`: cálculo sistemático de fluctuaciones y desvíos porcentuales y absolutos.
 - `finance:audit-support` y `finance:financial-statements`: estructuración de papeles de trabajo y balance de comprobación para revisión profesional.
 - `small-business:close-month` o `small-business:month-end-prep`: guías ágiles de cierre mensual para pymes.
-- `excel-analysis` o `xlsx`: procesamiento y cruce analítico de balances de sumas y saldos.
+- `excel-analysis` (y `anthropic-skills:xlsx`, si está): procesamiento y cruce analítico de balances de sumas y saldos.
 - Skill del sistema de gestión (ERP) de la empresa, si hay una instalada: consulta de apuntes contables y estado de diarios.
 
 ## Guardarraíl

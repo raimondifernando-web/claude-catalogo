@@ -1,5 +1,8 @@
 # rubro-estudio-arquitectura
 
+## 0.14.13 — 2026-12-23
+- `normativa-argentina`: corregido qué skill lee los PDF y de qué paquete viene.
+
 ## 0.14.12 — 2026-12-22
 - `pricing` y `social` al día con su autor (límites por plataforma, carruseles y video corto).
 
