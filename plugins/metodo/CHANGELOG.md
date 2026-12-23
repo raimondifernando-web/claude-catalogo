@@ -11,6 +11,7 @@
 - **Guías de Gemini:** Google las mudó de dirección; el radar vuelve a encontrarlas.
 - **Vigía:** si ese día no pudo mirar GitHub, reintenta al día siguiente en vez de esperar una semana. Y avisa cuando una pieza copiada apunta a una carpeta que no existe en su origen.
 - **«Poner todo al día» ya no falla callado (Mac):** si se corta, tarda más de 30 minutos o no puede empezar, te lo dice al abrir la próxima sesión. Tampoco queda trabado después de un reinicio.
+- **Notas que ya tenías (Windows):** mientras Claude las reconocía en segundo plano, Windows no dejaba mover ni renombrar tu carpeta de Claude. Ya no pasa.
 
 ## 0.91.0 — 2026-12-23
 **La nota de «por dónde seguíamos» se muestra sola, siempre que la haya escrito Claude en tu computadora.** Llega solo con el paquete.
