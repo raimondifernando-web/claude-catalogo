@@ -309,6 +309,7 @@ class TodosDicenLoMismo(Base):
         self.assertIn(TEXTO_18, guia.texto_actual())
         self.assertIn(TEXTO_18, radar.excepcion_18())
 
+    @mock.patch.dict(os.environ, {"FORMA_RESPUESTA": "1"})   # quien lo tenga apagado en su computadora también puede correr la prueba
     def test_recordatorio_de_forma(self):
         self.assertNotIn("Salvo", correr("forma-respuesta.py").stdout)
         self.guardar(26, "terminá con un resumen de tres líneas")

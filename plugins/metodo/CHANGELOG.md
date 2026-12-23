@@ -9,6 +9,7 @@
 - **Cuando termina una sesión hija:** el aviso que ordena la respuesta tardaba más de lo permitido en computadoras con muchas sesiones y se perdía. Ahora llega.
 - **Pegar un texto enorme** ya no demora el mensaje.
 - **Guías de Gemini:** Google las mudó de dirección; el radar vuelve a encontrarlas.
+- **«Poner todo al día» ya no falla callado (Mac):** si se corta, tarda más de 30 minutos o no puede empezar, te lo dice al abrir la próxima sesión. Tampoco queda trabado después de un reinicio.
 
 ## 0.90.0 — 2026-12-22
 **Cuando salga un modelo nuevo de Claude, podés recibir una propuesta de qué cambiar en tus instrucciones.** Viene **apagado**: gasta tu saldo de la API y manda tus archivos de instrucciones, así que lo prendés vos. [manual-ok: gasta el saldo de la persona y manda sus archivos; lo decide ella]

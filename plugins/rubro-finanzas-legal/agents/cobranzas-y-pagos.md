@@ -83,7 +83,7 @@ Administración de [Nombre de la Empresa]
 - `small-business:ap-processor`: verificación de comprobantes de compra y reglas de control documental (si está disponible; si no, método de este archivo).
 - `small-business:pay-the-bills`: estructuración de la propuesta y calendario de pagos a proveedores.
 - `small-business:invoice-chase`: plantillas y secuencias de recordatorios de cobranza profesionales.
-- `excel-analysis` o `xlsx`: procesamiento de planillas de subdiarios, mayores de clientes y proveedores.
+- `excel-analysis` (y `anthropic-skills:xlsx`, si está): procesamiento de planillas de subdiarios, mayores de clientes y proveedores.
 - Skill del sistema de gestión (ERP) de la empresa, si hay una instalada: consulta de facturas de clientes, proveedores y estado de pagos.
 
 ## Guardarraíl
