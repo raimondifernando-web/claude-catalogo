@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.90.0 — 2026-12-22
+**Cuando salga un modelo nuevo de Claude, podés recibir una propuesta de qué cambiar en tus instrucciones.** Viene **apagado**: gasta tu saldo de la API y manda tus archivos de instrucciones, así que lo prendés vos. [manual-ok: gasta el saldo de la persona y manda sus archivos; lo decide ella]
+- **Qué hace:** compara la guía oficial del modelo con tu `CLAUDE.md`, tus recetas y tus reglas, y deja una propuesta con el texto viejo, el nuevo, el porqué y la fuente. No aplica nada.
+- **Qué cuesta:** hasta US$0,50 por guía. Una guía ya procesada no se cobra de nuevo, y si falla no reintenta sola.
+- **Qué manda:** solo esos archivos, sin las líneas con correos, teléfonos, cuentas o nombres de tu lista. Cada propuesta termina con la lista exacta de lo enviado.
+- **Para prenderlo,** en tu terminal: `guias_modelo.py --activar` (el comando completo está en `/metodo:vigia`). Se apaga con `--apagar`.
+
 ## 0.89.6 — 2026-12-22
 **«Poner todo al día» ya no te devuelve Codex a una versión vieja.** Llega solo con el paquete (en Mac; en Windows Codex se instala aparte).
 - **Antes** dejaba siempre la 0.158, de septiembre, aunque tuvieras una más nueva. Ahora hay un mínimo revisado, la 0.177.1: si tenés esa o una más nueva, no la toca; si tenés una anterior o ninguna, instala esa.

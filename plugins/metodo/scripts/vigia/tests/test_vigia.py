@@ -642,7 +642,9 @@ class TestAviso(ConHomeTemporal):
         env = entorno_hermetico(self.home, path_extra)
         env.update(env_extra or {})
         t0 = time.monotonic()
-        r = subprocess.run([sys.executable, str(ruta)], input=entrada, env=env, capture_output=True, text=True, timeout=30)
+        # aviso.py lee su entrada hasta el final: sin entrada propia hereda la de quien corre las pruebas y, si esa
+        # queda abierta (una corrida en segundo plano), espera para siempre. Por eso acá siempre va una, aunque vacía.
+        r = subprocess.run([sys.executable, str(ruta)], input=entrada or "", env=env, capture_output=True, text=True, timeout=30)
         return r, time.monotonic() - t0
 
     def test_apagado_por_archivo(self):
@@ -776,12 +778,12 @@ class TestAviso(ConHomeTemporal):
             # lo que quedó adentro; el detector sobrevive solo si salió del job (BREAKAWAY).
             padre = subprocess.Popen(
                 [sys.executable, "-c", LANZADOR_EN_JOB, str(AVISO_PY)], env=env,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
         else:
             padre = subprocess.Popen(
                 [sys.executable, str(AVISO_PY)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                start_new_session=True,
+                stdin=subprocess.DEVNULL, start_new_session=True,
             )
         _, err = padre.communicate(timeout=10)
         if ES_WINDOWS and padre.returncode == 3:
@@ -814,7 +816,7 @@ class TestAviso(ConHomeTemporal):
             comando = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
             env = entorno_hermetico(self.home)
             env["CLAUDE_PLUGIN_ROOT"] = str(destino)
-            r = subprocess.run(["bash", "-c", comando], env=env, capture_output=True, text=True, timeout=30)
+            r = subprocess.run(["bash", "-c", comando], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "")  # primera vez: no hay nada que decir
         e = self.esperar_ultima_corrida()
@@ -1000,7 +1002,7 @@ class TestConfigDir(ConHomeTemporal):
             env = entorno_hermetico(self.home)
             env["CLAUDE_CONFIG_DIR"] = str(config)
             (config / "vigia" / "apagado").write_text("", encoding="utf-8")
-            r = subprocess.run([sys.executable, str(AVISO_PY)], env=env, capture_output=True, text=True, timeout=30)
+            r = subprocess.run([sys.executable, str(AVISO_PY)], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
             self.assertEqual((r.returncode, r.stdout), (0, ""))
             self.assertFalse((config / "vigia" / "lanzamiento.json").exists())
 
@@ -1024,7 +1026,7 @@ class TestAvisoCasosBorde(ConHomeTemporal):
         solo.mkdir()
         shutil.copy(str(AVISO_PY), str(solo / "aviso.py"))  # sin vigia.py al lado
         r = subprocess.run([sys.executable, str(solo / "aviso.py")], env=entorno_hermetico(self.home),
-                           capture_output=True, text=True, timeout=30)
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0)
         self.assertIn("no se pudo lanzar", json.loads(r.stdout)["systemMessage"])
         marca = json.loads((self.dir_vigia / "lanzamiento.json").read_text(encoding="utf-8"))
