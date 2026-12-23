@@ -3,12 +3,15 @@
 from contextlib import redirect_stdout
 from datetime import date, timedelta
 import io
+import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -45,9 +48,6 @@ class Base(unittest.TestCase):
         self.td = self._td.name
         self._env = os.environ.get("CLAUDE_PLUGIN_DATA")
         os.environ["CLAUDE_PLUGIN_DATA"] = str(Path(self.td) / "estado")
-        iso = date.today().isocalendar()
-        (Path(self.td) / "estado").mkdir()
-        (Path(self.td) / "estado" / "semana-revisar.txt").write_text(f"{iso[0]}-W{iso[1]:02d}", encoding="utf-8")
 
     def tearDown(self):
         if self._env is None:
@@ -173,23 +173,88 @@ class TestAviso(Base):
 
 
 class TestSemanal(Base):
-    def test_la_pasada_semanal_solo_atiende_la_carpeta_de_la_sesion(self):
+    def _raiz_con_cajas(self, *nombres):
         raiz = Path(self.td) / "Proyectos"
-        raiz.mkdir()
-        mia = raiz / "mia"
-        mia.mkdir()
-        subprocess.run(["git", "init", "-q"], cwd=mia, check=True)
-        ajena = raiz / "ajena"
-        ajena.mkdir()
-        subprocess.run(["git", "init", "-q"], cwd=ajena, check=True)
-        (ajena / "CLAUDE.md").write_text("# Ajena\n" + "Regla.\n" * 420, encoding="utf-8")
-        (Path(self.td) / "estado" / "semana-revisar.txt").unlink()   # primera sesión de la semana: recorre todo
+        for n in nombres:
+            (raiz / n).mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=raiz / n, check=True)
+        return raiz
+
+    def _abrir(self, caja, raiz):
         buf = io.StringIO()
         with redirect_stdout(buf):
-            estructura.comando_revisar(carpeta_arg=str(mia), aviso=True, raiz_arg=str(raiz))
-        sal = buf.getvalue()
-        self.assertNotIn("[R3:ajena]", sal)                 # no manda a arreglar lo de otra carpeta
-        self.assertIn("en otras carpetas", sal)
+            estructura.comando_revisar(carpeta_arg=str(caja), aviso=True, raiz_arg=str(raiz))
+        return buf.getvalue()
+
+    def test_al_abrir_solo_se_mira_la_carpeta_de_la_sesion(self):
+        """El resto lo mira la pasada semanal, aparte: un hook que recorre todo pasa los 15 segundos y la app descarta lo que dijo."""
+        raiz = self._raiz_con_cajas("a1", "mia")
+        real, vistas = estructura.revisar_caja, []
+        with mock.patch.object(estructura, "revisar_caja", lambda c, *a, **k: vistas.append(c.name) or real(c, *a, **k)):
+            sal = self._abrir(raiz / "mia", raiz)
+        self.assertEqual(vistas, ["mia"])
+        self.assertIn("✗ R2 mia", sal)
+        self.assertNotIn("a1", sal)
+
+    def test_abrir_en_una_subcarpeta_revisa_la_caja_que_la_contiene(self):
+        raiz = self._raiz_con_cajas("mia")
+        (raiz / "mia" / "src" / "x").mkdir(parents=True)
+        (raiz / "sin-nada" / "sub").mkdir(parents=True)
+        self.assertIn("✗ R2 mia", self._abrir(raiz / "mia" / "src" / "x", raiz))
+        self.assertIn("✗ R2 sin-nada", self._abrir(raiz / "sin-nada" / "sub", raiz))
+
+    def test_una_carpeta_de_afuera_recibe_lo_suyo(self):
+        raiz = self._raiz_con_cajas("a1")
+        afuera = Path(self.td) / "afuera"
+        afuera.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=afuera, check=True)
+        self.assertIn("✗ R2 afuera", self._abrir(afuera, raiz))
+        (Path(self.td) / "CLAUDE.md").write_text("# La carpeta personal\n", encoding="utf-8")
+        (Path(self.td) / "suelta").mkdir()
+        self.assertIn("✗ R2 suelta", self._abrir(Path(self.td) / "suelta", raiz))   # nunca sube hasta la carpeta personal
+
+    def test_la_revision_de_la_semana_es_una_linea_con_el_total_y_donde_verlo(self):
+        """La primera pasada que llega a hablar junta meses de cosas: 25 líneas de golpe no las lee nadie."""
+        raiz = self._raiz_con_cajas(*(f"a{n}" for n in range(9)))
+        (raiz / "a3" / "CLAUDE.md").write_text("# A3\n" + "Regla.\n" * 420, encoding="utf-8")
+        lineas = estructura.revision_de_la_semana(raiz)
+        self.assertEqual(len(lineas), 1)
+        self.assertRegex(lineas[0], r"Hay \d+ cosa\(s\) por arreglar y [1-9]\d* aviso\(s\) en tus carpetas \(«a0», «a1», «a2» y 6 más\)")
+        self.assertIn("estructura.py revisar --todas", lineas[0])
+
+    def test_lo_que_se_decidio_no_hacer_no_vuelve_a_contarse(self):
+        import estructura_consejo as C
+        raiz = self._raiz_con_cajas("a1")
+        (raiz / "a1" / "CLAUDE.md").write_text("# A1\n" + "Regla.\n" * 420, encoding="utf-8")
+
+        def avisos():
+            return int(re.search(r"y (\d+) aviso", estructura.revision_de_la_semana(raiz)[0]).group(1))
+        antes = avisos()
+        memoria = C.cargar()
+        C.anotar_visto("R3:a1", 421, memoria, date.today() - timedelta(days=30))
+        C.guardar(memoria)
+        self.assertEqual(avisos(), antes)
+        C.descartar("R3:a1")
+        self.assertEqual(avisos(), antes - 1)
+
+    def test_una_carpeta_rota_no_tapa_a_las_demas(self):
+        raiz = self._raiz_con_cajas("a1", "a2")
+        real = estructura.revisar_caja
+
+        def revisar(c, *a, **k):
+            if c.name == "a1":
+                raise PermissionError(13, "sin permiso")
+            return real(c, *a, **k)
+        with mock.patch.object(estructura, "revisar_caja", revisar):
+            linea = estructura.revision_de_la_semana(raiz)[0]
+        self.assertIn("No se pudo mirar: «a1» (el motivo", linea)
+        self.assertIn("(«a2»)", linea)
+
+    def test_el_aviso_y_la_pasada_van_en_hooks_separados(self):
+        hooks = json.loads((Path(estructura.__file__).parent.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        for que in ("revisar --aviso", "orden-semanal"):
+            cuantos = [h for g in hooks["SessionStart"] for h in g["hooks"] if f'estructura.py" {que}' in h["command"]]
+            self.assertEqual(len(cuantos), 1, que)
 
     def test_copias_de_terceros_no_dan_consejos(self):
         c = Path(self.td) / "sandbox" / "repo-ajeno"
