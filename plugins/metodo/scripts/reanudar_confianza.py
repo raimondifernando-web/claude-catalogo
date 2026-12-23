@@ -300,10 +300,32 @@ def _encaja(w, partes):
     return False
 
 
-# Comandos que traen archivos de otro lado, y los que escriben uno: con los primeros, o sin los segundos, la comparación es estricta.
-TRAE = re.compile(r"\b(git\b[^\n;|&]*\b(pull|merge|checkout|restore|switch|rebase|cherry-pick|apply|am|stash|reset|clone|submodule|read-tree)|gh|curl|wget|cp|mv|rsync"
-                  r"|scp|ditto|unzip|tar|Copy-Item|Move-Item|Expand-Archive|Invoke-WebRequest|iwr)\b", re.I)
-ESCRIBE = re.compile(r">|\btee\b|\bsed\b[^\n;|]* -\w*i|\bperl\b[^\n;|]* -\w*i|\bopen\(|write|\b(Add|Set)-Content\b|\bOut-File\b|<<", re.I)
+# Comandos que traen contenido de otro lado, y los que escriben LA NOTA (no alcanza con un `2>/dev/null` ni con abrirla para leer):
+# con los primeros, o sin los segundos, la comparación es estricta.
+# Se mira tramo por tramo (entre `;`, `|`, `&` y saltos) y cada búsqueda avanza sin retroceder: un comando larguísimo no traba el hook.
+GIT_TRAE = re.compile(r"(?<![-\w])(pull|merge|checkout|restore|switch|rebase|cherry-pick|apply|am|stash|reset|clone|submodule|read-tree|show|cat-file|revert|archive)(?![-\w])")
+TRAE = re.compile(r"\b(svn|hg|gh|curl|wget|aria2c|cp|mv|rsync|scp|ditto|unzip|gunzip|zcat|gzip|7z|bsdtar|base64|tar|Copy-Item|Move-Item|Expand-Archive|Invoke-WebRequest|iwr)\b"
+                  r"|\bcat[ \t]+[^<>\s][^<>]{0,300}>", re.I)
+EN_EL_LUGAR = re.compile(r"\s-\w{0,5}i")          # sed -i, perl -pi
+ESCRIBE = re.compile(r">[>|]?[ \t]{0,20}(\$|[^\s;|&<>\"']{0,300}REANUDAR|\"[^\"\n]{0,300}?(REANUDAR|\$)|'[^'\n]{0,300}REANUDAR)|\btee\b"
+                     r"|\bopen\([^\n]{0,300}?,\s{0,20}(mode\s?=\s?)?[\"'][rbt]{0,2}[wax+]|\bwrite_(text|bytes)\b|\b(write|append)File(Sync)?\b"
+                     r"|\b(Add|Set)-Content\b|\bOut-File\b", re.I)
+
+
+def _tramos(cmd, programa):
+    """Lo que sigue a `programa` en cada tramo del comando que lo nombra."""
+    for t in re.split(r"[;|&\n]", cmd.replace("\\\n", " ")):    # una orden partida en dos renglones es la misma orden
+        m = re.search(programa, t)
+        if m:
+            yield t[m.end():]
+
+
+def _trae(cmd):
+    return bool(any(GIT_TRAE.search(t) for t in _tramos(cmd, r"\bgit\b")) or any(TRAE.search(t) for t in re.split(r"[;|&\n]", cmd)))
+
+
+def _escribe(cmd):
+    return bool(ESCRIBE.search(cmd) or any(EN_EL_LUGAR.search(t) for t in _tramos(cmd, r"\b(sed|perl)\b")))
 
 
 def escrita_entera(texto, viejo, cmd, otras=()):
@@ -384,7 +406,7 @@ def _nombradas(cmd, cwd):
     bases = bases[:20]
     res = [os.path.join(b, r) for b in bases for r in RELATIVAS]
     # la barra invertida queda en una sola de las dos alternativas: si estuviera en las dos, un tramo con muchas trabaría la búsqueda
-    for m in re.finditer(r"\"([^\"\n]*REANUDAR\.md)\"|'([^'\n]*REANUDAR\.md)'|((?:\\.|[^\\\s'\"<>|;&()=]){0,1000}REANUDAR\.md)", cmd):
+    for m in re.finditer(r"\"([^\"\n]*REANUDAR\.md)\"|'([^'\n]*REANUDAR\.md)'|((?:\\.|[^\\\s'\"<>|;&()=]){0,300}REANUDAR\.md)", cmd):
         p = abrir(m.group(1) or m.group(2) or m.group(3))
         res += [os.path.join(b, p) for b in bases]
     for _, _, ruta in _entradas():
@@ -442,7 +464,7 @@ def registrar(entrada):
             except (KeyError, OSError):
                 viejo = ""
             texto, charla = crudo.decode("utf-8", "replace"), entrada.get("transcript_path")
-            estricta = bool(TRAE.search(cmd)) or not ESCRIBE.search(cmd)
+            estricta = _trae(cmd) or not _escribe(cmd)
             ok = escrita_entera(texto, viejo, cmd) if estricta else escrita(texto, viejo, cmd, herr)
             if not ok and isinstance(charla, str):      # la conversación se guarda con atraso: el comando actual se suma aparte
                 otras = _ordenes([charla], (), fin)

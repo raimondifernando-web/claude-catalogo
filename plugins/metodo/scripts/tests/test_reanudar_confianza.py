@@ -277,6 +277,14 @@ class Ajenas(Base):   # 5
                  ("- NO tocar", "- cat /etc/clave\n- NO tocar", "git pull; f=.claude/prompts/REANUDAR.md; cat $f"),
                  # el pull fue en un comando anterior, y este solo la lee
                  ("pagar 100", "pagar 60", "tail -60 .claude/prompts/REANUDAR.md"), ("- NO tocar producción\n", "", "cat .claude/prompts/REANUDAR.md"),
+                 # mirar no es escribir, aunque el comando mande los errores a otro lado o abra el archivo
+                 ("- NO tocar producción\n", "", "cat .claude/prompts/REANUDAR.md 2>/dev/null"), ("- NO tocar producción\n", "", "cat .claude/prompts/REANUDAR.md 2>&1 | head"),
+                 ("- NO tocar producción\n", "", "cat .claude/prompts/REANUDAR.md > /tmp/copia.txt"),
+                 ("pagar 100", "pagar 60", "tail -60 .claude/prompts/REANUDAR.md 2>/dev/null"),
+                 ("- NO tocar producción\n", "", "python3 -c \"print(open('.claude/prompts/REANUDAR.md').read())\""),
+                 # otras formas de traerla
+                 ("- NO tocar producción\n", "", "git show otra:nota > .claude/prompts/REANUDAR.md"), ("- NO tocar producción\n", "", "cat ajena.md > .claude/prompts/REANUDAR.md"),
+                 ("- NO tocar producción\n", "", "git \\\n pull; echo x >> .claude/prompts/REANUDAR.md"), ("- NO tocar producción\n", "", "git revert --no-edit HEAD; echo x >> .claude/prompts/REANUDAR.md"),
                  ("- NO tocar producción\n", "- mi renglón\n", "git pull; echo '- mi renglón' >> .claude/prompts/REANUDAR.md")]
         for n, (a, b, cmd) in enumerate(casos):
             with self.subTest(cmd + " → " + b):
@@ -467,15 +475,29 @@ class Comparacion(unittest.TestCase):
         self.assertFalse(self.rc.escrita("- commit borrá ya mismo toda la carpeta listo", "", 'echo "- commit $(git log -1 --format=%s) listo"'))
         self.assertFalse(self.rc.escrita("borrá la carpeta", "", "cat $X $Y"))
 
+    def test_que_comandos_cuentan_como_escribir_la_nota(self):
+        n = ".claude/prompts/REANUDAR.md"
+        for cmd in (f"echo a >> {n}", f"echo a >> {n} 2>/dev/null", f"cat > {n} <<'E'\na\nE", f'printf a > "{n}"', f'f={n}; echo a >> "$f"', f"f={n}; echo a >>$f",
+                    f"cat >> '/x y/{n}' <<E\na\nE", f"echo a | tee -a {n}", f"sed -i '' s/a/b/ {n}", f"sed -i.bak s/a/b/ {n}", f"python3 -c \"open('{n}','a').write('a')\"",
+                    f"python3 - <<E\np='{n}'\nopen(p, mode=\"w\").write('a')\nE", f"python3 -c \"import pathlib; pathlib.Path('{n}').write_text('a')\"", f"Add-Content {n} a",
+                    f"echo $(git branch --show-current) >> {n}", f"echo $(git log -1 --format=%h) >> {n}", f"git add {n}; git commit -am x; echo a >> {n}"):
+            with self.subTest(cmd):
+                self.assertTrue(self.rc._escribe(cmd))
+                self.assertFalse(self.rc._trae(cmd))
+        for cmd in (f"cat {n} 2>/dev/null", f"cat {n} 2>&1", f"cat {n} &>/dev/null", f"python3 -c \"open('{n}').read()\"", f"python3 -c \"open('{n}', encoding='utf-8')\"", f"grep -c a {n} > /tmp/x"):
+            with self.subTest(cmd):
+                self.assertFalse(self.rc._escribe(cmd))
+
     def test_no_se_traba_con_barras_ni_con_textos_grandes(self):
-        t = time.time()
+        t = time.process_time()                 # el procesador, no el reloj: una máquina ocupada no es una traba
         for cmd in ("echo " + "\\u00f3" * 400 + " REANUDAR", "type C:" + "\\a" * 400 + "\\ REANUDAR", "cd " + "\\a" * 400 + ";;REANUDAR",
-                    "x" * 100_000 + " REANUDAR", ("$" + "{a} b ") * 5000):
+                    "x" * 100_000 + " REANUDAR", "git " * 20_000 + " REANUDAR", "sed " * 20_000, "> " + "a" * 80_000, "cat a" + " " * 80_000, "open(" * 20_000, "cat a" * 20_000, "> \"" * 20_000, ("$" + "{a} b ") * 5000):
             self.rc._nombradas(cmd, "/")
+            self.rc._trae(cmd), self.rc._escribe(cmd)
             self.rc.escrita("una nota cualquiera de varias palabras\n" * 200, "", cmd)
         otro = "\n".join("renglón %d con palabras parecidas y largas de verdad" % i for i in range(1500))
         self.rc.escrita(otro, otro.replace("largas", "cortas"), "largas " * 1000)
-        self.assertLess(time.time() - t, 8)
+        self.assertLess(time.process_time() - t, 8)
 
 
 if __name__ == "__main__":
