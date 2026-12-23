@@ -6,6 +6,7 @@
 #    confirmar nada (sin internet), también queda dicho: nunca deja de actualizar en silencio. Se apaga creando <config de Claude>/metodo/al-dia.apagado.
 D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/metodo"; mkdir -p "$D" 2>/dev/null || exit 0
 S="$(cd "$(dirname "$0")" && pwd)/al-dia.sh"; R="$D/al-dia.resultado"; L="$D/al-dia.corriendo"; V="$D/al-dia.visto"
+for F in "$R" "$V" "$D/al-dia.aviso.visto" "$D/al-dia.sin-apple" "$D/al-dia.sin-confirmar" "$D/al-dia.ultimo"; do [ -L "$F" ] && rm -f "$F"; done   # un enlace ahí pisaría otro archivo
 if [ -f "$R" ] && ! grep -q '^ok ' "$R" && [ "$R" -nt "$V" -o ! -f "$V" ]; then
   echo "Puesta al día automática: $(head -1 "$R" | tr -d '\000-\037\177' | cut -c1-400) Si dice ✗, avisale a Fernando."; touch "$V"
 fi
@@ -24,6 +25,8 @@ case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
       PYTHONUTF8=1 "${PYC[@]}" "$AQUI/ajustes-windows.py" && touch "$D/deny-windows.ultimo"
     fi
     exit 0 ;;
+  Darwin) ;;
+  *) exit 0 ;;
 esac
 if ! xcode-select -p >/dev/null 2>&1; then   # sin las herramientas de Apple, python3 abriría su ventana: se dice una vez por semana
   if [ -z "$(find "$D/al-dia.sin-apple" -mtime -7 2>/dev/null)" ]; then
@@ -33,8 +36,12 @@ if ! xcode-select -p >/dev/null 2>&1; then   # sin las herramientas de Apple, py
 fi
 if [ -d "$L" ]; then   # candado: si el proceso que lo tomó ya no existe, se libera
   P=$(cat "$L/pid" 2>/dev/null)
-  if { [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null; } || { [ -z "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
-    mv "$L" "$L.viejo.$$" 2>/dev/null && rm -rf "$L.viejo.$$"   # sin pid: solo si quedó viejo; mv para no borrar uno recién tomado
+  # vivo pero de otro programa: tras un reinicio, el número del que lo tomó puede ser de cualquiera
+  if { [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null; } || { [ -n "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +60 2>/dev/null)" ] && ! ps -o command= -p "$P" 2>/dev/null | grep -q al-dia; } || { [ -z "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
+    if mv "$L" "$L.viejo.$$" 2>/dev/null; then
+      if [ "$(cat "$L.viejo.$$/pid" 2>/dev/null)" = "$P" ]; then rm -rf "$L.viejo.$$"
+      else mv "$L.viejo.$$" "$L" 2>/dev/null; fi   # otra sesión lo acababa de tomar: se le devuelve
+    fi   # sin pid: solo si quedó viejo; mv para no borrar uno recién tomado
   fi
 fi
 if [ -z "$(find "$D/al-dia.ultimo" -mmin -1200 2>/dev/null)" ] && [ -f "$S" ] && mkdir "$L" 2>/dev/null; then
@@ -46,21 +53,30 @@ intentos = os.path.join(os.path.dirname(res), "al-dia.sin-confirmar")   # una l�
 def anotar(texto):                            # el aviso se ve al abrir la próxima sesión
     import tempfile
     t_fd, t_tmp = tempfile.mkstemp(dir=os.path.dirname(res), prefix=".al-dia-")
-    with os.fdopen(t_fd, "w", encoding="utf-8") as f: f.write(texto + "\n")
-    os.replace(t_tmp, res)
+    try:
+        with os.fdopen(t_fd, "w", encoding="utf-8") as f: f.write(texto + "\n")
+        os.replace(t_tmp, res)
+    except Exception:
+        os.remove(t_tmp); raise
+corto = log.replace(os.path.expanduser("~"), "~", 1)
 def fecha():
     try: return os.stat(res).st_mtime_ns
     except OSError: return None
 antes = fecha()
 if os.fork(): sys.exit(0)
 os.setsid()                                   # sin terminal: nadie puede pedir datos en la pantalla del usuario
-open(os.path.join(l, "pid"), "w").write(str(os.getpid()))   # el candado tiene dueño antes de lanzar nada
-fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600); os.fchmod(fd, 0o600)
+try:
+    with open(os.path.join(l, "pid"), "w") as f: f.write(str(os.getpid()))   # el candado tiene dueño antes de lanzar nada
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600); os.fchmod(fd, 0o600)
+except OSError as e:
+    try: anotar("no pudo empezar ✗ (%s)" % e.strerror)
+    except Exception: pass
+    import shutil; shutil.rmtree(l, ignore_errors=True); os._exit(1)
 os.dup2(os.open(os.devnull, os.O_RDONLY), 0); os.dup2(fd, 1); os.dup2(fd, 2)
 pid = os.fork()
 if pid == 0:
     os.execv("/bin/bash", ["/bin/bash", s, "--auto"])
-fin = time.time() + 1800                      # tope de 30 minutos para TODO el grupo (claude, npm, curl…)
+fin = time.monotonic() + 1800                      # tope de 30 minutos para TODO el grupo (claude, npm, curl…)
 while True:
     hecho, estado = os.waitpid(pid, os.WNOHANG)
     if hecho:
@@ -69,15 +85,15 @@ while True:
                 if os.path.exists(intentos): os.remove(intentos)
             elif estado != 0:                 # falló sin dejarlo: se rescata su última línea con ✗
                 ult = [x.strip() for x in open(log, encoding="utf-8", errors="replace") if x.lstrip().startswith("✗")]
-                anotar(ult[-1] if ult else "se cortó antes de terminar ✗ (detalle en %s)" % log)
+                anotar(ult[-1][:200] if ult else "se cortó antes de terminar ✗ (detalle en %s)" % corto)
             else:                             # terminó sin poder confirmar (sin internet): recién a los 5 intentos se dice
                 with open(intentos, "a") as f: f.write(time.strftime("%Y-%m-%d") + "\n")
                 n = sum(1 for _ in open(intentos))
                 if n % 5 == 0: anotar("hace %d intentos que no puedo buscar novedades ✗ (¿internet?)" % n)
         except Exception: pass
         break
-    if time.time() > fin:
-        try: anotar("no terminó en 30 minutos ✗ (detalle en %s)" % log)   # antes de matar: el remate se lleva también a este proceso
+    if time.monotonic() > fin:               # monotonic: el tiempo con la tapa cerrada no cuenta
+        try: anotar("no terminó en 30 minutos ✗ (detalle en %s)" % corto)   # antes de matar: el remate se lleva también a este proceso
         except Exception: pass
         signal.signal(signal.SIGTERM, signal.SIG_IGN)   # el supervisor sobrevive al aviso para poder rematar
         try: os.killpg(os.getpgid(0), signal.SIGTERM)

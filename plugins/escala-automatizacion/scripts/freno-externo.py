@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Freno de los agentes data-engineer y automation-architect de este paquete: pide tu sí antes de cambiar algo afuera.
 
-Disparador: automático — hook PreToolUse de hooks/hooks.json. Solo actúa dentro de esos dos agentes (campo `agent_type`);
-en el resto de la sesión no dice nada. Un freno en el encabezado del agente no sirve: los paquetes lo ignoran.
+Disparador: encadenado — lo llama freno-externo.sh (hook PreToolUse de hooks/hooks.json), solo dentro de esos dos agentes
+(campo `agent_type`). Un freno en el encabezado del agente no sirve: los paquetes lo ignoran.
 Prueba: plugins/metodo/scripts/tests/test_freno_externo.py
 
 Pide confirmación (`ask`) para:
 - anuncios: todo lo que no sea lectura reconocida (así, una función nueva del conector pregunta en vez de pasar);
-- mandar, responder o reenviar mensajes; borrar o cancelar; servidores; activar, editar o ejecutar flujos.
+- el resto de los conectores: cualquier nombre con un verbo que cambia, manda, publica, compra, comparte o borra. Leer, dejar
+  un borrador y crear un flujo apagado no preguntan.
 Mira el final del nombre de la herramienta: el del conector cambia de una instalación a otra.
-Límite: no ve lo que un script hace por su cuenta desde la terminal; eso lo pide el texto del agente.
+Límite: solo ve conectores. Lo que se haga desde la terminal, el navegador o el control de la pantalla lo pide el texto del
+agente, y ahí valen los permisos normales de Claude Code.
 """
 import json
 import re
@@ -20,44 +22,57 @@ ANUNCIOS_LEE = re.compile(
     r"^ads_(get_\w+|account_get_\w+|insights_\w+|library_search|log_ui_interaction|catalog_(get|list)_\w+|"
     r"catalog_event_source_get\w*|experiment_(list_tests|check_eligibility|\w+_get_test)|pixel_\w+_read|"
     r"permission_(list|preview)_\w+)$")
-MENSAJE = re.compile(r"(^|_)(send|reply|forward|boost)(_|$)")
-BORRA = re.compile(r"(^|_)(delete|trash|remove|destroy|purge|cancel|mutate)(_|$)")
-SERVIDOR = re.compile(r"(^|_)execute_(write|destructive)$|(^|_)(deploy|restart|reboot)(_|$)")
-FLUJO = re.compile(r"(^|_)(activate|publish|execute|run|trigger|test|autofix|update(_partial|_full)?)_workflow$|(^|_)activate(_|$)")
+LEE = re.compile(
+    r"^(api_|n8n_|notion_|outlook_|teams_|sharepoint_)?(get(?!_or_create)|list|search|read|retrieve|query|find|fetch|count|"
+    r"validate|describe|preview|check|explore)(_|$)|^api_post_search$|(^|_)execute_read$|"
+    r"^(outlook_)?(create|update)_(reply_|reply_all_)?draft$|^(n8n_)?create_workflow(_from_code)?$")
+CAMBIA = re.compile(
+    r"(^|_)(send|reply|forward|respond|share|invite|request|publish|unpublish|broadcast|schedule|boost|post|comment|buy|purchase|"
+    r"subscribe|call|run|execute|trigger|test|autofix|activate|deactivate|enable|disable|pause|unpause|deploy|promote|rollback|"
+    r"rolling|restart|reboot|start|stop|kill|restore|revert|install|import|create|update|edit|patch|put|replace|upsert|set|add|"
+    r"move|rename|transfer|archive|manage|duplicate|copy|upload|write|modify|delete|trash|remove|destroy|purge|prune|cancel|"
+    r"mutate|revoke|grant|authorize|clear)(_|$)")
+PIDE_BORRAR = re.compile(r"(^|_)(delete|remove|rollback|prune|truncate|activate|deactivate|publish)", re.I)
+SOLO_MIRA = {"list", "get", "read", "search"}
 
 
-def motivo(herramienta):
+def normal(accion):
+    """createCampaign, create-campaign y create_campaign son lo mismo."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", accion).lower().replace("-", "_")
+
+
+def pregunta(herramienta, entrada=None):
+    """El motivo por el que hay que preguntar, o None si se puede seguir."""
     partes = herramienta.split("__", 2)
     if len(partes) < 3 or partes[0] != "mcp" or partes[1] == "memory":
         return None
-    accion = partes[2].lower().replace("-", "_")
+    accion = normal(partes[2])
     if accion.startswith("ads_"):
-        return None if ANUNCIOS_LEE.match(accion) else "cambia algo en tus anuncios (puede gastar plata)"
-    if MENSAJE.search(accion):
-        return "manda un mensaje a otra persona"
-    if BORRA.search(accion):
-        return "borra o cancela algo"
-    if SERVIDOR.search(accion):
-        return "cambia algo en un servidor"
-    if FLUJO.search(accion):
-        return "cambia, activa o ejecuta un flujo de automatización"
+        return None if ANUNCIOS_LEE.match(accion) else "cambia algo en tus anuncios y puede gastar plata"
+    pedidos = [normal(str(entrada[k])) for k in ("action", "mode", "operation") if entrada.get(k)] if isinstance(entrada, dict) else []
+    if any(PIDE_BORRAR.search(p) for p in pedidos):
+        return "borra, activa o revierte algo"
+    if LEE.search(accion) or (pedidos and all(p in SOLO_MIRA for p in pedidos)):
+        return None
+    if CAMBIA.search(accion):
+        return "cambia, manda o borra algo fuera de esta conversación"
     return None
 
 
 def main():
-    try:
-        datos = json.load(sys.stdin)
+    try:   # en bytes: con la codificación de Windows, una comilla tipográfica rompía la lectura y el freno callaba
+        datos = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except ValueError:
         return
     if not isinstance(datos, dict) or datos.get("agent_type") not in AGENTES:
         return
     herramienta = str(datos.get("tool_name", ""))
-    m = motivo(herramienta)
+    m = pregunta(herramienta, datos.get("tool_input"))
     if m:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "ask",
-            "permissionDecisionReason": "El ayudante quiere usar «%s»: %s. Aceptá solo si lo pediste." % (herramienta.split("__", 2)[2], m),
+            "permissionDecisionReason": "El ayudante quiere usar «%s»: %s. Aceptá solo si lo pediste." % (herramienta.split("__", 2)[2][:80], m),
         }}))
 
 

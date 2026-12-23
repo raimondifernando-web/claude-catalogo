@@ -24,7 +24,7 @@ tiene_node()  { command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&
 if [ "$(uname)" != "Darwin" ]; then
   if [ "${1:-}" = "--aviso" ]; then   # se dice UNA vez, no en cada apertura
     d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/metodo"; [ -f "$d/perplexity-aviso-sistema" ] && exit 0
-    mkdir -p "$d" 2>/dev/null && : > "$d/perplexity-aviso-sistema" 2>/dev/null
+    mkdir -p "$d" 2>/dev/null && ( set -C; : > "$d/perplexity-aviso-sistema" ) 2>/dev/null
   fi
   echo "Perplexity: este plugin guarda la clave en el llavero de macOS; en otro sistema no está probado. Falta: una Mac ✗"
   [ "${1:-}" = "--aviso" ] && exit 0
