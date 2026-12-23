@@ -789,6 +789,7 @@ class TestOtraSesionALaVez(Base):
         self.assertEqual([(e["tipo"], e["estado"]) for e in O.leer_registro()], [("caja_atrasada", "aplicado"), ("ruta_movida", "aplicado")])
         self.assertEqual(_git(c, "rev-list", "--count", "HEAD..origin/main"), "0")
 
+    @unittest.skipIf(os.name == "nt", "es solo el texto del resumen, igual en todos lados; en Windows son 100 llamadas a git")
     def test_con_mucho_para_decidir_el_resumen_es_una_linea_y_dice_donde_verlo(self):
         for n in range(5):
             (self.raiz() / f"a{n}").mkdir(parents=True)

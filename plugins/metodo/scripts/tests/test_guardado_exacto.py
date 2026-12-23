@@ -19,7 +19,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_estructura_orden import Base, _atrasada, _caja, _git, O  # noqa: E402
 
-SALTO = 1 if os.name != "nt" else 10   # en Windows cada git tarda diez veces más: ahí se prueba un paso de cada diez
+# En GitHub, la batería entera corre en Linux (5 minutos). Windows y Mac son lentos y tienen 15 minutos para TODO el paquete: ahí va una
+# muestra (un paso de cada treinta) y se saltea lo que no depende del sistema. En la computadora de quien desarrolla corre todo, salvo en Windows.
+MUESTRA = os.name == "nt" or (os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform != "linux")
+SALTO = 30 if MUESTRA else 1
+igual_en_todos = unittest.skipIf(MUESTRA, "no depende del sistema: corre en Linux")
 
 
 class Escenas(Base):
@@ -120,8 +124,8 @@ class TestOtraSesionEnCadaPaso(Escenas):
             self.assertIn("AJENO", _git(c, "show", "HEAD:" + rel), "el orden le devolvió el texto viejo")
         return ver
 
-    def probar(self, que, accion, deshacer):
-        n = 1 - SALTO
+    def probar(self, que, accion, deshacer, desde=1):
+        n = (desde if MUESTRA else 1) - SALTO
         c, h, f, volver = self.foto(que, deshacer)
         if deshacer and que == "reanudar":
             f = c / ".claude/prompts/REANUDAR.md"
@@ -145,12 +149,13 @@ class TestOtraSesionEnCadaPaso(Escenas):
                 self.assertEqual(list(O.dir_estado().glob("en-curso-*")), [])
 
     def test_ruta(self):
-        for accion in (self.escribir, self.preparar, self.preparar_y_seguir, self.guardar):
-            self.probar("ruta", accion, False)
+        for desde, accion in ((3, self.escribir), (10, self.preparar), (17, self.preparar_y_seguir), (13, self.guardar)):
+            self.probar("ruta", accion, False, desde)
 
     def test_deshacer_ruta(self):
-        for accion in (self.escribir, self.preparar, self.preparar_y_seguir, self.guardar):
-            self.probar("ruta", accion, True)
+        acciones = ((3, self.escribir), (13, self.guardar), (10, self.preparar), (17, self.preparar_y_seguir))
+        for desde, accion in acciones[:2 if MUESTRA else 4]:
+            self.probar("ruta", accion, True, desde)
 
     def test_si_le_escriben_en_el_instante_del_reemplazo_se_le_devuelve(self):
         if os.name == "nt":
@@ -170,9 +175,9 @@ class TestOtraSesionEnCadaPaso(Escenas):
         self.assertEqual(_git(c, "log", "--grep=Automático"), "")
 
     def test_documento_y_reanudar(self):
-        self.probar("doc", self.escribir, False)
-        self.probar("reanudar", self.escribir, False)
-        self.probar("reanudar", self.escribir, True)
+        self.probar("doc", self.escribir, False, 14)
+        self.probar("reanudar", self.escribir, False, 20)
+        self.probar("reanudar", self.escribir, True, 26)
 
 
 class TestCorteEnCadaPaso(Escenas):
@@ -198,7 +203,7 @@ class TestCorteEnCadaPaso(Escenas):
     """)
 
     def probar(self, que, deshacer):
-        n = 1 - SALTO
+        n = (22 if MUESTRA else 1) - SALTO   # a mitad de camino, con la traba puesta
         c, h, _f, volver = self.foto(que, deshacer)
         while True:
             n += SALTO
@@ -244,7 +249,7 @@ class TestCorteEnCadaPaso(Escenas):
     def test_si_alguien_saco_la_traba_a_mano_igual_vuelve_atras(self):
         """Es lo que se hace cuando git se queja de index.lock."""
         c, h, _f, volver = self.foto("ruta")
-        n = 1 if SALTO == 1 else 12
+        n = 1 if SALTO == 1 else 22 - SALTO
         while True:
             n += SALTO
             volver()
@@ -321,6 +326,7 @@ class TestLoQueGitNoMuestra(Escenas):
         self.assertEqual(O.aplicar_uno(h)["estado"], "omitido")
         self.assertEqual((_git(c, "rev-parse", "HEAD"), (c / "CLAUDE.md").read_bytes()), antes)
 
+    @igual_en_todos
     def test_archivos_que_la_persona_le_pidio_a_git_no_mirar(self):
         for marca in ("--skip-worktree", "--assume-unchanged"):
             for tarde in (False, True):
@@ -405,6 +411,7 @@ class TestDeshacer(Escenas):
         with redirect_stdout(buf):
             return O.comando_deshacer(id_), buf.getvalue()
 
+    @igual_en_todos
     def test_saca_solo_el_arreglo_si_despues_siguieron_escribiendo(self):
         c, h, f = self.nueva("ruta")
         f.write_text("# Caja\nVer `docs/origen.md`.\n" + "\n" * 5 + "final\n", encoding="utf-8")
@@ -417,6 +424,7 @@ class TestDeshacer(Escenas):
         self.assertIn("escrito después", f.read_text(encoding="utf-8"))
         self.assertEqual(_git(c, "status", "--porcelain"), "")
 
+    @igual_en_todos
     def test_lo_deshecho_no_vuelve_nunca(self):
         c, h, f = self.nueva("ruta")
         O.ordenar(self.raiz())
@@ -426,6 +434,7 @@ class TestDeshacer(Escenas):
             self.assertIn("docs/origen.md", f.read_text(encoding="utf-8"))
         self.assertIn("ya se deshizo", self._deshacer(h["id"])[1])
 
+    @igual_en_todos
     def test_traer_lo_de_github_deshecho_no_vuelve_aunque_llegue_mas(self):
         c = _caja(self.td, "atrasada")
         _atrasada(self.td, c, "app.py")
@@ -451,6 +460,7 @@ class TestDeshacer(Escenas):
         O.ordenar(self.raiz())
         self.assertTrue((c / "mas9.py").exists())
 
+    @igual_en_todos
     def test_lo_deshecho_no_vuelve_aunque_el_reloj_retroceda(self):
         c, h, f = self.nueva("ruta")
         O.ordenar(self.raiz())
@@ -464,7 +474,7 @@ class TestDeshacer(Escenas):
         """Lo habitual en Windows: en el disco CRLF, en git LF. Y un archivo que quedó con LF en el disco."""
         for que, forma in (("ruta", b"\r\n"), ("ruta", b"\n"), ("doc", None), ("reanudar", None)):
             for sigue in (False, True):
-                if sigue and que != "ruta":
+                if (sigue and que != "ruta") or (MUESTRA and (que == "reanudar" or sigue == (forma == b"\n"))):
                     continue
                 with self.subTest(que=que, forma=forma, sigue=sigue):
                     c, h, f = self.nueva(que)
@@ -632,7 +642,7 @@ class TestCarpetaAjena(Escenas):
             self.skipTest("enlaces simbólicos no disponibles sin permisos en Windows")
         afuera = Path(self.td) / "afuera.txt"
         for nombre in ("metodo-archivo", "metodo-indice", "metodo-indice-parcial", "metodo-indice-antes", "metodo-indice-antes-parcial"):
-            for existe in (True, False):
+            for existe in (True, False)[:1 if MUESTRA else 2]:
                 with self.subTest(nombre=nombre, existe=existe):
                     afuera.unlink(missing_ok=True)
                     if existe:
@@ -768,6 +778,7 @@ class TestPasada(Escenas):
         self.assertLessEqual(len(sale.strip().splitlines()), 5)
         self.assertEqual(hook(), "")                          # se cuenta una vez
 
+    @igual_en_todos
     def test_lo_que_guardo_una_pasada_cortada_se_cuenta_en_la_siguiente(self):
         c, h, _f = self.nueva("ruta")
         with mock.patch.object(O, "resumen_semanal", side_effect=KeyboardInterrupt):
@@ -834,6 +845,7 @@ class TestPasada(Escenas):
             self.assertEqual(self.abrir(), "")
         self.assertEqual(lanza.call_count, 0)
 
+    @igual_en_todos
     def test_un_arreglo_que_falla_se_dice_y_no_frena_a_los_demas(self):
         self.nueva("ruta")
         self.nueva("ruta")
@@ -849,6 +861,7 @@ class TestPasada(Escenas):
         self.assertIn("arreglé 1 cosa", lineas[0])
         self.assertIn("No salieron 1: «ruta", lineas[0])
 
+    @igual_en_todos
     def test_pausarlo_frena_tambien_la_pasada_que_ya_empezo(self):
         self.nueva("ruta")
         self.nueva("ruta")
