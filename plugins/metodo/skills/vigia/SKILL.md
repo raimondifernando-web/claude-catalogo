@@ -6,7 +6,7 @@ description: "Revisa con criterio lo que detectó el vigía de actualizaciones: 
 # /metodo:vigia — Revisar lo que encontró el vigía
 
 El vigía tiene dos mitades:
-- **Detector** (`scripts/vigia/vigia.py` del plugin): no usa IA ni gasta tokens. Lo lanza el hook de inicio de sesión,
+- **Detector** (`scripts/vigia/vigia.py` del plugin): no usa IA ni gasta tokens (salvo las guías de modelos, que vienen apagadas; ver abajo). Lo lanza el hook de inicio de sesión,
   en segundo plano y **como mucho una vez por semana**. Compara cada pieza externa con su origen y escribe
   `~/.claude/vigia/estado.json` y `~/.claude/vigia/NOVEDADES.md`. Solo lee: no instala ni actualiza nada.
 - **Esta skill**: pone el criterio. Decide qué vale la pena, aplica lo seguro y consulta el resto.
@@ -95,6 +95,7 @@ En `estado.json` marcá cada novedad así:
 | `origen-sin-fijar` | No es una versión nueva: la pieza no declara de qué versión salió y no se puede comparar. Buscar su origen y fijarlo como `github:owner/repo//ruta@sha` |
 | Skill instalada con `npx skills` | `npx skills@<versión-auditada> update <skill>`: nunca `@latest` sin auditar |
 | MCP por `npx` | Fijar o subir `@versión` en el archivo de configuración de MCPs. Nunca leer ni mostrar `env` ni `headers` |
+| Propuesta por la guía de un modelo (`guia-modelo`) | Leer el archivo que nombra la novedad y mostrarle a la persona cada cambio con su porqué. **Nunca se aplica solo**: se edita únicamente lo que acepte, previa copia del archivo |
 | CLI de npm (`cli-npm`) | `python3 <carpeta del plugin>/scripts/vigia/actualizar_cli.py <paquete>@<versión>`, **nunca `npm i -g` suelto**: instala en el lugar oficial del programa (anotado en el perfil del vigía), saca las otras copias de ese mismo programa y verifica que quedó una sola, todo en un paso; si algo falla vuelve todo atrás y lo dice en una línea. Una versión con menos de 3 días publicada no se instala sola (por si le robaron la cuenta al autor): se espera, o se agrega `--sin-espera` solo si la persona dijo que sí a ESA versión. Nunca toca copias de Homebrew, de un proyecto o de desarrollo: si las hay, frena y se pregunta. Si responde «todavía no sé cuál usa lo que corre solo», se espera a la próxima corrida automática del vigía |
 | CLI de pipx, uv o brew | `pipx upgrade <x>` · `uv tool upgrade <x>` · `brew upgrade <x>` |
 | CLI duplicado (`cli-duplicado`: el mismo programa en más de una carpeta, red de seguridad para copias que dejó otro) | El comando de la fila «CLI de npm» con la versión más alta de la novedad: deja una sola copia. Si la novedad dice que una copia «no la instaló npm global» (por ejemplo un `npm link` de desarrollo), no se toca: se pregunta. Verificar con `which -a <programa>`: una sola línea |
@@ -110,11 +111,25 @@ Viene **prendido**. Se apaga en un paso, sin desinstalar nada:
 Apagado, el hook no avisa ni lanza nada. El perfil opcional (`~/.claude/vigia/perfil.json`) suma fuentes, como CLIs a
 vigilar; el ejemplo está en `scripts/vigia/perfil.ejemplo.json`. Sin perfil funciona igual.
 
+## Guías de modelos nuevos (viene apagado y gasta saldo)
+Cuando Anthropic publica la guía de un modelo nuevo, o cambia la de uno vigente, el vigía puede compararla con las instrucciones de la
+persona (`CLAUDE.md`, `recetas/` y `reglas-al-actuar/` de su carpeta de Claude) y dejar **una propuesta** de qué cambiar. No aplica nada.
+- **Prenderlo lo hace la persona, en su terminal:** `python3 <carpeta del plugin>/scripts/guias_modelo.py --activar`. Necesita su llave de la
+  API ya guardada (skill `usar-credito-api`). No lo prendas vos ni edites su archivo de activación: gasta su saldo y manda
+  sus archivos. La palabra que pide es una traba, no una garantía.
+- **Cuánto gasta:** hasta US$0,50 por guía, una por semana y como mucho 6 cada 30 días. La primera vez solo anota las que ya existen, sin gastar. Una guía
+  ya procesada no se cobra de nuevo; si falla, lo dice y no reintenta sola.
+- **Qué manda:** esos archivos, sin las líneas con correos, teléfonos, documentos, cuentas, claves o nombres de `metodo/nombres-prohibidos.txt`, y nunca
+  una carpeta de `metodo/sensibles.txt`. Un archivo con algo
+  con forma de clave no va. La lista exacta queda al pie de cada propuesta, en `metodo/propuestas/`. El filtro no reconoce todo: antes de
+  prenderlo, `--ensayo --guia <modelo>` muestra qué archivos irían, sin mandar nada.
+- **Apagarlo:** el mismo programa con `--apagar`.
+
 ## Qué no hace (y qué se ve desde afuera)
 - No instala nada **nuevo** sin preguntar (paso 3). Lo que actualiza solo es lo que ya estaba instalado, auditado y sin romper.
 - No edita `NOVEDADES.md`, que se regenera. En `estado.json` solo toca `estado` y `motivo` de cada novedad.
 - El detector consulta solo GitHub, npm y PyPI, sin claves propias. Para preguntar por una versión nueva nombra la
-  pieza: **esos tres sitios ven el inventario de lo instalado**, como en cualquier chequeo de actualizaciones. No
-  manda nada al consultor, a quien mantiene el catálogo ni a nadie más. Si hay `gh` con sesión iniciada, GitHub
+  pieza: **esos tres sitios ven el inventario de lo instalado**, como en cualquier chequeo de actualizaciones. Con las guías de modelos
+  prendidas, además lee la documentación oficial y manda a la API de Claude los archivos de esa sección. No manda nada al consultor, a quien mantiene el catálogo ni a nadie más. Si hay `gh` con sesión iniciada, GitHub
   además asocia las consultas a esa cuenta; se evita con `"usar_gh": false` en el perfil.
 - Si el usuario pregunta qué sale de su computadora, contestá esto mismo, sin achicarlo.

@@ -85,7 +85,7 @@ Antes de conciliar, formulás hasta 5 preguntas clave. Si no recibís respuesta,
 
 ## Skills que uso
 - `finance:reconciliation`: lógica determinística de emparejamiento de transacciones (si está disponible; si no, algoritmo de cruce local).
-- `excel-analysis` o `xlsx`: procesamiento, limpieza y cruce de datos en planillas de extractos y mayores.
+- `excel-analysis` (y `anthropic-skills:xlsx`, si está): procesamiento, limpieza y cruce de datos en planillas de extractos y mayores.
 - Skill del sistema de gestión (ERP) de la empresa, si hay una instalada: consulta de extractos bancarios y apuntes contables de tesorería.
 
 ## Guardarraíl

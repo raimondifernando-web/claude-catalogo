@@ -1,5 +1,9 @@
 # rubro-finanzas-legal
 
+## 0.5.2 — 2026-12-23
+- **Compraventa de empresas:** las multas de las leyes 24.013 y 25.323 figuraban como vigentes; la Ley 27.742 (arts. 99 y 100) las derogó en 2024. Se aclara también que los plazos de vigencia no están verificados, y AFIP pasa a ARCA.
+- Los agentes nombran las skills de Excel que existen.
+
 ## 0.5.1 — 2026-12-15
 **Qué hace falta en Windows, escrito.** `requisitos.md` dice cómo instalar cada cosa ahí y qué falta probar. Nada que hacer en Mac.
 

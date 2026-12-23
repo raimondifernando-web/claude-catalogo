@@ -1,6 +1,6 @@
 # metodo — qué cambia para vos
 
-## 0.89.7 — 2026-12-22
+## 0.92.0 — 2026-12-23
 **Una carpeta con su propio repositorio, adentro de otro, ya no se pone en el `.gitignore`.** Llega solo con el paquete; no mueve ni borra nada tuyo.
 - **Por qué:** git trata lo ignorado como descartable. Si una rama vieja guardó esa carpeta, pasar por ahí la vaciaba sin avisar, también lo no guardado. Sin ignorar, git se niega (la única excepción, rara, está en ESTRUCTURA.md).
 - **Antes** el control de estructura (R8) pedía ignorarla y daba ✗ si no lo estaba. Ahora eso está bien: ✗ solo si el repositorio de afuera la guarda.
@@ -12,6 +12,13 @@
 - **El orden automático guarda solo lo suyo.** Antes, si otra sesión trabajaba en el mismo archivo, podía guardar lo de ella o pisárselo. Ahora usa la traba de git, no hace nada si algo no está como lo leyó, y si la compu se apaga a la mitad lo termina o lo vuelve atrás. Tampoco entra en copias de programas de terceros, y con una carpeta atrasada primero trae lo de GitHub.
 - **Deshacer anda siempre:** `estructura.py deshacer` muestra la lista de arreglos (antes, según desde dónde se corría, no los encontraba) y saca solo el arreglo aunque después hayas seguido escribiendo. Lo que deshacés no vuelve a aplicarse (antes volvía a la tercera semana). Si lo que deshiciste fue traer lo de GitHub, no se trae solo aunque llegue más: te lo pregunta. Para pausar el orden: `estructura.py orden-config --apagar`; para volver, `--encender`.
 - **Si una carpeta no se puede revisar,** lo dice y sigue con las demás.
+
+## 0.90.0 — 2026-12-22
+**Cuando salga un modelo nuevo de Claude, podés recibir una propuesta de qué cambiar en tus instrucciones.** Viene **apagado**: gasta tu saldo de la API y manda tus archivos de instrucciones, así que lo prendés vos. [manual-ok: gasta el saldo de la persona y manda sus archivos; lo decide ella]
+- **Qué hace:** compara la guía oficial del modelo con tu `CLAUDE.md`, tus recetas y tus reglas, y deja una propuesta con el texto viejo, el nuevo, el porqué y la fuente. No aplica nada.
+- **Qué cuesta:** hasta US$0,50 por guía. Una guía ya procesada no se cobra de nuevo, y si falla no reintenta sola.
+- **Qué manda:** solo esos archivos, sin las líneas con correos, teléfonos, cuentas o nombres de tu lista. Cada propuesta termina con la lista exacta de lo enviado.
+- **Para prenderlo,** en tu terminal: `guias_modelo.py --activar` (el comando completo está en `/metodo:vigia`). Se apaga con `--apagar`.
 
 ## 0.89.6 — 2026-12-22
 **«Poner todo al día» ya no te devuelve Codex a una versión vieja.** Llega solo con el paquete (en Mac; en Windows Codex se instala aparte).
