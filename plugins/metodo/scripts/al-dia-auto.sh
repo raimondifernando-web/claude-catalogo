@@ -2,7 +2,8 @@
 # al-dia-auto.sh — lo llama el hook SessionStart del paquete metodo. Nunca demora el arranque:
 # 1) si la puesta al día automática dejó un aviso nuevo, lo dice una vez, en una línea;
 # 2) una vez por día corre «Poner todo al día» (al-dia.sh --auto) en segundo plano: proceso aparte, sin terminal,
-#    con tope de 30 minutos y una sola corrida a la vez. Se apaga creando <config de Claude>/metodo/al-dia.apagado.
+#    con tope de 30 minutos y una sola corrida a la vez. Si se corta, falla sin explicarse o lleva 5 intentos sin poder
+#    confirmar nada (sin internet), también queda dicho: nunca deja de actualizar en silencio. Se apaga creando <config de Claude>/metodo/al-dia.apagado.
 D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/metodo"; mkdir -p "$D" 2>/dev/null || exit 0
 S="$(cd "$(dirname "$0")" && pwd)/al-dia.sh"; R="$D/al-dia.resultado"; L="$D/al-dia.corriendo"; V="$D/al-dia.visto"
 if [ -f "$R" ] && ! grep -q '^ok ' "$R" && [ "$R" -nt "$V" -o ! -f "$V" ]; then
@@ -24,7 +25,12 @@ case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
     fi
     exit 0 ;;
 esac
-xcode-select -p >/dev/null 2>&1 || exit 0   # sin las herramientas de Apple, python3 abriría su ventana: se instalan en la llamada
+if ! xcode-select -p >/dev/null 2>&1; then   # sin las herramientas de Apple, python3 abriría su ventana: se dice una vez por semana
+  if [ -z "$(find "$D/al-dia.sin-apple" -mtime -7 2>/dev/null)" ]; then
+    echo "Puesta al día automática: no puede correr porque faltan las herramientas de Apple ✗ Avisale a quien te acompaña."; touch "$D/al-dia.sin-apple"
+  fi
+  exit 0
+fi
 if [ -d "$L" ]; then   # candado: si el proceso que lo tomó ya no existe, se libera
   P=$(cat "$L/pid" 2>/dev/null)
   if { [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null; } || { [ -z "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
@@ -33,9 +39,19 @@ if [ -d "$L" ]; then   # candado: si el proceso que lo tomó ya no existe, se li
 fi
 if [ -z "$(find "$D/al-dia.ultimo" -mmin -1200 2>/dev/null)" ] && [ -f "$S" ] && mkdir "$L" 2>/dev/null; then
   touch "$D/al-dia.ultimo"
-  /usr/bin/python3 -I - "$S" "$L" "$D/al-dia.log" <<'PY' >/dev/null 2>&1 || rm -rf "$L"
+  /usr/bin/python3 -I - "$S" "$L" "$D/al-dia.log" "$R" <<'PY' >/dev/null 2>&1 || { rm -rf "$L"; echo "no pudo arrancar en esta Mac ✗" > "$R"; }
 import os, sys, time, signal
-s, l, log = sys.argv[1:4]
+s, l, log, res = sys.argv[1:5]
+intentos = os.path.join(os.path.dirname(res), "al-dia.sin-confirmar")   # una línea por corrida que terminó sin decir nada
+def anotar(texto):                            # el aviso se ve al abrir la próxima sesión
+    import tempfile
+    t_fd, t_tmp = tempfile.mkstemp(dir=os.path.dirname(res), prefix=".al-dia-")
+    with os.fdopen(t_fd, "w", encoding="utf-8") as f: f.write(texto + "\n")
+    os.replace(t_tmp, res)
+def fecha():
+    try: return os.stat(res).st_mtime_ns
+    except OSError: return None
+antes = fecha()
 if os.fork(): sys.exit(0)
 os.setsid()                                   # sin terminal: nadie puede pedir datos en la pantalla del usuario
 open(os.path.join(l, "pid"), "w").write(str(os.getpid()))   # el candado tiene dueño antes de lanzar nada
@@ -46,8 +62,23 @@ if pid == 0:
     os.execv("/bin/bash", ["/bin/bash", s, "--auto"])
 fin = time.time() + 1800                      # tope de 30 minutos para TODO el grupo (claude, npm, curl…)
 while True:
-    if os.waitpid(pid, os.WNOHANG)[0]: break
+    hecho, estado = os.waitpid(pid, os.WNOHANG)
+    if hecho:
+        try:
+            if fecha() != antes:              # al-dia.sh dejó su propio resultado: vale ese
+                if os.path.exists(intentos): os.remove(intentos)
+            elif estado != 0:                 # falló sin dejarlo: se rescata su última línea con ✗
+                ult = [x.strip() for x in open(log, encoding="utf-8", errors="replace") if x.lstrip().startswith("✗")]
+                anotar(ult[-1] if ult else "se cortó antes de terminar ✗ (detalle en %s)" % log)
+            else:                             # terminó sin poder confirmar (sin internet): recién a los 5 intentos se dice
+                with open(intentos, "a") as f: f.write(time.strftime("%Y-%m-%d") + "\n")
+                n = sum(1 for _ in open(intentos))
+                if n % 5 == 0: anotar("hace %d intentos que no puedo buscar novedades ✗ (¿internet?)" % n)
+        except Exception: pass
+        break
     if time.time() > fin:
+        try: anotar("no terminó en 30 minutos ✗ (detalle en %s)" % log)   # antes de matar: el remate se lleva también a este proceso
+        except Exception: pass
         signal.signal(signal.SIGTERM, signal.SIG_IGN)   # el supervisor sobrevive al aviso para poder rematar
         try: os.killpg(os.getpgid(0), signal.SIGTERM)
         except Exception: pass
