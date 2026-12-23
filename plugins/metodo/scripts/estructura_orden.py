@@ -159,12 +159,13 @@ def registrar(entrada: dict):
 
 
 def leer_registro() -> list:
-    out = []
-    for f in _registros():
+    """En el orden en que se escribió, no por la hora: el reloj puede retroceder (un viaje) y lo deshecho parecería anterior."""
+    def leer(f):
+        out = []
         try:
             lineas = f.read_text(encoding="utf-8").splitlines()
         except OSError:
-            continue
+            return out
         for l in lineas:
             try:
                 e = json.loads(l)
@@ -172,7 +173,9 @@ def leer_registro() -> list:
                 continue
             if isinstance(e, dict) and e.get("id"):
                 out.append(e)
-    return sorted(out, key=lambda e: str(e.get("fecha", "")))
+        return out
+    *viejos, actual = _registros()
+    return sorted((e for f in viejos for e in leer(f)), key=lambda e: str(e.get("fecha", ""))) + leer(actual)
 
 
 def _sha_valido(sha) -> bool:
@@ -414,6 +417,15 @@ def pisaria(caja, desde, hasta):
     return pisa
 
 
+def _trajo_y_se_deshizo(caja: Path) -> bool:
+    """¿La persona deshizo un «traer lo de GitHub» y eso todavía no volvió a entrar? Entonces no se trae solo, aunque llegue más."""
+    ultimos = {e["id"]: e for e in leer_registro() if e.get("tipo") == "caja_atrasada" and e.get("caja") == str(caja)
+               and e.get("estado") in ("aplicado", "deshecho")}
+    trajo = {e["id"]: e.get("cabeza_nueva") for e in leer_registro() if e.get("estado") == "aplicado"}
+    return any(_sha_valido(trajo.get(i)) and git(caja, "merge-base", "--is-ancestor", trajo[i], "HEAD")[0] != 0
+               for i, e in ultimos.items() if e["estado"] == "deshecho")
+
+
 def _plan_al_dia(caja: Path):
     code, rama = git(caja, "branch", "--show-current")
     c2, ppal = git(caja, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
@@ -429,7 +441,13 @@ def _plan_al_dia(caja: Path):
     if sens:
         return dict(id=_id(str(caja), "aldia-sens", atras), grupo=3, tipo="caja_atrasada_sensible", caja=str(caja), nombre=caja.name, archivo=sens[0],
                     evidencia=f"la copia está {atras} cambio(s) atrás de GitHub y lo que falta traer incluye {sens[0]}, que es de los que corren solo en tu compu")
-    return dict(id=_id(str(caja), "aldia", atras), grupo=1, tipo="caja_atrasada", caja=str(caja), nombre=caja.name,
+    c6, llega = git(caja, "rev-parse", f"origin/{ppal}")
+    if c6 != 0:
+        return None
+    if _trajo_y_se_deshizo(caja):
+        return dict(id=_id(str(caja), "aldia-deshecho", llega), grupo=3, tipo="caja_atrasada_deshecha", caja=str(caja), nombre=caja.name,
+                    evidencia=f"la copia está {atras} cambio(s) atrás de GitHub, y la última vez que se trajeron lo deshiciste")
+    return dict(id=_id(str(caja), "aldia", llega), grupo=1, tipo="caja_atrasada", caja=str(caja), nombre=caja.name,
                 rama=ppal, atras=int(atras), evidencia=f"la copia está {atras} cambio(s) atrás de GitHub y no tiene nada propio sin subir")
 
 
@@ -485,8 +503,18 @@ def recuperar() -> list:
         try:
             entrada = G.recuperar(git, diario)
         except (G.NoSePudo, OSError) as e:
-            os.replace(diario, diario.with_name(diario.name.replace("en-curso", "trabado")))   # se dice una vez; queda para mirarlo
-            avisos.append(f"Un arreglo automático quedó a medias y no lo pude acomodar ({e}): los datos están en {dir_estado()}, archivo «trabado».")
+            try:
+                caja = Path(json.loads(diario.read_text(encoding="utf-8"))["caja"])
+            except (OSError, ValueError, KeyError, TypeError):
+                caja = Path("?")
+            m = re.search(r"-r(\d+)\.json$", diario.name)
+            vez = int(m.group(1)) + 1 if m else 1
+            seguir = vez < MAX_INTENTOS   # puede ser de un momento (otro programa con el archivo abierto)
+            base = re.sub(r"(-r\d+)?\.json$", "", diario.name)
+            os.replace(diario, diario.with_name(f"{base}-r{vez}.json" if seguir else base.replace("en-curso", "trabado") + ".json"))
+            avisos.append(f"Un arreglo automático quedó a medias en «{caja.name}» y no lo pude acomodar ({e}). "
+                          + ("Pruebo de nuevo al abrir otra sesión." if seguir else f"No insisto más: los datos están en {dir_estado()}, archivo «trabado».")
+                          + (f" Si git dice que esa carpeta está trabada, es por {caja / '.git' / 'index.lock'}." if (caja / ".git" / "index.lock").exists() else ""))
             continue
         if entrada and not any(e.get("commit") == entrada["commit"] and e["id"] == entrada["id"] for e in leer_registro()):
             registrar(entrada)
@@ -637,6 +665,8 @@ def pregunta_de_la_persona(hs: list) -> str:
     if t == "caja_atrasada_sensible":
         prop = "traer los cambios de GitHub a esta carpeta"
         por = f"lo que llega incluye {h['archivo']}, que puede ejecutarse solo en tu compu; por eso no lo traigo sin tu sí"
+    elif t == "caja_atrasada_deshecha":
+        prop, por = "volver a traer los cambios de GitHub", "la última vez lo deshiciste, así que no los traigo solo"
     elif t == "archivo_sensible":
         prop, por = f"crear {h['archivo']} con los permisos mínimos", "toca lo que se ejecuta solo en tu compu, por eso no lo hago sin tu sí"
     elif t == "estructura_R1":
@@ -653,13 +683,18 @@ def pregunta_de_la_persona(hs: list) -> str:
 OCUPADO = "El orden automático está trabajando ahora: probá de nuevo en un minuto."
 
 
+def _recuperar_y_decir():
+    for aviso in recuperar():
+        print(aviso)
+
+
 def comando_auto(raiz_arg=None, aplicar=False, silencioso=False) -> int:
     with traba() if aplicar else nullcontext(True) as mia:
         if not mia:
             print(OCUPADO)
             return 1
         if aplicar:
-            recuperar()
+            _recuperar_y_decir()
         return _auto(raiz_arg, aplicar, silencioso)
 
 
@@ -704,7 +739,7 @@ def comando_aplicar(id_: str, verificado_por: str, raiz_arg=None) -> int:
                 if not mia:
                     print(OCUPADO)
                     return 1
-                recuperar()
+                _recuperar_y_decir()
                 e = aplicar_uno(h, verificado_por)
             print(f"{e['estado']}: {h['evidencia']}" + (f" ({e['motivo']})" if e.get("motivo") else ""))
             return 0 if e["estado"] == "aplicado" else 1
@@ -752,7 +787,7 @@ def comando_deshacer(id_: str = None) -> int:
         if not mia:
             print(OCUPADO)
             return 1
-        recuperar()
+        _recuperar_y_decir()
         return _deshacer(id_)
 
 
@@ -807,13 +842,16 @@ def _deshacer(id_) -> int:
     return 1
 
 
-def resumen_semanal(raiz_arg=None, hs=None) -> list:
-    """3 líneas: «arreglé N cosas, nada pendiente»."""
+def hechos_de_la_semana() -> list:
     desde = (datetime.now() - timedelta(days=SEMANA)).isoformat(timespec="seconds")
     reg = [e for e in leer_registro() if e.get("fecha", "") >= desde]
-    hechos = [e for e in reg if e.get("estado") == "aplicado"]
     deshechos = {e["id"] for e in reg if e.get("estado") == "deshecho"}
-    hechos = [e for e in hechos if e["id"] not in deshechos]
+    return [e for e in reg if e.get("estado") == "aplicado" and e["id"] not in deshechos]
+
+
+def resumen_semanal(raiz_arg=None, hs=None) -> list:
+    """3 líneas: «arreglé N cosas, nada pendiente»."""
+    hechos = hechos_de_la_semana()
     raiz = Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos"
     if hs is None:
         try:
@@ -915,7 +953,7 @@ def ordenar(raiz: Path) -> list:
     """Mira las carpetas, aplica lo seguro si está encendido y devuelve el informe (0 a 3 líneas)."""
     if not aplicar_encendido() and not leer_registro():
         return []   # apagado y sin historia
-    faltan, fallos, despues, aplicados = [], [], [], 0
+    faltan, fallos, despues = [], [], []
     hs = todos(raiz, tope_segundos=TOPE_REVISAR, faltan=faltan)
     if aplicar_encendido():
         for h in sorted((x for x in hs if x["grupo"] == 1), key=_primero_traer):   # nunca el grupo 2: su verificación es una declaración
@@ -925,13 +963,13 @@ def ordenar(raiz: Path) -> list:
                 e = aplicar_uno(h)
             except Exception as err:   # uno que falla no deja a los demás sin arreglar, y se dice
                 e = dict(estado="fallo", motivo=type(err).__name__)
-            aplicados += e["estado"] == "aplicado"
             if e["estado"] == "fallo":
                 fallos.append(f"{h['nombre']} ({e['motivo']})")
             elif e["estado"] == "omitido" and not deshecho(h["id"]):
                 despues.append(f"{h['nombre']} ({e['motivo']})")
     decidir = [h for h in hs if h["grupo"] != 1]
     lineas = resumen_semanal(str(raiz), decidir)
+    aplicados = hechos_de_la_semana()   # del registro: incluye lo que guardó una pasada que se cortó antes de contarlo
     if len(decidir) > MAX_DECIDIR:   # mucho de golpe: una sola línea y dónde verlo
         lineas = [lineas[0] + " Hay cosas para decidir, sin apuro: se ven con `estructura.py auto`."]
     if aplicados:

@@ -4,6 +4,7 @@ proceso cortado en CADA paso (no en los que se nos ocurrieron)."""
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -278,8 +279,37 @@ class TestCorteEnCadaPaso(Escenas):
         subprocess.run([sys.executable, "-c", self.CORTADO, str(Path(O.__file__).parent), "30", "aplicar", json.dumps(h)], capture_output=True)
         os.replace(c, c.with_name("renombrada"))
         O._escribir(O.dir_estado() / "semana.txt", f"{O._semana()} hecho")
-        O.pasada(self.raiz())
-        self.assertIn("quedó a medias", (O.dir_estado() / "informe.txt").read_text(encoding="utf-8"))
+        for vez in range(1, O.MAX_INTENTOS + 1):
+            O.pasada(self.raiz())
+            dijo = (O.dir_estado() / "informe.txt").read_text(encoding="utf-8")
+            self.assertIn(f"quedó a medias en «{c.name}»", dijo)
+            self.assertIn("Pruebo de nuevo" if vez < O.MAX_INTENTOS else "No insisto más", dijo)
+        self.assertEqual(list(O.dir_estado().glob("en-curso-*")), [])
+        self.assertEqual(len(list(O.dir_estado().glob("trabado-*.json"))), 1)
+
+    def test_una_falla_de_un_momento_al_recuperar_se_reintenta_y_se_dice_tambien_en_los_comandos(self):
+        c, h, f = self.nueva("ruta")
+        antes = f.read_bytes()
+        G = O.G
+        real, n = G._reemplazar, 20
+        while not (c / ".git" / "metodo-indice-antes").exists():   # un corte con el índice ya cambiado
+            n += 1
+            O.recuperar()
+            subprocess.run([sys.executable, "-c", self.CORTADO, str(Path(O.__file__).parent), str(n), "aplicar", json.dumps(h)], capture_output=True)
+            self.assertLess(n, 60)
+
+        def ocupado(origen, destino):
+            if Path(destino).name == "index":
+                raise PermissionError("otro programa lo tiene abierto")
+            return real(origen, destino)
+        buf = io.StringIO()
+        with mock.patch.object(G, "_reemplazar", ocupado), redirect_stdout(buf):
+            O.comando_deshacer("noexiste")
+        self.assertIn(f"quedó a medias en «{c.name}»", buf.getvalue())
+        self.assertIn("index.lock", buf.getvalue())
+        self.assertEqual(O.recuperar(), [])                 # la vez siguiente sale
+        self.assertFalse((c / ".git" / "index.lock").exists())
+        self.assertEqual((_git(c, "status", "--porcelain"), f.read_bytes()), ("", antes))
         self.assertEqual(list(O.dir_estado().glob("en-curso-*")), [])
 
 
@@ -396,6 +426,40 @@ class TestDeshacer(Escenas):
             self.assertIn("docs/origen.md", f.read_text(encoding="utf-8"))
         self.assertIn("ya se deshizo", self._deshacer(h["id"])[1])
 
+    def test_traer_lo_de_github_deshecho_no_vuelve_aunque_llegue_mas(self):
+        c = _caja(self.td, "atrasada")
+        _atrasada(self.td, c, "app.py")
+        otro, antes = Path(self.td) / "remoto", _git(c, "rev-parse", "HEAD")
+
+        def llega(n):
+            (otro / f"mas{n}.py").write_text("x\n", encoding="utf-8")
+            _git(otro, "add", "--", f"mas{n}.py")
+            _git(otro, "commit", "-q", "-m", f"mas {n}")
+            _git(c, "fetch", "-q", "origin")
+        O.ordenar(self.raiz())
+        e = O._ultimo(next(e["id"] for e in O.leer_registro() if e["tipo"] == "caja_atrasada"))
+        self.assertEqual(self._deshacer(e["id"])[0], 0)
+        for n in range(2):
+            llega(n)
+            O.ordenar(self.raiz())
+            self.assertEqual(_git(c, "rev-parse", "HEAD"), antes)
+        h = next(h for h in O.todos(self.raiz()) if h["tipo"].startswith("caja_atrasada"))
+        self.assertEqual((h["tipo"], h["grupo"]), ("caja_atrasada_deshecha", 3))      # se pregunta, no se calla
+        self.assertIn("la última vez lo deshiciste", O.pregunta_de_la_persona([h]))
+        _git(c, "merge", "-q", "--ff-only", "origin/main")                             # lo trajo la persona: vuelve lo normal
+        llega(9)
+        O.ordenar(self.raiz())
+        self.assertTrue((c / "mas9.py").exists())
+
+    def test_lo_deshecho_no_vuelve_aunque_el_reloj_retroceda(self):
+        c, h, f = self.nueva("ruta")
+        O.ordenar(self.raiz())
+        r = O.dir_estado() / "registro.jsonl"
+        r.write_text(re.sub(r'"fecha": "\d{4}', '"fecha": "2099', r.read_text(encoding="utf-8")), encoding="utf-8")
+        self.assertEqual(self._deshacer(h["id"])[0], 0)
+        O.ordenar(self.raiz())
+        self.assertIn("docs/origen.md", f.read_text(encoding="utf-8"))
+
     def test_con_conversion_de_fin_de_linea(self):
         """Lo habitual en Windows: en el disco CRLF, en git LF. Y un archivo que quedó con LF en el disco."""
         for que, forma in (("ruta", b"\r\n"), ("ruta", b"\n"), ("doc", None), ("reanudar", None)):
@@ -487,6 +551,19 @@ class TestPasada(Escenas):
         self.assertIn("Revisión de la semana.", sale)
         self.assertLessEqual(len(sale.strip().splitlines()), 4)
         self.assertEqual(hook(), "")                          # se cuenta una vez
+
+    def test_lo_que_guardo_una_pasada_cortada_se_cuenta_en_la_siguiente(self):
+        c, h, _f = self.nueva("ruta")
+        with mock.patch.object(O, "resumen_semanal", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                O.pasada(self.raiz())
+        self.assertEqual(O._ultimo(h["id"])["estado"], "aplicado")
+        real = O.todos
+        with mock.patch.object(O, "todos", lambda *a, **k: [x for x in real(*a, **k) if x["grupo"] == 1]):   # nada más para decir
+            O.pasada(self.raiz())
+        dijo = (O.dir_estado() / "informe.txt").read_text(encoding="utf-8")
+        self.assertIn("arreglé 1 cosa", dijo)
+        self.assertIn("estructura.py deshacer", dijo)
 
     def test_varias_sesiones_juntas_corren_una_sola_pasada(self):
         with mock.patch.object(O, "ordenar", side_effect=lambda r: time.sleep(0.3) or []) as orden:
