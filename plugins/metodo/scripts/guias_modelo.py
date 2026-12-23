@@ -68,8 +68,9 @@ OMITIDA = "[línea omitida]"
 SUFIJO = "-arneses-vigia-cambios.md"
 
 RX_CORREO = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-RX_FECHA = re.compile(r"(?<![\d/.-])((19|20)\d\d[-/.]\d\d?([-/.]\d\d?)?|\d\d?[-/.]\d\d?[-/.](19|20)?\d\d)(?![-/.]?\d)")
-RX_NUMERO = re.compile(r"\+?\d[\d\s()./-]{5,}\d")       # 7 cifras o más: teléfonos, documentos, cuentas
+_MES, _DIA = r"(?:0?[1-9]|1[0-2])", r"(?:0?[1-9]|[12]\d|3[01])"
+RX_FECHA = re.compile(r"(?<![\d/.-])(?<!\d[\s)])(?:(?:19|20)\d\d[-/.]%s(?:[-/.]%s)?|%s[-/.]%s[-/.](?:19|20)?\d\d)(?![-/.]?\d)" % (_MES, _DIA, _DIA, _MES))
+RX_NUMERO = re.compile(r"\+?\d[\d\s()./*_\u2010-\u2015\u2212-]{5,}\d")       # 7 cifras o más: teléfonos, documentos, cuentas
 RX_IP = re.compile(r"\b\d{1,3}(\.\d{1,3}){3}\b")
 RX_CREDENCIAL = re.compile(r"passw|contrase|credencial|\bpass\b|(clave|llave|token|secreto?|usuario|api[_ -]?key)s?\b[^.;|]{0,30}?(\bes\b|:|=)", re.I)
 RX_CUENTA = re.compile(r"\bact_\d+|\b\d{3}-\d{3}-\d{4}\b")
@@ -196,16 +197,15 @@ def filtrar(texto, nombres, omitir_secciones=None, omitir_lineas=None):
             con_nombre |= {i for i in range(len(inicios)) if inicios[i] < m.end() and inicios[i] + len(normales[i]) >= m.start()}
     out, omitidas, nivel, bloque, cerca, sigue = [], 0, None, None, None, False
     for i, (cruda, linea) in enumerate(zip(lineas, normales)):
-        c = re.match(r"^\s*(`{3,}|~{3,})", linea)
+        # la cerca solo impide CERRAR una omisión, nunca abrirla: si está mal cerrada se omite de más, no de menos
+        c = re.match(r"^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$", linea)
         if c and cerca is None:
-            # abre solo si más abajo cierra: una cerca suelta no puede tapar los títulos que siguen
-            marca, resto = c.group(1), linea[c.end():]
-            if marca[0] not in resto and any(re.match(r"^\s*%s{%d,}\s*$" % (re.escape(marca[0]), len(marca)), l) for l in normales[i + 1:]):
-                cerca = marca
-        elif c and cerca and c.group(1)[0] == cerca[0] and len(c.group(1)) >= len(cerca):
+            if "`" not in c.group(2) or c.group(1)[0] == "~":
+                cerca = c.group(1)
+        elif c and c.group(1)[0] == cerca[0] and len(c.group(1)) >= len(cerca) and not c.group(2).strip():
             cerca = None
         titulo = None
-        if cerca is None and not c:
+        if not c:
             m = re.match(r"^ {0,3}(#{1,6})\s+(.*)", linea)
             if m:
                 titulo = (len(m.group(1)), m.group(2))
@@ -215,7 +215,7 @@ def filtrar(texto, nombres, omitir_secciones=None, omitir_lineas=None):
                 titulo = (7, linea)                          # un renglón entero en negrita hace de título
         if titulo:
             # solo un título con # cierra una sección omitida: «dato» seguido de «---» parece un título y no lo es
-            if nivel is not None and titulo[0] <= nivel and (m or nivel == 7):
+            if nivel is not None and m and cerca is None and titulo[0] <= nivel:
                 nivel = None
             if nivel is None and rx_sec and rx_sec.search(titulo[1]):
                 nivel = titulo[0]
@@ -641,6 +641,9 @@ def correr(cfg, local=None, en_seco=False, guia=None, ensayo=False, hoy=None):
                     continue
                 if len(mes) >= MAX_POR_MES:
                     r["avisos"].append("Guía de %s: espera, ya se procesaron %d en 30 días (es el tope)." % (titulo_de(slug), MAX_POR_MES))
+                    continue
+                if not estado["guias"].get(slug) and any(c.get("guia") == slug for c in estado["cobros"]):
+                    r["avisos"].append("Guía de %s: figura cobrada pero falta su registro; no se cobra de nuevo." % titulo_de(slug))
                     continue
                 if not turno.sigue():
                     r["avisos"].append("Guías de modelos: otra corrida tomó el turno; esta no gasta y se detiene.")

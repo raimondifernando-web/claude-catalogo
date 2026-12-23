@@ -211,6 +211,18 @@ class Plata(Base):
             self.assertIn("no se gasta nada", self.correr(hoy="2026-12-23")["avisos"][0])
         self.assertEqual(self.srv.pedidos, [])
 
+    def test_si_el_registro_perdio_la_ficha_no_cobra_otra_vez(self):
+        self.nuevo()
+        self.responde(self.cambio())
+        self.assertEqual(self.correr(hoy="2026-12-23")["guias"], ["opus-5-6"])
+        ruta = Path(self.cfg["estado"])
+        e = json.loads(ruta.read_text(encoding="utf-8"))
+        e["guias"].pop("opus-5-6")
+        ruta.write_text(json.dumps(e), encoding="utf-8")
+        r = self.correr(hoy="2026-12-24")
+        self.assertIn("no se cobra de nuevo", " ".join(r["avisos"]))
+        self.assertEqual(len(self.srv.pedidos), 1)
+
     def test_si_no_llego_a_la_api_no_quema_la_guia(self):
         self.nuevo()
         with mock.patch.dict(os.environ):
@@ -351,6 +363,15 @@ class LoQueSeManda(Base):
             "cerca sin cerrar": "```\nalgo\n\n## Clientes\nSECRETO\n",
             "cerca en un renglón": "```uno``` texto\n## Clientes\nSECRETO\n",
             "teléfono en pares": "Tel 341 15-55-01-01 SECRETO\n",
+            "cerca suelta y más abajo un bloque normal": "```\nalgo\n## Clientes\nSECRETO\n## Uso\n```bash\nls\n```\n",
+            "cerca sin cerrar dentro de la sección": "## Clientes\n```\n# lista\nSECRETO\n",
+            "título dentro de un bloque cerrado": "```\n## Clientes\nSECRETO\n```\n",
+            "cerca dentro de un ítem": "## Clientes\n- ```\n# lista\nSECRETO\n  ```\n",
+            "negrita y renglón con guiones debajo": "**Clientes**\n- uno\n- dato\n---\nSECRETO\n",
+            "teléfono con característica y pares": "Tel 2954 43-21-56 SECRETO\n",
+            "teléfono internacional en pares": "Tel +54 341 15-55-01 SECRETO\n",
+            "teléfono que parece fecha": "Tel 2045-67-89 SECRETO\n",
+            "teléfono con raya larga": "Tel 341 555\u20130101 SECRETO\n",
         }
         for caso, texto in casos.items():
             t, n = G.filtrar(texto + "\n", ["Estudio Zorzal", "zorzal", "Mar\u00edn"], cfg["omitir_secciones"], cfg["omitir_lineas"])
