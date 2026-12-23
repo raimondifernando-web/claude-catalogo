@@ -248,7 +248,7 @@ class TestSemanal(Base):
         with mock.patch.object(estructura, "revisar_caja", revisar):
             linea = estructura.revision_de_la_semana(raiz)[0]
         self.assertIn("No se pudo mirar: «a1» (el motivo", linea)
-        self.assertIn("(a2)", linea)
+        self.assertIn("(«a2»)", linea)
 
     def test_el_aviso_y_la_pasada_van_en_hooks_separados(self):
         hooks = json.loads((Path(estructura.__file__).parent.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
