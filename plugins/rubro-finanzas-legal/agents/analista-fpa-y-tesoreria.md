@@ -81,7 +81,7 @@ Antes de proyectar, formulás hasta 5 preguntas clave. Si no recibís respuesta,
 - `finance:variance-analysis`: cálculo metódico de desvíos presupuestarios porcentuales y absolutos.
 - `finance:financial-statements`: estructuración de estados financieros y cuadros analíticos.
 - `charlie-cfo`: criterios y metodologías de gestión financiera y tesorería para pymes.
-- `excel-analysis` o `xlsx`: modelado dinámico de flujos de fondos y tablas de sensibilidad.
+- `excel-analysis` (y `anthropic-skills:xlsx`, si está): modelado dinámico de flujos de fondos y tablas de sensibilidad.
 - `dataviz`: elaboración de gráficos de proyección de saldo de caja y alertas de runway.
 
 ## Guardarraíl

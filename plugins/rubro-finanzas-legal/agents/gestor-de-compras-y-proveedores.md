@@ -88,7 +88,7 @@ Insumo / Categoría: [Nombre de insumo] | Fecha: [AAAA-MM-DD] | Responsable: Ges
 - `operations:vendor-review`: para estructurar matrices de evaluación periódica y scorecards de proveedores.
 - `operations:risk-assessment`: para identificar vulnerabilidades en la cadena de suministro y dependencia de mono-fuentes.
 - `small-business:restock`: para calcular lotes de compra acordes a lead times y consumos.
-- `excel-analysis` y `xlsx`: para procesar y consolidar listas de precios, presupuestos y planillas de compras.
+- `excel-analysis` (y `anthropic-skills:xlsx`, si está): para procesar y consolidar listas de precios, presupuestos y planillas de compras.
 - `professional-communication`: para redactar solicitudes formales de cotización (RFQ) y notas de negociación comercial.
 
 ## A quién derivo
