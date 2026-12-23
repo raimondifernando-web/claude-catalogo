@@ -72,6 +72,19 @@ class ReglasAlActuar(unittest.TestCase):
                   "echo a\ncat ~/.claude/settings.json", "grep -n 'a\\|b' scripts/unir-a-main"):
             self.assertEqual(correr(self.cfg, bash(c)), (0, ""), c)
 
+    def test_mirar_algo_que_arranca_solo_no_frena_e_instalarlo_si(self):   # C337, en los dos sentidos
+        pl = "~/Library/LaunchAgents/local.x.plist"
+        for c in ("ls ~/Library/LaunchAgents/", "plutil -p " + pl, "cat %s | head -5" % pl, "launchctl list | grep x; cat " + pl,
+                  "launchctl print gui/501/local.x; ls " + pl, "grep -rn 'git push --force' docs", "grep -n 'radar.py ruteo' CLAUDE.md",
+                  "grep -c 'gh repo create' notas.md", "cat wrangler.toml", "grep -rn 'codex exec' .", "echo rm -rf no se usa"):
+            self.assertEqual(correr(self.cfg, bash(c)), (0, ""), c)
+        casos = ("launchctl load " + pl, "launchctl bootstrap gui/501 " + pl, "launchctl list; launchctl kickstart gui/501/x", "cp x " + pl,
+                 "plutil -convert xml1 " + pl, "plutil -p %s; plutil -replace Label -string y %s" % (pl, pl), "plutil -p -o " + pl,
+                 "plutil -insert A -string b " + pl, "cat x > " + pl, "git push --force", "rm -rf x", "echo hola; git clean -fd", "ls | xargs rm -rf",
+                 "gh repo create x --public", "codex exec hola", "python3 radar.py ruteo implementar", "vercel deploy")
+        for i, c in enumerate(casos):
+            self.assertEqual(correr(self.cfg, bash(c, sesion="i%d" % i))[0], 2, c)
+
     def test_lo_que_no_es_lectura_segura_sigue_frenando(self):
         aj, un = "~/.claude/settings.json", "scripts/unir-a-main"
         casos = [un, "python3 -I " + un, "cd /x && " + un, "echo listo; " + un, "cat x\n" + un, "ls | xargs " + un, 'cat "$(%s)"' % un,

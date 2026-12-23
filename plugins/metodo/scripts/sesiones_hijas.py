@@ -35,7 +35,19 @@ CAMPOS = frozenset({
     "sessionId", "cliSessionId", "title", "cwd", "originCwd", "worktreePath", "branch", "spawnedFrom", "isArchived",
     "lineageDetached", "lastActivityAt", "prs", "sideSessionReportOwed", "queuedSideSessionNotes", "steeredByRemoteClient",
     "postTurnSummary", "postTurnSummaryFor", "lastAssistantUuid"})
-CACHE_VERSION = 1
+CACHE_VERSION = 2   # 2: sin textos de la conversación (M3); una copia vieja no se lee y se reemplaza
+
+
+def _recortar(d):
+    """Solo los CAMPOS, y sin textos: del resumen del turno queda si existe; de los informes en cola, de qué sesión son."""
+    r = {k: v for k, v in d.items() if k in CAMPOS}
+    if "postTurnSummary" in r:
+        r["postTurnSummary"] = bool(r["postTurnSummary"])
+    if "queuedSideSessionNotes" in r:
+        notas = r["queuedSideSessionNotes"]
+        r["queuedSideSessionNotes"] = [{"sessionId": n.get("sessionId")} if isinstance(n, dict) else {}
+                                       for n in notas] if isinstance(notas, list) else []
+    return r
 
 
 def _archivo_cache():
@@ -49,17 +61,35 @@ def _leer_cache(ruta):
             d = json.load(fh)
         if d.get("v") == CACHE_VERSION and isinstance(d.get("a"), dict):
             return d["a"]
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, RecursionError):
         pass
     return {}
+
+
+def _sirve(hit, clave):
+    """¿La entrada guardada es de este archivo y tiene forma de sesión? Si está dañada se relee el original (B15)."""
+    return (isinstance(hit, list) and len(hit) == 2 and hit[0] == clave
+            and isinstance(hit[1], dict) and isinstance(hit[1].get("sessionId"), str))
+
+
+def _cerrar_permisos(ruta):
+    """Deja la copia legible solo por su dueño (0600, carpeta 0700), también la que ya existía. En Windows manda la carpeta de la persona."""
+    if os.name != "posix":
+        return
+    for camino, modo in ((os.path.dirname(ruta), 0o700), (ruta, 0o600)):
+        try:
+            if not os.path.islink(camino) and os.stat(camino).st_mode & 0o077:
+                os.chmod(camino, modo)
+        except OSError:
+            pass
 
 
 def _guardar_cache(ruta, datos):
     """Escritura atómica (varias sesiones pueden correr a la vez); si falla, no pasa nada: solo se pierde la caché."""
     tmp = f"{ruta}.{os.getpid()}.tmp"
     try:
-        os.makedirs(os.path.dirname(ruta), exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as fh:
+        os.makedirs(os.path.dirname(ruta), mode=0o700, exist_ok=True)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
             json.dump({"v": CACHE_VERSION, "a": datos}, fh, separators=(",", ":"))
         os.replace(tmp, ruta)
     except OSError:
@@ -90,13 +120,13 @@ def cargar(raiz=None, cache=None):
             continue
         clave = [st.st_mtime_ns, st.st_size]
         hit = previo.get(f)
-        if isinstance(hit, list) and len(hit) == 2 and hit[0] == clave:
+        if _sirve(hit, clave):
             d = hit[1]
         else:
             try:
                 with open(f, encoding="utf-8") as fh:
-                    d = {k: v for k, v in json.load(fh).items() if k in CAMPOS}
-            except (OSError, ValueError, AttributeError):
+                    d = _recortar(json.load(fh))
+            except (OSError, ValueError, AttributeError, RecursionError):
                 continue
             cambio = True
         if d.get("sessionId"):
@@ -104,6 +134,8 @@ def cargar(raiz=None, cache=None):
             ses.append(d)
     if usar and (cambio or len(nuevo) != len(previo)):
         _guardar_cache(ruta_cache, nuevo)
+    if usar:
+        _cerrar_permisos(ruta_cache)
     return ses
 
 

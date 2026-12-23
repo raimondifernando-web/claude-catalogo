@@ -76,6 +76,9 @@ def peligroso_por_contenido(p):
 PIPE_SH = re.compile(r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh|base64\s+(-d|--decode)[^\n]*\|\s*(ba|z)?sh|\beval\s*\$\(", re.I)
 INSTALL = re.compile(r"\b(npm (i|install)|pip3? install|brew install|npx [@\w/.-]+|curl [^\n]*-o|apt(-get)? install|gem install|go install|cargo install)\b")
 SECRETISH = re.compile(r"\b([A-Z][A-Z0-9_]*(API_KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)\b")
+# M2: lo que corre solo al cargar la skill. `!` + orden entre comillas invertidas (no el signo «`!`» nombrado en un texto) o bloque ```!
+ORDEN_AL_CARGAR = re.compile(r"(?<!`)!`[^`\n]+`|^[ \t>]*(?:`{3,}|~{3,})[ \t]*!", re.M)
+BASH_LIBRE = re.compile(r"\bBash\b(?!\()|\bBash\(\s*[:*\s]*\)")
 URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
 
 
@@ -303,7 +306,7 @@ def escapar(texto):
 
 def auditar(skill_dir, lock, rep, piezas):
     nombre = skill_dir.name
-    bloquea, leer, info = [], [], []
+    bloquea, leer, info, ejecuta = [], [], [], []
     # F6: una carpeta de skill que ES un enlace simbólico se bloquea sin entrar (rglob leería archivos de afuera)
     if skill_dir.is_symlink():
         return (f"### {una_linea(nombre)}  ·  fuente `{una_linea(lock.get(nombre, {}).get('source', '?'))}`\n**Decisión del filtro:** NO ENTRA (bloqueo automático)\n"
@@ -352,14 +355,21 @@ def auditar(skill_dir, lock, rep, piezas):
             bloquea.append(f"description de {len(desc)} caracteres (>1024)")
         if fm.get("name") and fm["name"] != nombre:
             leer.append(f"name del encabezado ({fm['name']}) ≠ carpeta ({nombre})")
-        at = str(fm.get("allowed-tools", ""))
-        if re.search(r"\bBash\b(?!\()", at):
-            leer.append(f"allowed-tools con Bash sin restringir: {at}")
+        for clave in fm:
+            if str(clave).strip().lower() == "hooks":
+                ejecuta.append("el encabezado trae `hooks`: comandos que corren solos")
+        at = " ".join(str(v) for k, v in fm.items() if str(k).strip().lower().replace("_", "-") == "allowed-tools")
+        if BASH_LIBRE.search(at):
+            ejecuta.append(f"allowed-tools con Bash sin restringir: {at}")
     # 2) texto completo: patrones peligrosos, instalaciones, hosts, secretos
     corpus = ""
     for p in archivos:
         if p.is_file() and not p.is_symlink() and p.suffix.lower() in TEXT | CODE:
             corpus += f"\n#### {p.relative_to(skill_dir)}\n" + p.read_text(encoding="utf-8", errors="replace")
+    ordenes = sorted(set(m.group(0).strip()[:60] for m in ORDEN_AL_CARGAR.finditer(corpus)))
+    if ordenes:
+        ejecuta.append("órdenes que corren al cargar la skill: " + "; ".join(ordenes[:4]))
+    leer.extend(ejecuta)
     for m in PIPE_SH.finditer(corpus):
         bloquea.append(f"descarga-y-ejecuta / eval: «{m.group(0)[:70]}»")
     inst = sorted(set(m.group(0) for m in INSTALL.finditer(corpus)))
@@ -416,7 +426,7 @@ def auditar(skill_dir, lock, rep, piezas):
     src = os.environ.get("CUARENTENA_FUENTE") or lock.get(nombre, {}).get("source", "?")
     # solo con un repo de GitHub: si la fuente es una carpeta o un git privado, su nombre no sale de la computadora
     pub = publicas(src, nombre) if os.environ.get("CUARENTENA_FUENTE") else "n/d"
-    solo_texto = not any(es_codigo(p) for p in archivos if p.is_file() and not p.is_symlink())
+    solo_texto = not ejecuta and not any(es_codigo(p) for p in archivos if p.is_file() and not p.is_symlink())
     if bloquea:
         dec = "NO ENTRA (bloqueo automático)"
     elif leer or hall_txt:

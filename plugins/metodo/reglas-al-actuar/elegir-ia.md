@@ -1,6 +1,7 @@
 ---
 herramientas: Bash|PowerShell|mcp__ccd_session__start_session
 patron: radar\.py\s+ruteo|delegar\.py|codex\s+exec|\bagy(-delegar)?\b|^mcp__ccd_session__start_session
+lecturas: pasan
 ---
 Vas a elegir o usar otra IA, modelo o sesión: texto completo de las reglas 18 y 22 del método.
 

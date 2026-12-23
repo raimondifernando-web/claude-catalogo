@@ -160,6 +160,25 @@ class ElInforme(unittest.TestCase):
     def test_una_skill_limpia_sale_limpia(self):
         self.assertIn("LIMPIA", self.informe({"notas viejas.md": "Nada raro.\n"}))
 
+    def test_lo_que_corre_al_cargar_pide_lectura_y_no_es_puro_texto(self):  # M2
+        base = "---\nname: ordenar\ndescription: Use when you need to sort notes.\n%s---\n# Ordenar\n%s\n"
+        casos = {"hooks": ("hooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: ls\n", "Texto."),
+                 "bash libre": ("allowed-tools: Bash(*)\n", "Texto."), "bash dos puntos": ("allowed-tools: Read, Bash(:*)\n", "Texto."),
+                 "bash en lista": ("allowed-tools:\n  - Read\n  - Bash(*)\n", "Texto."),
+                 "orden en linea": ("", "Estado: !`git status`"), "orden al inicio": ("", "!`ls`"), "bloque": ("", "```!\nls\n```")}
+        for nombre, (cabeza, cuerpo) in casos.items():
+            with self.subTest(nombre):
+                informe = self.informe({"SKILL.md": base % (cabeza, cuerpo)})
+                self.assertNotIn("LIMPIA", informe)
+                self.assertNotIn("puro texto", informe)
+                self.assertIn("ENTRA SOLO TRAS LECTURA", informe)
+
+    def test_nombrar_el_signo_o_un_permiso_acotado_no_ensucia(self):  # M2, sentido contrario
+        informe = self.informe({"SKILL.md": "---\nname: ordenar\ndescription: Use when you need to sort notes.\nallowed-tools: Read, Bash(git status:*)\n---\n"
+                                            "# Ordenar\nEl signo `!` incrusta: `![[nota]]`. Cuidado con `a != b`!\n"})
+        self.assertIn("LIMPIA", informe)
+        self.assertIn("puro texto", informe)
+
     def test_un_hallazgo_no_se_pierde_por_un_espacio_en_la_ruta(self):   # la carpeta de la persona ya tiene uno
         for nombre in ("notas.md", "notas viejas.md"):
             with self.subTest(nombre):
