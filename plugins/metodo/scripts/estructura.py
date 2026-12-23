@@ -1545,6 +1545,7 @@ def revision_de_la_semana(raiz: Path) -> list:
     memoria, hoy = C.cargar(), date.today()
     consejos = [x for x in _consejos_de(registro) if C.toca_mostrar(x[0], x[2]["medida"], memoria, hoy, x[2].get("insiste", False))]
     rotas = [n for r_id, n in errores if r_id == "SIN-REVISAR"]
+    privados = [n for r_id, n in errores if r_id == "R6"]
     errores = [n for r_id, n in errores if r_id != "SIN-REVISAR"]
     partes = []
     if errores or consejos:
@@ -1554,6 +1555,9 @@ def revision_de_la_semana(raiz: Path) -> list:
         riesgo = [n for _k, n, c in consejos if c.get("insiste")]
         if riesgo:
             partes.append(f"Con riesgo de perder trabajo al cambiar de rama: {', '.join(riesgo)}.")
+        privados = list(dict.fromkeys(privados))
+        if privados:
+            partes.append(f"URGENTE, archivos privados guardados en git: {', '.join(privados)}.")
         partes.append("Es un repaso general, no algo para arreglar en esta sesión: se ven con `estructura.py revisar --todas`.")
     if rotas:
         partes.append(f"No se pudo mirar: {', '.join(rotas)}.")
@@ -1599,7 +1603,8 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
 
     objetivo = Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()
     if aviso:   # abierta en `caja/src`: la carpeta de la sesión es la caja que la contiene. El resto lo mira la pasada semanal
-        objetivo = next((c for c in (objetivo, *objetivo.parents) if es_caja(c) or c.parent == raiz or c == raiz), objetivo)
+        if raiz in objetivo.parents:   # afuera de ~/Proyectos no se sube: terminaría mirando la carpeta personal
+            objetivo = next(c for c in (objetivo, *objetivo.parents) if es_caja(c) or c.parent == raiz)
 
     arreglos = cargar_arreglos(origen_arg)
 

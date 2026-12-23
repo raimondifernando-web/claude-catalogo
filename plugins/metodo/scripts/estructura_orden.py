@@ -477,17 +477,29 @@ def _guardar(caja: Path, cabeza: str, cambios: dict, mensaje: str, entrada: dict
     return entrada
 
 
-def recuperar():
-    """Lo que un corte (se apagó la compu, se cerró todo) dejó a medias: se termina o se vuelve atrás. Solo con la traba tomada."""
+def recuperar() -> list:
+    """Lo que un corte (se apagó la compu, se cerró todo) dejó a medias: se termina o se vuelve atrás. Solo con la traba tomada.
+    Devuelve lo que no se pudo acomodar, para decirlo."""
+    avisos = []
     for diario in dir_estado().glob("en-curso-*.json"):
-        entrada = G.recuperar(git, diario)
+        try:
+            entrada = G.recuperar(git, diario)
+        except (G.NoSePudo, OSError) as e:
+            os.replace(diario, diario.with_name(diario.name.replace("en-curso", "trabado")))   # se dice una vez; queda para mirarlo
+            avisos.append(f"Un arreglo automático quedó a medias y no lo pude acomodar ({e}): los datos están en {dir_estado()}, archivo «trabado».")
+            continue
         if entrada and not any(e.get("commit") == entrada["commit"] and e["id"] == entrada["id"] for e in leer_registro()):
             registrar(entrada)
+    return avisos
 
 
 def deshecho(id_: str) -> bool:
-    ultimo = next((e for e in reversed(leer_registro()) if e.get("id") == id_), None)
-    return bool(ultimo and ultimo.get("estado") == "deshecho")
+    return _ultimo(id_).get("estado") == "deshecho"
+
+
+def _ultimo(id_: str) -> dict:
+    """Lo último que se HIZO con ese arreglo. Las veces que se dejó para después también se anotan y no cuentan."""
+    return next((e for e in reversed(leer_registro()) if e.get("id") == id_ and e.get("estado") in ("aplicado", "deshecho")), {})
 
 
 def verificador_valido(v) -> bool:
@@ -708,21 +720,24 @@ def _deshacer_commit(caja: Path, cabeza: str, sha: str, entrada: dict) -> str:
     if c1 != 0 or not rutas:
         return "no encuentro ese arreglo en la historia"
     cambios = {}
-    for r in rutas:
-        try:
-            hay = (caja / r).read_bytes()
-        except FileNotFoundError:
-            hay = None
-        except OSError as e:
-            return f"no se pudo leer {r} ({type(e).__name__})"
-        antes, arreglo = G.contenido(caja, f"{sha}^:{r}"), G.contenido(caja, f"{sha}:{r}")
-        if hay != arreglo and None not in (hay, arreglo, antes):
-            antes = G.unir_textos(hay, arreglo, antes)
-            if antes is None:
-                return f"{r} cambió después, justo en esa parte"
-        elif hay != arreglo:
-            return f"{r} cambió después del arreglo"
-        cambios[r] = (hay, antes)
+    try:
+        for r in rutas:
+            f = caja / r
+            hay = f.read_bytes() if f.is_file() else None
+            antes, arreglo = G.blob_en(git, caja, sha + "^", r), G.blob_en(git, caja, sha, r)
+            # se compara como lo guarda git: en Windows el mismo texto puede tener otro fin de línea en el disco
+            actual = None if hay is None else G.hacer_blob(git, caja, r, hay, "-w")
+            vuelve = antes and antes[1]
+            if actual != (arreglo and arreglo[1]):
+                if not (actual and arreglo and antes):
+                    return f"{r} cambió después del arreglo"
+                unido = G.unir_textos(*(G.crudo(caja, b) for b in (actual, arreglo[1], antes[1])))
+                if unido is None:
+                    return f"{r} cambió después, justo en esa parte"
+                vuelve = G.hacer_blob(git, caja, r, unido, "-w", "--no-filters")
+            cambios[r] = (hay, G.contenido(caja, vuelve, r) if vuelve else None)
+    except (G.NoSePudo, OSError) as e:
+        return str(e) if isinstance(e, G.NoSePudo) else f"no se pudo leer ({type(e).__name__})"
     try:   # primero lo que vuelve a aparecer, después lo que se saca
         _guardar(caja, cabeza, dict(sorted(cambios.items(), key=lambda x: x[1][1] is None)), f"orden: deshace {sha[:8]}", entrada)
     except G.NoSePudo as e:
@@ -750,8 +765,7 @@ def _deshacer(id_) -> int:
             print(f"{e['id']}  {e['fecha'][:10]}  {Path(e['caja']).name}: {e.get('evidencia', e['tipo'])}")
         print("Para deshacer uno: estructura.py deshacer <código>" if hechos else "No hay arreglos automáticos para deshacer.")
         return 0
-    ultimo = next((e for e in reversed(reg) if e.get("id") == id_), None)
-    if ultimo and ultimo.get("estado") == "deshecho":
+    if deshecho(id_):
         print("Ese arreglo ya se deshizo.")
         return 1
     for e in reversed(reg):
@@ -774,6 +788,8 @@ def _deshacer(id_) -> int:
                 pisa = pisaria(caja, "HEAD", e["commit"])
                 if pisa:
                     motivo = f"pisaría {pisa[0]}, que está en el disco y no en git"
+                elif git(caja, "rev-parse", "HEAD") != (0, cabeza):
+                    motivo = "otra sesión guardó justo ahora"
                 elif git(caja, "diff", "--cached", "--quiet")[0] != 0:   # retroceder desarma lo que otra sesión preparó
                     motivo = "hay trabajo preparado para guardar en esa carpeta"
                 else:
@@ -899,10 +915,12 @@ def ordenar(raiz: Path) -> list:
     """Mira las carpetas, aplica lo seguro si está encendido y devuelve el informe (0 a 3 líneas)."""
     if not aplicar_encendido() and not leer_registro():
         return []   # apagado y sin historia
-    faltan, fallos, aplicados = [], [], 0
+    faltan, fallos, despues, aplicados = [], [], [], 0
     hs = todos(raiz, tope_segundos=TOPE_REVISAR, faltan=faltan)
     if aplicar_encendido():
         for h in sorted((x for x in hs if x["grupo"] == 1), key=_primero_traer):   # nunca el grupo 2: su verificación es una declaración
+            if not aplicar_encendido():
+                break   # la persona lo pausó mientras corría
             try:
                 e = aplicar_uno(h)
             except Exception as err:   # uno que falla no deja a los demás sin arreglar, y se dice
@@ -910,17 +928,21 @@ def ordenar(raiz: Path) -> list:
             aplicados += e["estado"] == "aplicado"
             if e["estado"] == "fallo":
                 fallos.append(f"{h['nombre']} ({e['motivo']})")
+            elif e["estado"] == "omitido" and not deshecho(h["id"]):
+                despues.append(f"{h['nombre']} ({e['motivo']})")
     decidir = [h for h in hs if h["grupo"] != 1]
     lineas = resumen_semanal(str(raiz), decidir)
     if len(decidir) > MAX_DECIDIR:   # mucho de golpe: una sola línea y dónde verlo
         lineas = [lineas[0] + " Hay cosas para decidir, sin apuro: se ven con `estructura.py auto`."]
     if aplicados:
         lineas[0] += " Para verlas o deshacerlas: `estructura.py deshacer`."
+    if despues:
+        lineas[0] += f" Dejé {len(despues)} para después: {', '.join(list(dict.fromkeys(despues))[:3])}."
     if fallos:
         lineas[0] += f" No salieron {len(fallos)}: {', '.join(fallos[:3])}."
     if faltan:
         lineas[0] += f" No llegué a mirar {len(faltan)} carpeta(s): {', '.join(Path(c).name for c in faltan[:3])}."
-    return lineas
+    return lineas if aplicados or decidir or despues or fallos or faltan else []   # sin novedades, no dice nada
 
 
 def pasada(raiz: Path) -> int:
@@ -928,12 +950,13 @@ def pasada(raiz: Path) -> int:
     with traba() as mia:
         if not mia:
             return 0
-        recuperar()
+        informe, mal = recuperar(), []
         if not _toca():
+            if informe:
+                _escribir(dir_estado() / "informe.txt", "\n".join(informe))
             return 0
         intento = int(_marca()[1]) + 1 if _marca()[1].isdigit() else 1
         _escribir(dir_estado() / "semana.txt", f"{_semana()} {intento}")   # antes de empezar: si algo la corta siempre, no se repite sin fin
-        informe, mal = [], []
         for que, parte in (("el orden de carpetas", ordenar), ("la revisión de carpetas", E.revision_de_la_semana)):
             try:
                 informe += parte(raiz)
@@ -941,7 +964,7 @@ def pasada(raiz: Path) -> int:
                 mal.append(f"No pude terminar {que} ({type(e).__name__})" + (": pruebo de nuevo al abrir otra sesión." if intento < MAX_INTENTOS
                                                                           else ". Probé tres veces: sigo la semana que viene."))
         _escribir(dir_estado() / "informe.txt", "\n".join(informe + mal))
-        if not mal:
+        if not mal or intento >= MAX_INTENTOS:
             _escribir(dir_estado() / "semana.txt", f"{_semana()} hecho")
     return 0
 
@@ -962,8 +985,15 @@ def comando_semanal(raiz_arg=None, ahora=False) -> int:
             print(texto)
     except OSError:
         pass
+    if not raiz.is_dir():
+        return 0
+    if _marca()[1] == str(MAX_INTENTOS):   # el tercer intento no llegó a dejar informe: o está corriendo, o algo lo corta siempre
+        with traba() as mia:
+            if mia:
+                print("El repaso semanal de carpetas se cortó tres veces sin terminar. Sigo la semana que viene.")
+                _escribir(d / "semana.txt", f"{_semana()} hecho")
     if _toca() or any(d.glob("en-curso-*.json")):
-        aparte = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}   # DETACHED | NEW_GROUP
+        aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}   # NO_WINDOW | NEW_GROUP
         try:
             subprocess.Popen([sys.executable, str(Path(E.__file__).resolve()), "orden-semanal", "--ahora", "--raiz", str(raiz)], cwd=str(Path.home()),
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **aparte)

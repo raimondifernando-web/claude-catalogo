@@ -209,6 +209,9 @@ class TestSemanal(Base):
         afuera.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=afuera, check=True)
         self.assertIn("✗ R2 afuera", self._abrir(afuera, raiz))
+        (Path(self.td) / "CLAUDE.md").write_text("# La carpeta personal\n", encoding="utf-8")
+        (Path(self.td) / "suelta").mkdir()
+        self.assertIn("✗ R2 suelta", self._abrir(Path(self.td) / "suelta", raiz))   # nunca sube hasta la carpeta personal
 
     def test_la_revision_de_la_semana_es_una_linea_con_el_total_y_donde_verlo(self):
         """La primera pasada que llega a hablar junta meses de cosas: 25 líneas de golpe no las lee nadie."""
