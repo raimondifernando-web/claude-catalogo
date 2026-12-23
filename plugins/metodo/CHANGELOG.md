@@ -1,6 +1,6 @@
 # metodo — qué cambia para vos
 
-## 0.90.1 — 2026-12-23
+## 0.93.0 — 2026-12-23
 **Arreglos de seguridad y guías de Gemini al día.** Llega solo con el paquete.
 - **La copia de tus sesiones queda privada:** solo la puede leer tu usuario de la computadora y ya no guarda textos de resúmenes ni de informes; sí guarda el título de cada sesión y su carpeta. La que ya tenías se reemplaza sola. En Windows vale el permiso de tu carpeta de usuario. Corrige lo dicho en 0.89.2: esa copia sí guardaba esos textos.
 - **Si esa copia se daña, se rehace:** antes podía apagar sin aviso el freno de sesiones hijas.
@@ -11,6 +11,13 @@
 - **Guías de Gemini:** Google las mudó de dirección; el radar vuelve a encontrarlas.
 - **Vigía:** si ese día no pudo mirar GitHub, reintenta al día siguiente en vez de esperar una semana. Y avisa cuando una pieza copiada apunta a una carpeta que no existe en su origen.
 - **«Poner todo al día» ya no falla callado (Mac):** si se corta, tarda más de 30 minutos o no puede empezar, te lo dice al abrir la próxima sesión. Tampoco queda trabado después de un reinicio.
+
+## 0.91.0 — 2026-12-23
+**La nota de «por dónde seguíamos» se muestra sola, siempre que la haya escrito Claude en tu computadora.** Llega solo con el paquete.
+- **Antes** dependía del último paso de `/cerrar`: si después se le agregaba un renglón, la sesión siguiente no la mostraba y te pedía confirmarla.
+- **Ahora** se anota en el momento en que Claude la escribe o la edita. Anda igual si movés o renombrás la carpeta, y en una copia de trabajo nueva.
+- **Las notas que ya tenías** se reconocen solas: la primera vez que abrís Claude con esta versión, busca en las conversaciones guardadas en tu computadora si Claude las escribió. La carpeta que abrís, en el momento; el resto, en segundo plano (minutos). Claude guarda 30 días de conversaciones salvo que lo hayas cambiado: una nota más vieja espera al próximo `/cerrar`.
+- **Una nota que llega de afuera** (un repo bajado, un zip, un `git pull`) sigue sin mostrarse. Ahora es un aviso de una línea: no frena ni pregunta. Le pasa también a una nota tuya escrita en otra computadora, a mano en un editor o por otra IA; el próximo `/cerrar` deja una propia.
 
 ## 0.90.0 — 2026-12-22
 **Cuando salga un modelo nuevo de Claude, podés recibir una propuesta de qué cambiar en tus instrucciones.** Viene **apagado**: gasta tu saldo de la API y manda tus archivos de instrucciones, así que lo prendés vos. [manual-ok: gasta el saldo de la persona y manda sus archivos; lo decide ella]
