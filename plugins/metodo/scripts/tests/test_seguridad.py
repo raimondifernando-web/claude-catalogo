@@ -317,7 +317,7 @@ class SupervisorWindowsTest(unittest.TestCase):
             d.mkdir()
             (d / "seguridad.corriendo").mkdir()
             marca, listo = d / "sigo-vivo", d / "listo"
-            nieto = ("import pathlib, time; pathlib.Path({!r}).touch(); time.sleep(8); pathlib.Path({!r}).touch()"
+            nieto = ("import pathlib, time; pathlib.Path({!r}).touch(); time.sleep(25); pathlib.Path({!r}).touch()"
                      .format(str(listo), str(marca)))
             (Path(t) / "seguridad.py").write_text(
                 "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {!r}])\ntime.sleep(60)\n".format(nieto),
@@ -329,7 +329,8 @@ class SupervisorWindowsTest(unittest.TestCase):
             self.assertTrue(listo.exists(), "el proceso de prueba no llegó a arrancar")
             self.assertIn("no terminó ✗", (d / "seguridad.resultado").read_text(encoding="utf-8"))
             self.assertFalse((d / "seguridad.corriendo").exists())
-            time.sleep(8)
+            # margen ancho: con la máquina cargada, el corte llegaba después de los 8 s y la prueba fallaba sin que nada estuviera roto
+            time.sleep(max(0, listo.stat().st_mtime + 27 - time.time()))
             self.assertFalse(marca.exists())
 
 

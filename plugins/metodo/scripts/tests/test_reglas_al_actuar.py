@@ -81,6 +81,7 @@ class ReglasAlActuar(unittest.TestCase):
         casos = ("launchctl load " + pl, "launchctl bootstrap gui/501 " + pl, "launchctl list; launchctl kickstart gui/501/x", "cp x " + pl,
                  "plutil -convert xml1 " + pl, "plutil -p %s; plutil -replace Label -string y %s" % (pl, pl), "plutil -p -o " + pl,
                  "plutil -insert A -string b " + pl, "cat x > " + pl, "git push --force", "rm -rf x", "echo hola; git clean -fd", "ls | xargs rm -rf",
+                 "grep -rn ANTHROPIC_API_KEY .",   # acá buscar la llave ES lo que se cuida: esa regla frena también al leer
                  "gh repo create x --public", "codex exec hola", "python3 radar.py ruteo implementar", "vercel deploy")
         for i, c in enumerate(casos):
             self.assertEqual(correr(self.cfg, bash(c, sesion="i%d" % i))[0], 2, c)

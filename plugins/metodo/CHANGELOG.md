@@ -2,10 +2,11 @@
 
 ## 0.90.1 — 2026-12-23
 **Arreglos de seguridad y guías de Gemini al día.** Llega solo con el paquete.
-- **La copia de tus sesiones queda privada:** solo la puede leer tu usuario de la computadora y ya no guarda textos de resúmenes ni de informes. La que ya tenías se reemplaza sola. En Windows vale el permiso de tu carpeta de usuario. Corrige lo dicho en 0.89.2: esa copia sí guardaba esos textos.
+- **La copia de tus sesiones queda privada:** solo la puede leer tu usuario de la computadora y ya no guarda textos de resúmenes ni de informes; sí guarda el título de cada sesión y su carpeta. La que ya tenías se reemplaza sola. En Windows vale el permiso de tu carpeta de usuario. Corrige lo dicho en 0.89.2: esa copia sí guardaba esos textos.
 - **Si esa copia se daña, se rehace:** antes podía apagar sin aviso el freno de sesiones hijas.
 - **Skills de afuera:** si una ejecuta algo al cargarse o pide permiso para cualquier comando, el informe pide leerla y ya no la llama «puro texto».
 - **Menos avisos repetidos:** mirar o buscar un texto que solo nombra una acción (borrar, instalar, crear un repo, usar otra IA) ya no muestra la regla. Hacer la acción, sí, igual que antes.
+- **Cuando termina una sesión hija:** el aviso que ordena la respuesta tardaba más de lo permitido en computadoras con muchas sesiones y se perdía. Ahora llega.
 - **Pegar un texto enorme** ya no demora el mensaje.
 - **Guías de Gemini:** Google las mudó de dirección; el radar vuelve a encontrarlas.
 

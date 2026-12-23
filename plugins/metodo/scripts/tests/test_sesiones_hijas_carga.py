@@ -126,6 +126,30 @@ class Carga(unittest.TestCase):
         Path(self.cache).write_text(hondo, encoding="utf-8")
         self.assertEqual([s["sessionId"] for s in sh.cargar(str(self.raiz), cache=self.cache)], ["local_1"])
 
+    def test_dato_muy_anidado_o_de_otro_tipo_no_corta_ni_deja_restos(self):  # B15
+        for i, prs in enumerate(("[" * 900 + "]" * 900, "[" * 3000 + "]" * 3000, "7", '["x"]')):
+            (self.raiz / "a" / "b" / f"local_r{i}.json").write_text('{"sessionId":"local_r%d","prs":%s,"lastActivityAt":"x"}' % (i, prs), encoding="utf-8")
+        self.sesion(1)
+        for _ in range(2):
+            ses = {s["sessionId"]: s for s in sh.cargar(str(self.raiz), cache=self.cache)}
+            self.assertIn("local_1", ses)
+            self.assertTrue(all("lastActivityAt" not in s and "prs" not in s for k, s in ses.items() if k != "local_1"))
+        self.assertEqual([p.name for p in Path(self.cache).parent.iterdir()], ["s.json"])
+
+    def test_si_no_se_puede_escribir_por_lo_anidado_se_sigue(self):  # B15
+        self.sesion(1)
+        with mock.patch.object(sh.json, "dump", side_effect=RecursionError):
+            self.assertEqual(len(sh.cargar(str(self.raiz), cache=self.cache)), 1)
+        self.assertEqual(list(Path(self.cache).parent.iterdir()), [])
+
+    def test_la_copia_vieja_con_textos_se_pisa_aunque_no_haya_sesiones(self):  # M3
+        for raiz in (str(self.raiz), None):
+            Path(self.cache).parent.mkdir(exist_ok=True)
+            Path(self.cache).write_text('{"v":1,"a":{"x":[[1,2],{"postTurnSummary":"SECRETO"}]}}', encoding="utf-8")
+            with mock.patch.object(sh, "carpeta_sesiones", return_value=None):
+                self.assertEqual(sh.cargar(raiz, cache=self.cache), [])
+            self.assertNotIn("SECRETO", Path(self.cache).read_text(encoding="utf-8"))
+
     def test_sin_carpeta_de_sesiones_devuelve_lista_vacia(self):
         with mock.patch.object(sh, "carpeta_sesiones", return_value=None):
             self.assertEqual(sh.cargar(), [])

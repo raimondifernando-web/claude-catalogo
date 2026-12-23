@@ -35,19 +35,28 @@ CAMPOS = frozenset({
     "sessionId", "cliSessionId", "title", "cwd", "originCwd", "worktreePath", "branch", "spawnedFrom", "isArchived",
     "lineageDetached", "lastActivityAt", "prs", "sideSessionReportOwed", "queuedSideSessionNotes", "steeredByRemoteClient",
     "postTurnSummary", "postTurnSummaryFor", "lastAssistantUuid"})
+_TEXTO = ("sessionId", "cliSessionId", "title", "cwd", "originCwd", "worktreePath", "branch", "postTurnSummaryFor", "lastAssistantUuid")
+_TIPOS = {**{k: str for k in _TEXTO}, "spawnedFrom": dict, "prs": list, "queuedSideSessionNotes": list, "lastActivityAt": (int, float)}
 CACHE_VERSION = 2   # 2: sin textos de la conversación (M3); una copia vieja no se lee y se reemplaza
 
 
 def _recortar(d):
     """Solo los CAMPOS, y sin textos: del resumen del turno queda si existe; de los informes en cola, de qué sesión son."""
-    r = {k: v for k, v in d.items() if k in CAMPOS}
+    r = {k: v for k, v in d.items() if k in CAMPOS and _bien(k, v)}
     if "postTurnSummary" in r:
         r["postTurnSummary"] = bool(r["postTurnSummary"])
     if "queuedSideSessionNotes" in r:
         notas = r["queuedSideSessionNotes"]
         r["queuedSideSessionNotes"] = [{"sessionId": n.get("sessionId")} if isinstance(n, dict) else {}
-                                       for n in notas] if isinstance(notas, list) else []
+                                       for n in notas]
     return r
+
+
+def _bien(campo, valor):
+    """¿El dato tiene el tipo que esperan los programas? Uno dañado se descarta: no puede cortar el freno de hijas (B15)."""
+    if campo == "prs":
+        return isinstance(valor, list) and all(isinstance(p, dict) for p in valor)
+    return campo not in _TIPOS or isinstance(valor, _TIPOS[campo])
 
 
 def _archivo_cache():
@@ -56,6 +65,7 @@ def _archivo_cache():
 
 
 def _leer_cache(ruta):
+    """Las entradas guardadas, o None si no hay copia vigente (falta, está dañada o es de una versión vieja)."""
     try:
         with open(ruta, encoding="utf-8") as fh:
             d = json.load(fh)
@@ -63,13 +73,13 @@ def _leer_cache(ruta):
             return d["a"]
     except (OSError, ValueError, AttributeError, RecursionError):
         pass
-    return {}
+    return None
 
 
 def _sirve(hit, clave):
     """¿La entrada guardada es de este archivo y tiene forma de sesión? Si está dañada se relee el original (B15)."""
     return (isinstance(hit, list) and len(hit) == 2 and hit[0] == clave
-            and isinstance(hit[1], dict) and isinstance(hit[1].get("sessionId"), str))
+            and isinstance(hit[1], dict) and isinstance(hit[1].get("sessionId"), str) and _recortar(hit[1]) == hit[1])
 
 
 def _cerrar_permisos(ruta):
@@ -92,7 +102,7 @@ def _guardar_cache(ruta, datos):
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
             json.dump({"v": CACHE_VERSION, "a": datos}, fh, separators=(",", ":"))
         os.replace(tmp, ruta)
-    except OSError:
+    except (OSError, ValueError, RecursionError):   # un dato muy anidado puede leerse bien y fallar al escribirse
         try:
             os.remove(tmp)
         except OSError:
@@ -107,13 +117,13 @@ def cargar(raiz=None, cache=None):
     `cache=<ruta>` fuerza una caché propia.
     """
     raiz = raiz or carpeta_sesiones()
-    if not raiz:
-        return []
     usar = cache is not False and (isinstance(cache, str) or not os.environ.get("CLAUDE_SESIONES_DIR"))
     ruta_cache = cache if isinstance(cache, str) else _archivo_cache()
     previo = _leer_cache(ruta_cache) if usar else {}
-    nuevo, ses, cambio = {}, [], False
-    for f in glob.glob(os.path.join(raiz, "*", "*", "local_*.json")):
+    cambio = previo is None and os.path.exists(ruta_cache)   # copia vieja o dañada: se pisa aunque no haya sesiones (M3)
+    previo = previo or {}
+    nuevo, ses = {}, []
+    for f in glob.glob(os.path.join(raiz, "*", "*", "local_*.json")) if raiz else []:
         try:
             st = os.stat(f)
         except OSError:

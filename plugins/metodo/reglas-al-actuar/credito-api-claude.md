@@ -1,7 +1,6 @@
 ---
 herramientas: Bash|Write|Edit|PowerShell
 patron: ANTHROPIC_API_KEY|METODO_CLAUDE_API_[A-Z]+|api\.anthropic\.com|import anthropic|from anthropic|@anthropic-ai/sdk|anthropic\.Anthropic|metodo-claude-api|claude-api\.json|claude-api/gasto
-lecturas: pasan
 ---
 # Usar la API de Claude: por la puerta, sin tocar la llave
 

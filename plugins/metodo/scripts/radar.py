@@ -1722,7 +1722,7 @@ def guias_por_modelo(textos):
                 if not _url_de_guia_valida(url):
                     continue
                 host = url.split("/")[2]
-                nombre = re.sub(r"[^a-z0-9.-]+", "_", "%s_%s" % (host.split(".")[-2], m.group(1))) + ".md"
+                nombre = re.sub(r"[^a-z0-9.-]+", "_", "modelo_%s_%s" % (host.split(".")[-2], m.group(1))) + ".md"
                 orden = [int(x) for x in re.findall(r"\d+", m.group(1))]
                 por_host.setdefault(host, {})[url] = (orden, nombre)
     out = []

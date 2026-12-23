@@ -628,6 +628,8 @@ class TestSegundaRevision(Base):
         pagina = "[a](/docs/whats-new-gemini-3.6) (/docs/whats-new-gemini-4-neon) (/docs/whats-new-gemini-helium.md) (/docs/whats-new-gemini-4-carbon#x)"
         self.assertEqual({u for u, _ in R.guias_por_modelo([pagina])},
                          {"https://aistudio.google.com/docs/whats-new-gemini-%s.md" % m for m in ("3.6", "4-neon", "helium", "4-carbon")})
+        # el archivo nunca se llama como una guía general (google_prompting.md): la pisaría
+        self.assertEqual([n for _, n in R.guias_por_modelo(["(/docs/whats-new-gemini-prompting)"])], ["modelo_google_prompting.md"])
 
     def test_solo_se_baja_de_los_tres_proveedores_con_https(self):
         for malo in ("file:///etc/hosts", "http://platform.claude.com/x.md", "https://evil.example/x.md", "https://platform.claude.com.evil.com/x.md",

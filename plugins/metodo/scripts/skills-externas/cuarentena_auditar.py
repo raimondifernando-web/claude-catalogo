@@ -77,8 +77,10 @@ PIPE_SH = re.compile(r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh|base64\s+(-d|-
 INSTALL = re.compile(r"\b(npm (i|install)|pip3? install|brew install|npx [@\w/.-]+|curl [^\n]*-o|apt(-get)? install|gem install|go install|cargo install)\b")
 SECRETISH = re.compile(r"\b([A-Z][A-Z0-9_]*(API_KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)\b")
 # M2: lo que corre solo al cargar la skill. `!` + orden entre comillas invertidas (no el signo «`!`» nombrado en un texto) o bloque ```!
-ORDEN_AL_CARGAR = re.compile(r"(?<!`)!`[^`\n]+`|^[ \t>]*(?:`{3,}|~{3,})[ \t]*!", re.M)
-BASH_LIBRE = re.compile(r"\bBash\b(?!\()|\bBash\(\s*[:*\s]*\)")
+ORDEN_AL_CARGAR = re.compile(r"(?<!`)!`[^`]{1,2000}`|(?:`{3,}|~{3,})[ \t]*!")
+# Permiso que en la práctica es «cualquier comando»: Bash/PowerShell sin límite, o limitado a un programa que corre otros.
+BASH_LIBRE = re.compile(r"\b(?:Bash|PowerShell)\b(?!\()|\b(?:Bash|PowerShell)\([:*\s]*\)|\b(?:Bash|PowerShell)\(\s*(?:[^\s():]*/)?"
+                        r"(?:sh|bash|zsh|dash|fish|python[\d.]*|node|deno|bun|perl|ruby|php|osascript|env|sudo|xargs|eval|exec|command|npx|uvx?|pwsh|powershell)\b")
 URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
 
 
@@ -359,7 +361,7 @@ def auditar(skill_dir, lock, rep, piezas):
             if str(clave).strip().lower() == "hooks":
                 ejecuta.append("el encabezado trae `hooks`: comandos que corren solos")
         at = " ".join(str(v) for k, v in fm.items() if str(k).strip().lower().replace("_", "-") == "allowed-tools")
-        if BASH_LIBRE.search(at):
+        if BASH_LIBRE.search(at) or re.search(r"(?<![^\s\[',\"])\*(?![^\s\]',\"])", at):
             ejecuta.append(f"allowed-tools con Bash sin restringir: {at}")
     # 2) texto completo: patrones peligrosos, instalaciones, hosts, secretos
     corpus = ""
