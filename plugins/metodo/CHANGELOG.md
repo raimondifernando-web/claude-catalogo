@@ -8,10 +8,9 @@
 - **Archivos nuevos:** `estructura.py completar` y `arreglar` ya no escriben esa línea.
 - **Los programas que cambian de rama solos** (el orden semanal y su «deshacer», la unión a `main` y la vuelta al cerrar) miran antes: si pisarían algo que está en el disco y no en git, no avanzan y dicen qué.
 - **Lo que vas a ver:** `git status` muestra la carpeta como nueva (`??`). Es normal: no se agrega ni se ignora. Delegar a otra IA ya no lo toma como «cambios sin guardar».
-- **El aviso semanal ya no se pierde.** Con muchas carpetas, la app lo cortaba a los 15 segundos, descartaba lo dicho y la semana quedaba marcada como revisada. Ahora mira de a cuatro carpetas, el orden automático corre aparte y lo que no entra en ese tiempo sigue solo en la próxima sesión. Abrir sesión no tarda más que antes.
-- **Lo de las otras carpetas sale en una línea** con el total y dónde verlo, no en una lista. Lo de la carpeta donde estás se sigue viendo entero.
-- **El orden automático guarda solo lo suyo.** Antes, si otra sesión escribía en el mismo archivo en ese instante, podía guardar lo de ella o pisárselo. Ahora no lo lee ni lo toca. Tampoco entra en copias de programas de terceros, y con una carpeta atrasada primero trae lo de GitHub.
-- **Deshacer es más fácil:** `estructura.py deshacer` muestra la lista de arreglos, y anda aunque haya trabajo preparado en otros archivos. Para pausar el orden: `estructura.py orden-config --apagar`; para volver, `--encender`.
+- **El repaso semanal ya no se pierde.** Con muchas carpetas, la app lo cortaba a los 15 segundos, descartaba lo dicho y la semana quedaba marcada como revisada. Ahora corre aparte, sin demorar la apertura, y la próxima sesión que abras te cuenta el resultado: una línea con el total y dónde verlo. Al abrir, cada sesión mira solo su carpeta.
+- **El orden automático guarda solo lo suyo.** Antes, si otra sesión trabajaba en el mismo archivo, podía guardar lo de ella o pisárselo. Ahora usa la traba de git, no hace nada si algo no está como lo leyó, y si la compu se apaga a la mitad lo termina o lo vuelve atrás. Tampoco entra en copias de programas de terceros, y con una carpeta atrasada primero trae lo de GitHub.
+- **Deshacer anda siempre:** `estructura.py deshacer` muestra la lista de arreglos (antes, según desde dónde se corría, no los encontraba) y saca solo el arreglo aunque después hayas seguido escribiendo. Para pausar el orden: `estructura.py orden-config --apagar`; para volver, `--encender`.
 - **Si una carpeta no se puede revisar,** lo dice y sigue con las demás.
 
 ## 0.89.6 — 2026-12-22

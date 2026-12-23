@@ -1456,25 +1456,19 @@ def descubrir_cajas(raiz: Path):
 
 
 MAX_LINEAS_AVISO = 10
-# Si la app corta un hook por tiempo (15 s, para no demorar la apertura), descarta todo lo que dijo: pasado este tope no se
-# empieza otra caja y la próxima sesión sigue. Por lo mismo el bucle de orden corre en su propio hook (`orden-semanal`).
-SEGUNDOS_AVISO = 7
 HILOS_REVISAR = 4   # casi todo el tiempo es esperar a git
 
 
-def _revisar_todas(cajas: list, limite=None) -> list:
-    """[(carpeta, nivel, hallazgos)] en el orden recibido. Pasado `limite` no empieza otra caja y la deja con hallazgos None;
-    las dos primeras (la de la sesión y una pendiente) van siempre, así cada pasada avanza. Una que falla no tapa a las demás."""
-    def una(par):
-        i, (c_path, c_nivel, parent) = par
-        if limite is not None and i > 1 and time.monotonic() >= limite:
-            return c_path, c_nivel, None
+def _revisar_todas(cajas: list) -> list:
+    """[(carpeta, nivel, hallazgos)] en el orden recibido. Una que falla no tapa a las demás."""
+    def una(caja):
+        c_path, c_nivel, parent = caja
         try:
             return c_path, c_nivel, revisar_caja(c_path, c_nivel, parent_caja=parent)
         except Exception as e:
             return c_path, c_nivel, [("error", "SIN-REVISAR", f"no se pudo revisar ({type(e).__name__})")]
     with ThreadPoolExecutor(HILOS_REVISAR) as hilos:
-        return list(hilos.map(una, enumerate(cajas)))
+        return list(hilos.map(una, cajas))
 
 
 def _palabra_aviso(n: int) -> str:
@@ -1496,14 +1490,6 @@ def _consejos_de(registro):
         if c["accion"] != "nada":
             res.append((C.clave_de(r_id, c_path.name), nombre, c))
     return res
-
-
-def _dentro(ruta, base) -> bool:
-    try:
-        Path(ruta).resolve().relative_to(Path(base).resolve())
-        return True
-    except (ValueError, TypeError, OSError):
-        return False
 
 
 def _imprimir_aviso(lineas_salida, registro, total_errores):
@@ -1548,27 +1534,30 @@ def _imprimir_aviso(lineas_salida, registro, total_errores):
               "`estructura.py descartar <clave>`.")
 
 
-def _imprimir_otras(errores: list, registro: list, sin_revisar: int):
-    """Lo que la pasada semanal encontró en las carpetas que no son de esta sesión: UNA línea con el total, dónde y cómo verlo.
-    `errores`: (regla, nombre de la carpeta) de cada uno."""
-    consejos = _consejos_de(registro)
+def revision_de_la_semana(raiz: Path) -> list:
+    """Lo que hay en todas las carpetas, en UNA línea: total, dónde y cómo verlo (nadie lee 25 de golpe). La pide la pasada semanal."""
+    import estructura_consejo as C
+    errores, registro = [(r_id, raiz.name) for _t, r_id, _m in revisar_raiz(raiz)], []
+    for c_path, c_nivel, hallazgos in _revisar_todas(descubrir_cajas(raiz)):
+        nombre = str(c_path.relative_to(raiz)) if raiz in c_path.parents else c_path.name
+        errores += [(r_id, nombre) for tipo, r_id, _m in hallazgos if tipo == "error"]
+        registro += [(tipo, r_id, nombre, msg, c_path, c_nivel) for tipo, r_id, msg in hallazgos if tipo == "aviso"]
+    memoria, hoy = C.cargar(), date.today()
+    consejos = [x for x in _consejos_de(registro) if C.toca_mostrar(x[0], x[2]["medida"], memoria, hoy, x[2].get("insiste", False))]
     rotas = [n for r_id, n in errores if r_id == "SIN-REVISAR"]
     errores = [n for r_id, n in errores if r_id != "SIN-REVISAR"]
     partes = []
     if errores or consejos:
         donde = list(dict.fromkeys(errores + [n for _k, n, _c in sorted(consejos, key=lambda x: -x[2]["rinde"])]))
-        partes.append(f"Hay {len(errores)} cosa(s) por arreglar y {len(consejos)} aviso(s) en otras carpetas ({', '.join(donde[:MAX_EJEMPLOS])}"
+        partes.append(f"Hay {len(errores)} cosa(s) por arreglar y {len(consejos)} aviso(s) en tus carpetas ({', '.join(donde[:MAX_EJEMPLOS])}"
                       + (f" y {len(donde) - MAX_EJEMPLOS} más" if len(donde) > MAX_EJEMPLOS else "") + ").")
         riesgo = [n for _k, n, c in consejos if c.get("insiste")]
         if riesgo:
             partes.append(f"Con riesgo de perder trabajo al cambiar de rama: {', '.join(riesgo)}.")
-        partes.append("No son de esta sesión, no las arregles acá: se ven con `estructura.py revisar --todas`.")
+        partes.append("Es un repaso general, no algo para arreglar en esta sesión: se ven con `estructura.py revisar --todas`.")
     if rotas:
         partes.append(f"No se pudo mirar: {', '.join(rotas)}.")
-    if sin_revisar:
-        partes.append(f"No llegué a revisar {sin_revisar} carpeta(s): sigo con esas al abrir la próxima sesión.")
-    if partes:
-        print("• Revisión de la semana. " + " ".join(partes))
+    return ["Revisión de la semana. " + " ".join(partes)] if partes else []
 
 
 def comando_brief(carpeta_arg=None) -> int:
@@ -1608,23 +1597,9 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     """Implementa el subcomando revisar."""
     raiz = Path(raiz_arg).resolve() if raiz_arg else (Path.home() / "Proyectos")
 
-    # Manejo de modo aviso con semana ISO
-    if aviso:
-        plugin_data = os.environ.get("CLAUDE_PLUGIN_DATA")
-        estado_dir = Path(plugin_data) if plugin_data else (Path.home() / ".claude" / "metodo-estado")
-        estado_file = estado_dir / "semana-revisar.txt"
-        iso_year, iso_week, _ = date.today().isocalendar()
-        semana_actual = f"{iso_year}-W{iso_week:02d}"
-
-        primera_vez_semana = False
-        pendientes = []   # carpetas que la pasada de esta semana no llegó a revisar: líneas 2 en adelante de la marca
-        try:
-            marca = estado_file.read_text(encoding="utf-8").splitlines() if estado_file.is_file() else []
-            primera_vez_semana = not marca or marca[0].strip() != semana_actual
-            pendientes = [] if primera_vez_semana else [l for l in marca[1:] if l.strip()]
-            todas = todas or primera_vez_semana or bool(pendientes)
-        except Exception:
-            pass
+    objetivo = Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()
+    if aviso:   # abierta en `caja/src`: la carpeta de la sesión es la caja que la contiene. El resto lo mira la pasada semanal
+        objetivo = next((c for c in (objetivo, *objetivo.parents) if es_caja(c) or c.parent == raiz or c == raiz), objetivo)
 
     arreglos = cargar_arreglos(origen_arg)
 
@@ -1635,37 +1610,16 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     lineas_excepcion = []  # lo decidido dejar así: se muestra, pero no cuenta como falla
     registro = []          # (tipo, regla, nombre a mostrar, mensaje, carpeta, nivel): el aviso lo convierte en consejos
     total_errores = 0
-    sin_revisar = []
-    otras_errores, otras_registro = [], []   # en la pasada semanal, lo de las carpetas que no son de esta sesión
 
     if todas:
-        limite = time.monotonic() + SEGUNDOS_AVISO if aviso else None
         # Revisar R11 en la raíz
         for tipo, r_id, msg in revisar_raiz(raiz):
-            if aviso and (Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()) != raiz:
-                otras_errores.append((r_id, raiz.name))
-                continue
             total_errores += 1
             lineas_salida.append(con_arreglo(r_id, f"✗ {r_id} {raiz.name}: {msg}"))
 
         # Recorrer cajas
-        cajas = descubrir_cajas(raiz)
-        if aviso:   # primero la caja de esta sesión (la que la contiene, si se abrió en `caja/src`); si la semana ya empezó, solo las que faltaban
-            aqui = Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()
-            mia = sorted((c for c in cajas if _dentro(aqui, c[0])), key=lambda c: -len(c[0].parts))[:1]
-            cajas = [c for c in cajas if not pendientes or str(c[0]) in pendientes]
-            if not mia and not _dentro(raiz, aqui):   # afuera de ~/Proyectos: la carpeta tal cual
-                mia = [(aqui, detectar_nivel_carpeta(aqui, raiz), aqui.parent if aqui.parent != raiz and es_caja(aqui.parent) else None)]
-            cajas = mia + [c for c in cajas if c not in mia]
-        for c_path, c_nivel, hallazgos in _revisar_todas(cajas, limite):
+        for c_path, c_nivel, hallazgos in _revisar_todas(descubrir_cajas(raiz)):
             rel_display = str(c_path.relative_to(raiz)) if raiz in c_path.parents else c_path.name
-            if hallazgos is None:
-                sin_revisar.append(c_path)
-                continue
-            if aviso and not (mia and c_path == mia[0][0]):
-                otras_errores += [(r_id, rel_display) for tipo, r_id, _m in hallazgos if tipo == "error"]
-                otras_registro += [(tipo, r_id, rel_display, msg, c_path, c_nivel) for tipo, r_id, msg in hallazgos if tipo == "aviso"]
-                continue
             for tipo, r_id, msg in hallazgos:
                 if tipo == "error":
                     total_errores += 1
@@ -1676,7 +1630,6 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
                     registro.append((tipo, r_id, rel_display, msg, c_path, c_nivel))
                     lineas_salida.append(con_arreglo(r_id, f"• {r_id} {rel_display}: {msg}"))
     else:
-        objetivo = Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()
         # Si se apunta a la raíz directamente
         if objetivo == raiz or (raiz_arg and objetivo == Path(raiz_arg).resolve()):
             for tipo, r_id, msg in revisar_raiz(objetivo):
@@ -1701,13 +1654,6 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     # En modo aviso: si todo está bien, no imprime nada y sale 0. Si hay fallas, imprime y sale 0.
     if aviso:
         _imprimir_aviso(lineas_salida, registro, total_errores)
-        _imprimir_otras(otras_errores, otras_registro, len(sin_revisar))
-        if primera_vez_semana or pendientes:   # la marca va al final: si se corta antes, la próxima sesión lo repite
-            try:
-                estado_dir.mkdir(parents=True, exist_ok=True)
-                estado_file.write_text("\n".join([semana_actual] + [str(c) for c in sin_revisar]), encoding="utf-8")
-            except OSError:
-                pass
         return 0
 
     # Modo normal
@@ -2174,6 +2120,7 @@ def main():
     p_resumen.add_argument("--raiz", default=None)
     p_sem = subparsers.add_parser("orden-semanal", help="Para el hook de apertura: corre el bucle de orden una vez por semana")
     p_sem.add_argument("--raiz", default=None, help="Raíz de proyectos (por defecto ~/Proyectos)")
+    p_sem.add_argument("--ahora", action="store_true", help="Hace la pasada acá mismo (es lo que el hook lanza en un proceso aparte)")
     p_cfg = subparsers.add_parser("orden-config", help="Muestra, enciende o apaga la aplicación automática (viene encendida por defecto)")
     p_cfg.add_argument("--encender", action="store_true")
     p_cfg.add_argument("--apagar", action="store_true")
@@ -2191,7 +2138,7 @@ def main():
         if args.comando == "resumen":
             sys.exit(O.comando_resumen(raiz_arg=args.raiz))
         if args.comando == "orden-semanal":
-            sys.exit(O.comando_semanal(raiz_arg=args.raiz))
+            sys.exit(O.comando_semanal(raiz_arg=args.raiz, ahora=args.ahora))
         sys.exit(O.comando_config(args.encender, args.apagar))
 
     if args.comando == "remoto":

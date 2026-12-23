@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """estructura_orden — el bucle de orden que se arregla solo (C140). Lo usa estructura.py (subcomandos auto, aplicar, deshacer, resumen, orden-config).
 
-Disparador: automático — hook de apertura propio (`estructura.py orden-semanal`, hooks.json), la primera vez de cada semana;
+Disparador: automático — hook de apertura propio (`estructura.py orden-semanal`, hooks.json), la primera vez de cada semana: el hook
+muestra el informe que haya y lanza la pasada en un proceso aparte (la app corta los hooks a los 15 s y un arreglo no se corta a la mitad);
 a mano: estructura.py auto | aplicar | deshacer | resumen | orden-config.
 
 Tres grupos (decisión del dueño, 2026-10-16):
@@ -11,15 +12,15 @@ Tres grupos (decisión del dueño, 2026-10-16):
        · documentos vivos que faltan (esqueleto de docs/PRD.md, decisiones.md, planes/)
        · caja atrasada respecto de GitHub que solo necesita avanzar (fast-forward, árbol limpio)
        · REANUDAR.md en la raíz (lugar viejo) → se mueve a .claude/prompts/REANUDAR.md: copia, comprobación byte a byte y un
-         solo commit; si algo falla se restaura. Es la única escritura bajo `.claude/` del bucle (texto inerte, ruta fija en reanudar_ruta.py)
+         solo commit; si algo falla, no se toca. Es la única escritura bajo `.claude/` del bucle (texto inerte, ruta fija en reanudar_ruta.py)
   2. DE JUICIO: lo decide Claude con evidencia del disco y la verifica una segunda IA; se aplica con
      `estructura.py aplicar <id> --verificado-por <IA>` (IA de una lista cerrada; es una declaración, no un control).
        · ruta citada que no existe, sin renombrado en git, pero hay UN solo archivo con ese nombre en la caja
   3. DE LA PERSONA: nunca se aplica solo; llega como UNA pregunta de sí/no (qué se encontró, qué se propone, por qué).
        · cualquier cosa sensible (hooks, settings, .mcp.json, .github/, lo que corre solo), borrar o mover carpetas,
          caja sin repositorio, claves versionadas, decisiones de negocio
-Nunca borra ni mueve nada. Solo escribe el CLAUDE.md y .md de docs/ (lista de permitidos), nunca ejecuta hooks de git,
-y la pasada del arranque tiene tope total de tiempo (C152).
+Nunca borra ni mueve nada. Solo escribe el CLAUDE.md y .md de docs/ (lista de permitidos), nunca ejecuta hooks de git, y guarda
+únicamente lo suyo aunque otra sesión esté trabajando en la misma carpeta (guardado_exacto.py).
 """
 import hashlib
 import json
@@ -27,10 +28,10 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta
 from pathlib import Path
 
 for _flujo in (sys.stdin, sys.stdout, sys.stderr):
@@ -40,6 +41,7 @@ for _flujo in (sys.stdin, sys.stdout, sys.stderr):
         pass
 
 import estructura as E
+import guardado_exacto as G
 import reanudar_ruta as RR
 from estructura_consejo import CARPETAS_AJENAS
 
@@ -62,11 +64,9 @@ MODOS_QUE_CORREN = ("100755", "120000", "160000")   # ejecutable, enlace simból
 # (b) Quién verificó un hallazgo de juicio: lista cerrada. Es una DECLARACIÓN de quien corre el comando, no un control:
 # el programa no puede comprobar que otra IA lo haya visto (por eso nada automático aplica el grupo 2).
 VERIFICADORES = ("gemini", "codex", "gpt", "claude", "opus", "sonnet", "haiku", "pal", "persona")
-# (c) Tope de tiempo TOTAL de la pasada del arranque (no solo entre cajas): revisar + aplicar.
-TOPE_REVISAR = 7    # la app corta el hook a los 15 s: lo que no entra sigue en la próxima sesión
-TOPE_TOTAL = 9
+TOPE_REVISAR = 600   # segundos que la pasada mira carpetas; corre aparte, así que no demora a nadie. Lo que no entre lo dice el informe
 SEMANA = 7
-MAX_DECIDIR = 3      # más que esto, el resumen de apertura sale en una línea
+MAX_DECIDIR = 3      # más que esto, el resumen sale en una línea
 
 
 class TiempoAgotado(Exception):
@@ -80,9 +80,15 @@ def dir_config() -> Path:
 
 
 def dir_estado() -> Path:
-    d = os.environ.get("CLAUDE_PLUGIN_DATA")
-    base = Path(d) if d else dir_config() / "metodo-estado"
-    return base / "orden"
+    """Siempre el mismo lugar. `CLAUDE_PLUGIN_DATA` no sirve: en un hook es la carpeta de este plugin y en la terminal de Claude la de
+    otro, así que «deshacer» no encontraba lo que había hecho el hook."""
+    return dir_config() / "metodo-estado" / "orden"
+
+
+def _registros() -> list:
+    """El registro, y los que dejaron versiones viejas en la carpeta de datos del plugin."""
+    viejos = sorted((dir_config() / "plugins" / "data").glob("metodo*/orden/registro.jsonl"))
+    return [*viejos, dir_estado() / "registro.jsonl"]
 
 
 def archivo_config() -> Path:
@@ -153,16 +159,20 @@ def registrar(entrada: dict):
 
 
 def leer_registro() -> list:
-    try:
-        out = []
-        for l in (dir_estado() / "registro.jsonl").read_text(encoding="utf-8").splitlines():
+    out = []
+    for f in _registros():
+        try:
+            lineas = f.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for l in lineas:
             try:
-                out.append(json.loads(l))
+                e = json.loads(l)
             except ValueError:
-                pass
-        return out
-    except OSError:
-        return []
+                continue
+            if isinstance(e, dict) and e.get("id"):
+                out.append(e)
+    return sorted(out, key=lambda e: str(e.get("fecha", "")))
 
 
 def _sha_valido(sha) -> bool:
@@ -184,10 +194,10 @@ def _sin_hooks() -> str:
     return d.as_posix()   # en Windows, con / (git las entiende y no hay escapes con \)
 
 
-def git(caja, *args, entorno=None):
+def git(caja, *args, entorno=None, timeout=10):
     """Toda llamada a git del bucle: sin hooks y dentro del tope total de la pasada (E.LIMITE_GIT recorta el tiempo)."""
     _queda_tiempo()
-    return E.ejecutar_git(*args, cwd=caja, config=("core.hooksPath=" + _sin_hooks(),), entorno=entorno)
+    return E.ejecutar_git(*args, cwd=caja, config=("core.hooksPath=" + _sin_hooks(),), entorno=entorno, timeout=timeout)
 
 
 def _queda_tiempo():
@@ -359,9 +369,9 @@ def _esta_en_el_remoto(caja: Path, rel: str) -> bool:
     return False
 
 
-def _trae_sensibles(caja: Path, rama: str) -> list:
+def _trae_sensibles(caja: Path, hasta: str) -> list:
     """Lo que el avance traería y puede correr solo: por ruta (es_sensible) o por modo (ejecutable, enlace, submódulo)."""
-    code, out = git(caja, "diff", "--raw", "--no-renames", "-z", f"HEAD..origin/{rama}")
+    code, out = git(caja, "diff", "--raw", "--no-renames", "-z", "HEAD", hasta, "--")
     if code != 0:
         return ["(no se pudo mirar)"]
     sens = []
@@ -415,7 +425,7 @@ def _plan_al_dia(caja: Path):
     c5, sucio = git(caja, "status", "--porcelain", "--untracked-files=no")
     if (c3, c4, c5) != (0, 0, 0) or not atras.isdigit() or atras == "0" or delante != "0" or sucio.strip():
         return None
-    sens = _trae_sensibles(caja, ppal)
+    sens = _trae_sensibles(caja, f"origin/{ppal}")
     if sens:
         return dict(id=_id(str(caja), "aldia-sens", atras), grupo=3, tipo="caja_atrasada_sensible", caja=str(caja), nombre=caja.name, archivo=sens[0],
                     evidencia=f"la copia está {atras} cambio(s) atrás de GitHub y lo que falta traer incluye {sens[0]}, que es de los que corren solo en tu compu")
@@ -423,10 +433,9 @@ def _plan_al_dia(caja: Path):
                 rama=ppal, atras=int(atras), evidencia=f"la copia está {atras} cambio(s) atrás de GitHub y no tiene nada propio sin subir")
 
 
-def todos(raiz: Path, tope_segundos: float = 0, solo=None, faltan=None) -> list:
+def todos(raiz: Path, tope_segundos: float = 0, faltan=None) -> list:
     """Todos los hallazgos. Con tope_segundos corta la pasada ENTERA, también dentro de una caja (ninguna llamada a git
-    pasa del tope): el arranque no se puede colgar. `solo`: rutas a mirar (todas si no se da); a `faltan` se agregan las que no
-    se llegaron a revisar."""
+    pasa del tope): la pasada no se puede colgar. A `faltan` se agregan las que no se llegaron a revisar."""
     previo = E.LIMITE_GIT
     if tope_segundos:
         nuevo = time.monotonic() + tope_segundos
@@ -448,7 +457,7 @@ def todos(raiz: Path, tope_segundos: float = 0, solo=None, faltan=None) -> list:
                          evidencia=f"no se pudo revisar ({type(e).__name__})")]
     try:
         with ThreadPoolExecutor(E.HILOS_REVISAR) as hilos:   # solo mira; los arreglos se aplican después, de a uno
-            cajas = [c for c in E.descubrir_cajas(raiz) if not c[0].name.startswith(".") and (not solo or str(c[0]) in solo)
+            cajas = [c for c in E.descubrir_cajas(raiz) if not c[0].name.startswith(".")
                      and not set(c[0].relative_to(raiz).parts) & CARPETAS_AJENAS]   # copias de terceros: no se les hace ningún commit
             return [h for hs in hilos.map(una, cajas) for h in hs]
     finally:
@@ -456,48 +465,24 @@ def todos(raiz: Path, tope_segundos: float = 0, solo=None, faltan=None) -> list:
 
 
 # ---------------------------------------------------------------- aplicar
-def _commit(caja: Path, cambios: dict, mensaje: str):
-    """Guarda EXACTAMENTE esos bytes ({ruta: contenido, o None para sacarla}) en la rama principal, y devuelve el commit o None.
-    Se arma en un índice aparte y no se vuelve a leer el disco: lo que otra sesión tenga sin guardar, preparado para guardar o esté
-    escribiendo ahora no entra. La rama avanza solo si nadie la movió mientras tanto; si algo falla, git queda como estaba."""
-    c0, rama = git(caja, "symbolic-ref", "-q", "HEAD")
-    c1, cabeza = git(caja, "rev-parse", "HEAD")
-    if c0 != 0 or c1 != 0 or rama != "refs/heads/" + rama_principal(caja):
-        return None
-    with tempfile.TemporaryDirectory(prefix="metodo-orden-") as td:
-        aparte = {"GIT_INDEX_FILE": os.path.join(td, "indice")}
-        if git(caja, "read-tree", cabeza, entorno=aparte)[0] != 0:
-            return None
-        for n, (rel, contenido) in enumerate(cambios.items()):
-            if contenido is None:
-                paso = git(caja, "update-index", "--force-remove", "--", rel, entorno=aparte)
-            else:
-                _c, previo = git(caja, "ls-tree", cabeza, "--", rel)
-                if not previo and git(caja, "check-ignore", "-q", "--", rel)[0] == 0:
-                    return None   # está ignorado: la persona decidió que git no lo guarde
-                if isinstance(contenido, str):   # un contenido que git ya tiene, por su sha
-                    c2, blob = 0, contenido
-                else:
-                    copia = Path(td) / f"contenido-{n}"
-                    copia.write_bytes(contenido)
-                    c2, blob = git(caja, "hash-object", "-w", "--path=" + rel, str(copia))
-                modo = previo.split(" ")[0] if previo else "100644"
-                paso = git(caja, "update-index", "--add", "--cacheinfo", f"{modo},{blob},{rel}", entorno=aparte) if c2 == 0 else (1, "")
-            if paso[0] != 0:
-                return None
-        c3, arbol = git(caja, "write-tree", entorno=aparte)
-        if c3 != 0:
-            return None
-        c4, sha = git(caja, "commit-tree", arbol, "-p", cabeza, "-m",
-                      mensaje + "\n\nAutomático (metodo, orden de carpetas). Deshacer: estructura.py deshacer")
-    if c4 != 0 or git(caja, "update-ref", "-m", "orden de carpetas", rama, sha, cabeza)[0] != 0:
-        return None
-    for _ in range(20):   # el índice de verdad, solo en estas rutas; otra sesión puede tenerlo tomado un instante
-        if git(caja, "reset", "-q", "--", *cambios)[0] == 0:
-            return sha
-        time.sleep(0.1)
-    git(caja, "update-ref", "-m", "orden de carpetas: se deshace", rama, cabeza, sha)
-    return None
+def _guardar(caja: Path, cabeza: str, cambios: dict, mensaje: str, entrada: dict) -> dict:
+    """Guarda `cambios` y anota `entrada` en el registro, como una sola cosa (guardado_exacto.py). `cabeza`: el commit que había
+    ANTES de leer los archivos; si otra sesión guardó después, no se hace nada. Levanta G.NoSePudo si no salió."""
+    diario = dir_estado() / f"en-curso-{os.getpid()}.json"
+    entrada = dict(entrada, commit=G.guardar(
+        git, caja, "refs/heads/" + rama_principal(caja), cabeza, cambios,
+        mensaje + "\n\nAutomático (metodo, orden de carpetas). Deshacer: estructura.py deshacer", diario, entrada))
+    registrar(entrada)
+    diario.unlink()
+    return entrada
+
+
+def recuperar():
+    """Lo que un corte (se apagó la compu, se cerró todo) dejó a medias: se termina o se vuelve atrás. Solo con la traba tomada."""
+    for diario in dir_estado().glob("en-curso-*.json"):
+        entrada = G.recuperar(git, diario)
+        if entrada and not any(e.get("commit") == entrada["commit"] and e["id"] == entrada["id"] for e in leer_registro()):
+            registrar(entrada)
 
 
 def deshecho(id_: str) -> bool:
@@ -521,7 +506,14 @@ def _primero_traer(h: dict) -> bool:
 
 
 def aplicar_uno(h: dict, verificado_por: str = "") -> dict:
-    """Aplica UN hallazgo. Devuelve la entrada del registro (estado aplicado / omitido / fallo)."""
+    """Aplica UN hallazgo y lo anota en el registro. Devuelve la entrada (estado aplicado / omitido / fallo)."""
+    e = _aplicar(h, verificado_por)
+    if e["estado"] != "aplicado" or h["tipo"] == "caja_atrasada":   # lo que lleva un commit ya quedó anotado con él
+        registrar(e)
+    return e
+
+
+def _aplicar(h: dict, verificado_por: str) -> dict:
     caja = Path(h["caja"])
     base = dict(id=h["id"], fecha=datetime.now().isoformat(timespec="seconds"), caja=h["caja"], tipo=h["tipo"], grupo=h["grupo"],
                 evidencia=h.get("evidencia", ""), verificado_por=verificado_por)
@@ -537,6 +529,10 @@ def aplicar_uno(h: dict, verificado_por: str = "") -> dict:
     if ocupado:
         return dict(base, estado="omitido", motivo=ocupado)
     t = h["tipo"]
+    c0, cabeza = git(caja, "rev-parse", "HEAD")   # antes de leer nada: si otra sesión guarda después, no se le pisa
+    if c0 != 0:
+        return dict(base, estado="omitido", motivo="la carpeta todavía no tiene ningún guardado")
+    hecho = dict(base, estado="aplicado", deshacer=f"estructura.py deshacer {h['id']}")
     if t != "caja_atrasada":
         c_a, atras = git(caja, "rev-list", "--count", f"HEAD..origin/{rama_principal(caja)}")
         if c_a == 0 and atras != "0":   # un commit acá dejaría la copia y GitHub cada uno por su lado
@@ -545,8 +541,6 @@ def aplicar_uno(h: dict, verificado_por: str = "") -> dict:
         rel = h["archivo"]
         if not puede_escribir(rel):
             return dict(base, estado="omitido", motivo="el bucle solo escribe el CLAUDE.md y documentos de docs/")
-        if not archivo_limpio(caja, rel):
-            return dict(base, estado="omitido", motivo=f"{rel} tiene cambios sin guardar (puede estar editándolo otra sesión)")
         f = caja / rel
         if f.is_symlink() or not f.resolve().is_relative_to(caja.resolve()):
             return dict(base, estado="omitido", motivo="el archivo es un enlace o sale de la caja")
@@ -566,21 +560,10 @@ def aplicar_uno(h: dict, verificado_por: str = "") -> dict:
             return dict(base, estado="fallo", motivo="la verificación no pasó; no se escribió nada")
         nuevo_b = nuevo_txt.encode("utf-8")   # en bytes: el fin de línea que tenía el archivo no cambia
         try:
-            if f.read_bytes() != antes_b or not archivo_limpio(caja, rel):   # otra sesión lo tocó justo ahora
-                return dict(base, estado="omitido", motivo="el archivo cambió mientras se preparaba el arreglo")
-            f.write_bytes(nuevo_b)
-        except OSError as e:
-            return dict(base, estado="omitido", motivo=f"no se pudo escribir ({type(e).__name__})")
-        sha = _commit(caja, {rel: nuevo_b}, f"orden: {rel} cita {h['despues']} en vez de {h['antes']}")
-        if not sha:
-            c_h, en_head = git(caja, "show", f"HEAD:{rel}")
-            if c_h == 0 and en_head == nuevo_txt.strip():   # otra sesión ya hizo el mismo arreglo: no se le devuelve el texto viejo
-                return dict(base, estado="omitido", motivo="otra sesión ya lo arregló")
-            if not _si_sigue_igual(f, nuevo_b, lambda: f.write_bytes(antes_b)):
-                return dict(base, estado="fallo", motivo="no se pudo commitear; otra sesión está escribiendo el archivo y no se le tocó")
-            return dict(base, estado="fallo", motivo="no se pudo commitear; se restauró el texto")
-        return dict(base, estado="aplicado", commit=sha, antes=h["antes"], despues=h["despues"],
-                    deshacer=f"estructura.py deshacer {h['id']}")
+            return _guardar(caja, cabeza, {rel: (antes_b, nuevo_b)}, f"orden: {rel} cita {h['despues']} en vez de {h['antes']}",
+                            dict(hecho, antes=h["antes"], despues=h["despues"]))
+        except G.NoSePudo as e:
+            return dict(base, estado="omitido", motivo=str(e))
     if t == "doc_vivo":
         rel = h["archivo"]
         if not puede_escribir(rel):
@@ -594,88 +577,42 @@ def aplicar_uno(h: dict, verificado_por: str = "") -> dict:
         if enlace or not (caja / rel).resolve().is_relative_to(caja.resolve()):
             return dict(base, estado="omitido", motivo="la ruta sale de la caja (enlace)")
         try:
-            E.crear_nuevo(caja, rel, h["contenido"])
-        except OSError as e:
-            return dict(base, estado="omitido", motivo=f"no se pudo escribir ({type(e).__name__})")
-        if not (caja / rel).exists():
-            return dict(base, estado="fallo", motivo="no se pudo crear")
-        contenido = h["contenido"].encode("utf-8")   # lo que escribió `crear_nuevo`, no lo que haya ahora en el disco
-        sha = _commit(caja, {rel: contenido}, f"orden: agrega {rel} (documento vivo del molde)")
-        if not sha:
-            _si_sigue_igual(caja / rel, contenido, (caja / rel).unlink)
-            return dict(base, estado="fallo", motivo="no se pudo commitear")
-        return dict(base, estado="aplicado", commit=sha, despues=rel, deshacer=f"estructura.py deshacer {h['id']}")
+            return _guardar(caja, cabeza, {rel: (None, h["contenido"].encode("utf-8"))}, f"orden: agrega {rel} (documento vivo del molde)",
+                            dict(hecho, despues=rel))
+        except G.NoSePudo as e:
+            return dict(base, estado="omitido", motivo=str(e))
     if t == "reanudar_en_raiz":
-        return _mover_reanudar(caja, base)
+        return _mover_reanudar(caja, cabeza, base, hecho)
     if t == "caja_atrasada":
         c5, sucio = git(caja, "status", "--porcelain", "--untracked-files=no")
         if c5 != 0 or sucio.strip():
             return dict(base, estado="omitido", motivo="tiene cambios sin guardar")
-        if _trae_sensibles(caja, h["rama"]):
+        c1, llega = git(caja, "rev-parse", f"origin/{h['rama']}")   # una sola vez: se une lo mismo que se revisó, aunque llegue más
+        if c1 != 0 or _trae_sensibles(caja, llega):
             return dict(base, estado="omitido", motivo="lo que trae GitHub incluye archivos sensibles (hooks, permisos, lo que corre solo): lo decide la persona")
-        pisa = pisaria(caja, "HEAD", f"origin/{h['rama']}")
+        pisa = pisaria(caja, "HEAD", llega)
         if pisa:
             return dict(base, estado="omitido", motivo=f"traer lo de GitHub pisaría {pisa[0]}, que está en el disco y no en git (R8)")
-        c0, previo = git(caja, "rev-parse", "HEAD")
-        # --no-overwrite-ignore: si lo que llega pisaría algo ignorado (una carpeta con su propio repositorio), no avanza
-        code, _ = git(caja, "merge", "-q", "--ff-only", "--no-overwrite-ignore", f"origin/{h['rama']}")
-        c1, atras = git(caja, "rev-list", "--count", f"HEAD..origin/{h['rama']}")
-        if code != 0 or atras != "0":
+        # --no-overwrite-ignore: si lo que llega pisaría algo ignorado (una carpeta con su propio repositorio), no avanza.
+        # Sin tope corto: cortar a git mientras escribe deja la carpeta trabada
+        git(caja, "merge", "-q", "--ff-only", "--no-overwrite-ignore", llega, timeout=3600)
+        if git(caja, "rev-parse", "HEAD") != (0, llega):
             return dict(base, estado="fallo", motivo="no pudo avanzar")
-        c2, nuevo_head = git(caja, "rev-parse", "HEAD")
-        return dict(base, estado="aplicado", commit=previo, antes=previo[:8], despues="origin/" + h["rama"], cabeza_nueva=nuevo_head,
-                    deshacer=f"estructura.py deshacer {h['id']}")
+        return dict(hecho, commit=cabeza, antes=cabeza[:8], despues="origin/" + h["rama"], cabeza_nueva=llega)
     return dict(base, estado="omitido", motivo="tipo sin arreglo automático")
 
 
-def _si_sigue_igual(f: Path, contenido: bytes, hacer) -> bool:
-    """Corre `hacer` solo si el archivo todavía tiene lo que puso el arreglo: lo que otra sesión escribió encima no se pisa."""
-    try:
-        if f.read_bytes() != contenido:
-            return False
-        hacer()
-        return True
-    except OSError:
-        return False
-
-
-def _mover_reanudar(caja: Path, base: dict) -> dict:
-    """Copia el REANUDAR.md de la raíz a su lugar único, comprueba que quedó idéntico, lo guarda en UN commit
-    (deshacer = git revert) y recién ahí saca el viejo. Si algo falla, la raíz queda como estaba."""
+def _mover_reanudar(caja: Path, cabeza: str, base: dict, hecho: dict) -> dict:
+    """Pasa el REANUDAR.md de la raíz a su lugar único, en UN commit. Si algo falla, la raíz queda como estaba."""
     viejo, nuevo = Path(RR.ruta_vieja(caja)), Path(RR.ruta(caja))
-    tramo = caja
-    for parte in Path(RR.RELATIVA).parts[:-1]:   # .claude/ y .claude/prompts/ no pueden ser enlaces que lleven afuera
-        tramo = tramo / parte
-        if tramo.is_symlink():
-            return dict(base, estado="omitido", motivo="una carpeta del camino es un enlace")
-    if viejo.is_symlink() or nuevo.exists() or nuevo.is_symlink():
-        return dict(base, estado="omitido", motivo="ya no hay nada que mover (o el lugar nuevo está ocupado)")
-    if not archivo_limpio(caja, RR.NOMBRE):
-        return dict(base, estado="omitido", motivo=f"{RR.NOMBRE} tiene cambios sin guardar (puede estar editándolo otra sesión)")
-    creado = False   # solo se borra el lugar nuevo si LO CREAMOS nosotros (otra sesión pudo ocuparlo justo ahora)
+    if nuevo.exists() or nuevo.is_symlink():
+        return dict(base, estado="omitido", motivo="el lugar nuevo está ocupado")
     try:
         original = viejo.read_bytes()
-        nuevo.parent.mkdir(parents=True, exist_ok=True)
-        with open(nuevo, "xb") as f:
-            creado = True
-            f.write(original)
-        copia_ok = nuevo.read_bytes() == original and viejo.read_bytes() == original   # idéntico, y nadie lo tocó mientras tanto
-    except OSError as e:
-        copia_ok = False
-        motivo_io = f"no se pudo copiar ({type(e).__name__})"
-    else:
-        motivo_io = "la copia no quedó idéntica al original"
-
-    if not copia_ok:
-        if creado:
-            _si_sigue_igual(nuevo, original, nuevo.unlink)
-        return dict(base, estado="fallo", motivo=motivo_io + "; la raíz quedó como estaba")
-    sha = _commit(caja, {RR.NOMBRE: None, RR.RELATIVA: original}, f"orden: mueve {RR.NOMBRE} a {RR.RELATIVA} (único lugar del traspaso)")
-    if not sha:
-        _si_sigue_igual(nuevo, original, nuevo.unlink)
-        return dict(base, estado="fallo", motivo="no se pudo guardar el movimiento; la raíz quedó como estaba")
-    _si_sigue_igual(viejo, original, viejo.unlink)   # si otra sesión lo cambió recién, queda en el disco con lo suyo
-    return dict(base, estado="aplicado", commit=sha, antes=RR.NOMBRE, despues=RR.RELATIVA, deshacer=f"estructura.py deshacer {base['id']}")
+        return _guardar(caja, cabeza, {RR.RELATIVA: (None, original), RR.NOMBRE: (original, None)},
+                        f"orden: mueve {RR.NOMBRE} a {RR.RELATIVA} (único lugar del traspaso)", dict(hecho, antes=RR.NOMBRE, despues=RR.RELATIVA))
+    except (G.NoSePudo, OSError) as e:
+        return dict(base, estado="omitido", motivo=str(e) if isinstance(e, G.NoSePudo) else "ya no hay nada que mover")
 
 
 def pregunta_de_la_persona(hs: list) -> str:
@@ -701,7 +638,20 @@ def pregunta_de_la_persona(hs: list) -> str:
 
 
 # ---------------------------------------------------------------- comandos
+OCUPADO = "El orden automático está trabajando ahora: probá de nuevo en un minuto."
+
+
 def comando_auto(raiz_arg=None, aplicar=False, silencioso=False) -> int:
+    with traba() if aplicar else nullcontext(True) as mia:
+        if not mia:
+            print(OCUPADO)
+            return 1
+        if aplicar:
+            recuperar()
+        return _auto(raiz_arg, aplicar, silencioso)
+
+
+def _auto(raiz_arg, aplicar, silencioso) -> int:
     raiz = Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos"
     hs = todos(raiz)
     g1 = sorted((h for h in hs if h["grupo"] == 1), key=_primero_traer)
@@ -711,7 +661,6 @@ def comando_auto(raiz_arg=None, aplicar=False, silencioso=False) -> int:
     if aplicar:
         for h in g1:
             e = aplicar_uno(h)
-            registrar(e)
             if e["estado"] == "aplicado":
                 aplicados += 1
             if not silencioso:
@@ -739,56 +688,60 @@ def comando_aplicar(id_: str, verificado_por: str, raiz_arg=None) -> int:
           "el programa no puede comprobar que otra IA lo haya visto.")
     for h in todos(raiz):
         if h["id"] == id_:
-            e = aplicar_uno(h, verificado_por)
-            registrar(e)
+            with traba() as mia:
+                if not mia:
+                    print(OCUPADO)
+                    return 1
+                recuperar()
+                e = aplicar_uno(h, verificado_por)
             print(f"{e['estado']}: {h['evidencia']}" + (f" ({e['motivo']})" if e.get("motivo") else ""))
             return 0 if e["estado"] == "aplicado" else 1
     print(f"No encuentro el hallazgo {id_} (puede que ya esté arreglado).")
     return 1
 
 
-def _deshacer_commit(caja: Path, sha: str) -> str:
+def _deshacer_commit(caja: Path, cabeza: str, sha: str, entrada: dict) -> str:
     """Devuelve lo que guardó ese arreglo a como estaba antes, con un commit nuevo. '' si salió, o por qué no.
-    Lo que otra sesión tenga sin guardar o preparado para guardar en otros archivos no se toca."""
-    pisa = pisaria(caja, sha, sha + "^")
-    if pisa:
-        return f"pisaría {pisa[0]}, que está en el disco y no en git"
-    c0, rutas = git(caja, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha)
+    Si después alguien siguió escribiendo en el mismo archivo, se saca solo el arreglo y lo demás queda."""
+    c1, rutas = git(caja, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha)
     rutas = [r for r in rutas.split("\0") if r]
-    if c0 != 0 or not rutas:
+    if c1 != 0 or not rutas:
         return "no encuentro ese arreglo en la historia"
+    cambios = {}
     for r in rutas:
-        if not archivo_limpio(caja, r):
-            return f"{r} tiene cambios sin guardar"
-
-    def blob(cuando, ruta):
-        c, b = git(caja, "rev-parse", "-q", "--verify", f"{cuando}:{ruta}")
-        return b if c == 0 and b else None
-    if any(blob("HEAD", r) != blob(sha, r) for r in rutas):   # alguien siguió escribiendo encima: lo resuelve git o no se hace
-        if git(caja, "revert", "--no-edit", sha, "--")[0] == 0:
-            return ""
-        git(caja, "revert", "--abort")   # nunca dejar el repositorio a mitad de un conflicto
-        return "esos archivos cambiaron después del arreglo, o hay otro trabajo preparado para guardar"
-    try:
-        estaba = {r: (caja / r).read_bytes() if (caja / r).is_file() else None for r in rutas}
-    except OSError as e:
-        return f"no se pudo leer ({type(e).__name__})"
-    antes = {r: blob(sha + "^", r) for r in rutas}
-    if not _commit(caja, antes, f"orden: deshace {sha[:8]}"):
-        return "no se pudo guardar el cambio (otra sesión puede estar guardando); probá de nuevo"
-    for r in rutas:
-        f = caja / r
-        if estaba[r] is None:
-            if not f.exists():
-                git(caja, "checkout-index", "-q", "--", r)
-        elif antes[r] is None:
-            _si_sigue_igual(f, estaba[r], f.unlink)
-        else:
-            _si_sigue_igual(f, estaba[r], lambda: git(caja, "checkout-index", "-q", "-f", "--", r))
+        try:
+            hay = (caja / r).read_bytes()
+        except FileNotFoundError:
+            hay = None
+        except OSError as e:
+            return f"no se pudo leer {r} ({type(e).__name__})"
+        antes, arreglo = G.contenido(caja, f"{sha}^:{r}"), G.contenido(caja, f"{sha}:{r}")
+        if hay != arreglo and None not in (hay, arreglo, antes):
+            antes = G.unir_textos(hay, arreglo, antes)
+            if antes is None:
+                return f"{r} cambió después, justo en esa parte"
+        elif hay != arreglo:
+            return f"{r} cambió después del arreglo"
+        cambios[r] = (hay, antes)
+    try:   # primero lo que vuelve a aparecer, después lo que se saca
+        _guardar(caja, cabeza, dict(sorted(cambios.items(), key=lambda x: x[1][1] is None)), f"orden: deshace {sha[:8]}", entrada)
+    except G.NoSePudo as e:
+        return str(e)
     return ""
 
 
 def comando_deshacer(id_: str = None) -> int:
+    if not id_:
+        return _deshacer(id_)
+    with traba() as mia:
+        if not mia:
+            print(OCUPADO)
+            return 1
+        recuperar()
+        return _deshacer(id_)
+
+
+def _deshacer(id_) -> int:
     reg = leer_registro()
     if not id_:
         ultimos = {e.get("id"): e for e in reg if e.get("estado") in ("aplicado", "deshecho")}
@@ -811,8 +764,10 @@ def comando_deshacer(id_: str = None) -> int:
             if ocupado:
                 print(f"No se puede deshacer ahora: {ocupado}")
                 return 1
+            c0, cabeza = git(caja, "rev-parse", "HEAD")
+            nota = dict(id=id_, fecha=datetime.now().isoformat(timespec="seconds"), caja=e["caja"], tipo=e["tipo"], grupo=e["grupo"],
+                        estado="deshecho")
             if e["tipo"] == "caja_atrasada":
-                c0, cabeza = git(caja, "rev-parse", "HEAD")
                 if cabeza != e.get("cabeza_nueva"):   # hubo commits propios después: no se retrocede a ciegas
                     print("No se deshace: la carpeta tiene commits posteriores al avance (se perderían). Hacelo a mano o pedime ayuda.")
                     return 1
@@ -822,14 +777,14 @@ def comando_deshacer(id_: str = None) -> int:
                 elif git(caja, "diff", "--cached", "--quiet")[0] != 0:   # retroceder desarma lo que otra sesión preparó
                     motivo = "hay trabajo preparado para guardar en esa carpeta"
                 else:
-                    motivo = "" if git(caja, "reset", "--keep", e["commit"], "--")[0] == 0 else "hay cambios sin guardar en archivos que cambiarían"
+                    motivo = "" if git(caja, "reset", "--keep", e["commit"], "--", timeout=3600)[0] == 0 else "hay cambios sin guardar en archivos que cambiarían"
             else:
-                motivo = _deshacer_commit(caja, e["commit"])
+                motivo = _deshacer_commit(caja, cabeza, e["commit"], nota)
             if motivo:
                 print(f"No se pudo deshacer (la carpeta quedó como estaba): {motivo}")
                 return 1
-            registrar(dict(id=id_, fecha=datetime.now().isoformat(timespec="seconds"), caja=e["caja"], tipo=e["tipo"], grupo=e["grupo"],
-                           estado="deshecho"))
+            if e["tipo"] == "caja_atrasada":
+                registrar(nota)
             print(f"Deshecho: {e['tipo']} en {caja.name}.")
             return 0
     print(f"No hay un arreglo aplicado con id {id_}.")
@@ -885,80 +840,133 @@ def comando_config(encender: bool, apagar: bool) -> int:
     return 0
 
 
-def semanal(raiz: Path, solo=None) -> list:
-    """Lo que corre la primera vez de cada semana, al abrir sesión. Nunca rompe el arranque. Devuelve las carpetas que quedaron a
-    medio hacer (sin revisar, o con un arreglo que no se llegó a empezar)."""
-    faltan = []
-    try:
-        if not aplicar_encendido() and not leer_registro():
-            return []   # apagado y sin historia: no recorre las carpetas en el arranque
-        t0 = time.monotonic()
-        hs = todos(raiz, tope_segundos=TOPE_REVISAR, solo=solo, faltan=faltan)
-        sin_ver, aplicados = len(faltan), 0
-        if aplicar_encendido():
-            for h in sorted((x for x in hs if x["grupo"] == 1), key=_primero_traer):   # nunca el grupo 2: su verificación es una declaración
-                if time.monotonic() - t0 >= TOPE_TOTAL:
-                    faltan.append(h["caja"])   # no se empieza un arreglo pasado el tope; queda para la próxima
-                    continue
-                e = aplicar_uno(h)
-                registrar(e)
-                aplicados += e["estado"] == "aplicado"
-        decidir = [h for h in hs if h["grupo"] != 1]
-        lineas = resumen_semanal(str(raiz), decidir)
-        if sin_ver or solo or len(decidir) > MAX_DECIDIR:   # mucho de golpe, o a medias: una sola línea y dónde verlo
-            lineas = [lineas[0] + (" Hay cosas para decidir, sin apuro: se ven con `estructura.py auto`." if decidir else "")
-                      + (f" Me faltó mirar {sin_ver} carpeta(s): sigo al abrir la próxima sesión." if sin_ver else "")]
-            if solo and not aplicados and not sin_ver:
-                lineas = []   # segunda parte sin novedades: ya se dijo
-        if aplicados:
-            lineas[0] += " Para verlas o deshacerlas: `estructura.py deshacer`."
-        for l in lineas:
-            print(l)
-    except Exception:
-        pass
-    return sorted(set(faltan))
+MAX_INTENTOS = 3
 
 
-OTRA_LO_ESTA_HACIENDO = 300   # segundos: una traba más vieja que esto es de una corrida que se cortó
-
-
-def comando_semanal(raiz_arg=None) -> int:
-    """El hook de apertura del bucle de orden. Va aparte del aviso de estructura: si la app corta un hook por tiempo descarta lo
-    que dijo, y juntos el más largo se llevaba al otro. Marca de la semana: «hecho», o las carpetas que faltan (sigue la próxima
-    sesión). La traba deja correr a una sola sesión: la app puede abrir varias juntas."""
-    base = os.environ.get("CLAUDE_PLUGIN_DATA")
-    estado = Path(base) if base else Path.home() / ".claude" / "metodo-estado"
-    iso = datetime.now().isocalendar()
-    marca, traba = estado / f"orden-{iso[0]}-W{iso[1]:02d}.txt", estado / "orden-corriendo.txt"
-
-    def pendientes():
-        return marca.read_text(encoding="utf-8").splitlines() if marca.is_file() else []
-    try:
-        if pendientes() == ["hecho"]:
-            return 0
-        estado.mkdir(parents=True, exist_ok=True)
+@contextmanager
+def traba():
+    """Una sola corrida escribe a la vez (la app puede abrir varias sesiones juntas). Da False si ya hay otra.
+    Es un bloqueo del sistema operativo: si la corrida se corta, se libera solo."""
+    f = dir_estado() / "corriendo.txt"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with open(f, "a+b") as fh:
         try:
-            open(traba, "x").close()
-        except FileExistsError:
-            if abs(time.time() - traba.stat().st_mtime) < OTRA_LO_ESTA_HACIENDO:
-                return 0
-            os.utime(traba)
-        antes = pendientes()   # de nuevo, ya con la traba: otra sesión pudo terminar recién
-    except (OSError, ValueError):
-        return 0   # sin poder marcar correría en cada apertura
+            if os.name == "nt":
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            if os.name == "nt":
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _semana() -> str:
+    iso = datetime.now().isocalendar()
+    return f"{iso[0]}-W{iso[1]:02d}"
+
+
+def _marca() -> list:
+    """[semana, «hecho» o número de intentos]"""
     try:
-        if antes != ["hecho"]:
-            faltan = semanal(Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos", antes)
-            # si no avanzó nada (una carpeta que no entra en el tope), no insiste en cada apertura: vuelve la otra semana
-            marca.write_text("\n".join(faltan) if faltan and faltan != antes else "hecho", encoding="utf-8")
-            for vieja in estado.glob("orden-????-W??.txt"):
-                if vieja != marca:
-                    vieja.unlink()
+        m = (dir_estado() / "semana.txt").read_text(encoding="utf-8").split()
+        return m if len(m) == 2 and m[0] == _semana() else [_semana(), "0"]
+    except (OSError, ValueError):
+        return [_semana(), "0"]
+
+
+def _toca() -> bool:
+    estado = _marca()[1]
+    return estado != "hecho" and (not estado.isdigit() or int(estado) < MAX_INTENTOS)
+
+
+def _escribir(f: Path, texto: str):
+    f.parent.mkdir(parents=True, exist_ok=True)
+    aparte = f.with_name(f"{f.name}.{os.getpid()}")
+    aparte.write_text(texto, encoding="utf-8")
+    os.replace(aparte, f)
+
+
+def ordenar(raiz: Path) -> list:
+    """Mira las carpetas, aplica lo seguro si está encendido y devuelve el informe (0 a 3 líneas)."""
+    if not aplicar_encendido() and not leer_registro():
+        return []   # apagado y sin historia
+    faltan, fallos, aplicados = [], [], 0
+    hs = todos(raiz, tope_segundos=TOPE_REVISAR, faltan=faltan)
+    if aplicar_encendido():
+        for h in sorted((x for x in hs if x["grupo"] == 1), key=_primero_traer):   # nunca el grupo 2: su verificación es una declaración
+            try:
+                e = aplicar_uno(h)
+            except Exception as err:   # uno que falla no deja a los demás sin arreglar, y se dice
+                e = dict(estado="fallo", motivo=type(err).__name__)
+            aplicados += e["estado"] == "aplicado"
+            if e["estado"] == "fallo":
+                fallos.append(f"{h['nombre']} ({e['motivo']})")
+    decidir = [h for h in hs if h["grupo"] != 1]
+    lineas = resumen_semanal(str(raiz), decidir)
+    if len(decidir) > MAX_DECIDIR:   # mucho de golpe: una sola línea y dónde verlo
+        lineas = [lineas[0] + " Hay cosas para decidir, sin apuro: se ven con `estructura.py auto`."]
+    if aplicados:
+        lineas[0] += " Para verlas o deshacerlas: `estructura.py deshacer`."
+    if fallos:
+        lineas[0] += f" No salieron {len(fallos)}: {', '.join(fallos[:3])}."
+    if faltan:
+        lineas[0] += f" No llegué a mirar {len(faltan)} carpeta(s): {', '.join(Path(c).name for c in faltan[:3])}."
+    return lineas
+
+
+def pasada(raiz: Path) -> int:
+    """La pasada de la semana, en su propio proceso: ordena, revisa todas las carpetas y deja el informe para la próxima sesión."""
+    with traba() as mia:
+        if not mia:
+            return 0
+        recuperar()
+        if not _toca():
+            return 0
+        intento = int(_marca()[1]) + 1 if _marca()[1].isdigit() else 1
+        _escribir(dir_estado() / "semana.txt", f"{_semana()} {intento}")   # antes de empezar: si algo la corta siempre, no se repite sin fin
+        informe, mal = [], []
+        for que, parte in (("el orden de carpetas", ordenar), ("la revisión de carpetas", E.revision_de_la_semana)):
+            try:
+                informe += parte(raiz)
+            except Exception as e:
+                mal.append(f"No pude terminar {que} ({type(e).__name__})" + (": pruebo de nuevo al abrir otra sesión." if intento < MAX_INTENTOS
+                                                                          else ". Probé tres veces: sigo la semana que viene."))
+        _escribir(dir_estado() / "informe.txt", "\n".join(informe + mal))
+        if not mal:
+            _escribir(dir_estado() / "semana.txt", f"{_semana()} hecho")
+    return 0
+
+
+def comando_semanal(raiz_arg=None, ahora=False) -> int:
+    """El hook de apertura: muestra el informe que dejó la última pasada y, si esta semana falta, la lanza en un proceso aparte.
+    Aparte porque la app corta los hooks a los 15 s: la pasada no entra con muchas carpetas y un arreglo no se corta a la mitad."""
+    raiz = Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos"
+    if ahora:
+        return pasada(raiz)
+    d = dir_estado()
+    try:
+        mio = d / f"informe-{os.getpid()}.txt"
+        os.replace(d / "informe.txt", mio)   # lo muestra una sola sesión
+        texto = mio.read_text(encoding="utf-8").strip()
+        mio.unlink()
+        if texto:
+            print(texto)
     except OSError:
         pass
-    finally:
+    if _toca() or any(d.glob("en-curso-*.json")):
+        aparte = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}   # DETACHED | NEW_GROUP
         try:
-            traba.unlink()
+            subprocess.Popen([sys.executable, str(Path(E.__file__).resolve()), "orden-semanal", "--ahora", "--raiz", str(raiz)], cwd=str(Path.home()),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **aparte)
         except OSError:
             pass
     return 0

@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""test_guardado_exacto.py — el orden automático guarda y deshace solo lo suyo: con otra sesión metiéndose en CADA paso y con el
+proceso cortado en CADA paso (no en los que se nos ocurrieron)."""
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import textwrap
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_estructura_orden import Base, _atrasada, _caja, _git, O  # noqa: E402
+
+SALTO = 1 if os.name != "nt" else 6   # en Windows cada git tarda diez veces más: ahí se prueba un paso de cada seis
+
+
+class Escenas(Base):
+    n = 0
+
+    def nueva(self, que):
+        """Una carpeta con el arreglo `que` pendiente ('ruta', 'doc', 'reanudar') y el archivo que ese arreglo toca."""
+        type(self).n += 1
+        c = _caja(self.td, f"{que}{type(self).n}")
+        if que == "ruta":
+            self.mover(c)
+        elif que == "doc":
+            (c / "package.json").write_text("{}\n", encoding="utf-8")
+            (c / "docs" / "decisiones.md").write_text("# Decisiones\nuna\n", encoding="utf-8")
+            (c / "docs" / "planes").mkdir()
+            (c / "docs" / "planes" / "README.md").write_text("# Planes\nuno\n", encoding="utf-8")
+        else:
+            (c / "REANUDAR.md").write_text("# Reanudar\nestado\n", encoding="utf-8")
+        _git(c, "add", "-A")
+        if que != "ruta":
+            _git(c, "commit", "-q", "-m", "previo")
+        tipo = {"ruta": "ruta_movida", "doc": "doc_vivo", "reanudar": "reanudar_en_raiz"}[que]
+        h = next(h for h in O.hallazgos_caja(c, "proyecto") if h["tipo"] == tipo)
+        return c, h, c / {"ruta": "CLAUDE.md", "doc": "docs/PRD.md", "reanudar": "REANUDAR.md"}[que]
+
+    def foto(self, que, deshacer=False):
+        """Arma la escena una vez y devuelve cómo volver a ella, en la misma ruta, sin rehacerla con git en cada paso."""
+        c, h, f = self.nueva(que)
+        if deshacer:
+            self.assertEqual(O.aplicar_uno(h)["estado"], "aplicado")
+        O.dir_estado().mkdir(parents=True, exist_ok=True)
+        copia = Path(self.td) / f"foto-{c.name}"
+        shutil.copytree(c, copia / "caja", symlinks=True)
+        shutil.copytree(O.dir_estado(), copia / "estado")
+
+        def volver():
+            for origen, destino in ((copia / "caja", c), (copia / "estado", O.dir_estado())):
+                shutil.rmtree(destino, onerror=lambda q, p, _e: (os.chmod(p, 0o700), q(p)))   # los objetos de git son de solo lectura
+                shutil.copytree(origen, destino, symlinks=True)
+        return c, h, f, volver
+
+    def en_el_paso(self, n, hacer):
+        real, cuenta = O.git, [0]
+
+        def git(caja, *a, **k):
+            cuenta[0] += 1
+            if cuenta[0] == n:
+                hacer()
+            return real(caja, *a, **k)
+        return mock.patch.object(O, "git", git), cuenta
+
+
+class TestOtraSesionEnCadaPaso(Escenas):
+    """Tres cosas que otra sesión puede hacer en cualquier momento: escribir, preparar, guardar."""
+
+    def escribir(self, c, f):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with open(f, "ab") as fh:
+            fh.write(b"AJENO\n")
+        return lambda: self.assertIn(b"AJENO", b"".join(p.read_bytes() for p in (f, c / ".claude/prompts/REANUDAR.md") if p.is_file()))
+
+    def preparar(self, c, f):
+        self.escribir(c, f)
+        rel = f.relative_to(c).as_posix()
+        if subprocess.run(["git", "-C", str(c), "add", "--", rel], capture_output=True).returncode:
+            return lambda: self.assertIn(b"AJENO", f.read_bytes())      # git le dijo que esperara: lo suyo sigue en el disco
+        with open(f, "ab") as fh:
+            fh.write(b"SEGUNDO\n")
+
+        def ver():
+            self.assertIn("AJENO", _git(c, "show", ":" + rel))
+            self.assertIn(b"SEGUNDO", f.read_bytes())
+        return ver
+
+    def preparar_y_seguir(self, c, f):
+        """Preparado y con el disco otra vez como estaba: lo suyo está SOLO en el índice de git."""
+        rel = f.relative_to(c).as_posix()
+        blob = subprocess.run(["git", "-C", str(c), "hash-object", "-w", "--stdin"], input=b"AJENO\n", capture_output=True).stdout.decode().strip()
+        if subprocess.run(["git", "-C", str(c), "update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}"], capture_output=True).returncode:
+            return lambda: None
+        return lambda: self.assertIn("AJENO", _git(c, "show", ":" + rel))
+
+    def guardar(self, c, f):
+        """Guarda sin pasar por la traba del índice, como hacen algunos programas: es el caso más difícil."""
+        rel = f.relative_to(c).as_posix()
+        previo = subprocess.run(["git", "-C", str(c), "show", "HEAD:" + rel], capture_output=True).stdout
+        en = {**os.environ, "GIT_INDEX_FILE": str(c.parent / f"{c.name}-indice")}
+
+        def g(*a, entrada=None):
+            return subprocess.run(["git", "-C", str(c), *a], input=entrada, env=en, capture_output=True, check=True).stdout.decode().strip()
+        g("read-tree", "HEAD")
+        g("update-index", "--add", "--cacheinfo", f"100644,{g('hash-object', '-w', '--stdin', entrada=previo + b'AJENO' + bytes([10]))},{rel}")
+        sha = g("commit-tree", g("write-tree"), "-p", g("rev-parse", "HEAD"), "-m", "SESION guarda")
+        g("update-ref", "HEAD", sha)
+
+        def ver():
+            self.assertEqual(subprocess.run(["git", "-C", str(c), "merge-base", "--is-ancestor", sha, "HEAD"]).returncode, 0, "se perdió su guardado")
+            self.assertIn("AJENO", _git(c, "show", "HEAD:" + rel), "el orden le devolvió el texto viejo")
+        return ver
+
+    def probar(self, que, accion, deshacer):
+        n = 1 - SALTO
+        c, h, f, volver = self.foto(que, deshacer)
+        if deshacer and que == "reanudar":
+            f = c / ".claude/prompts/REANUDAR.md"
+        while True:
+            n += SALTO
+            volver()
+            ver = []
+            parche, cuenta = self.en_el_paso(n, lambda: ver.append(accion(c, f)))
+            with parche, redirect_stdout(io.StringIO()):
+                O.comando_deshacer(h["id"]) if deshacer else O.aplicar_uno(h)
+            if cuenta[0] < n:
+                self.assertGreater(n, 12)
+                return
+            with self.subTest(que=que, accion=accion.__name__, deshacer=deshacer, paso=n):
+                ver[0]()
+                autos = _git(c, "log", "-p", "--format=%H", "--grep=Automático (metodo")
+                self.assertNotIn("+AJENO", autos)
+                self.assertNotIn("-AJENO", autos)
+                self.assertFalse((c / ".git" / "index.lock").exists())
+                self.assertEqual(list((c / ".git").glob("metodo-*")), [])
+                self.assertEqual(list(O.dir_estado().glob("en-curso-*")), [])
+
+    def test_ruta(self):
+        for accion in (self.escribir, self.preparar, self.preparar_y_seguir, self.guardar):
+            self.probar("ruta", accion, False)
+
+    def test_deshacer_ruta(self):
+        for accion in (self.escribir, self.preparar, self.preparar_y_seguir, self.guardar):
+            self.probar("ruta", accion, True)
+
+    def test_si_le_escriben_en_el_instante_del_reemplazo_se_le_devuelve(self):
+        if os.name == "nt":
+            self.skipTest("Windows no deja reemplazar un archivo que otro tiene abierto: se niega solo")
+        c, h, f = self.nueva("ruta")
+        real, ya = os.replace, []
+
+        def replace(a, b):
+            if Path(b) == f and not ya:
+                ya.append(1)
+                self.escribir(c, f)
+            return real(a, b)
+        with mock.patch("os.replace", replace):
+            self.assertEqual(O.aplicar_uno(h)["estado"], "omitido")
+        self.assertIn(b"AJENO", f.read_bytes())
+        self.assertIn(b"docs/origen.md", f.read_bytes())
+        self.assertEqual(_git(c, "log", "--grep=Automático"), "")
+
+    def test_documento_y_reanudar(self):
+        self.probar("doc", self.escribir, False)
+        self.probar("reanudar", self.escribir, False)
+        self.probar("reanudar", self.escribir, True)
+
+
+class TestCorteEnCadaPaso(Escenas):
+    """Se apaga la compu en el paso N. La pasada siguiente lo termina o lo vuelve atrás; nunca queda a medias ni sin anotar."""
+    CORTADO = textwrap.dedent("""
+        import json, os, sys
+        sys.path.insert(0, sys.argv[1])
+        import estructura_orden as O, guardado_exacto as G
+        n, cuenta = int(sys.argv[2]), [0]
+        def con_corte(f):
+            def g(*a, **k):
+                cuenta[0] += 1
+                if cuenta[0] == n:
+                    os._exit(9)
+                return f(*a, **k)
+            return g
+        O.git = con_corte(O.git)
+        for m, nombre in ((os, "replace"), (os, "link"), (G, "_limpiar"), (G, "_cambiar"), (G.shutil, "copyfile"), (O, "registrar")):
+            setattr(m, nombre, con_corte(getattr(m, nombre)))
+        if sys.argv[3] == "deshacer":
+            sys.exit(O._deshacer(sys.argv[4]))
+        sys.exit(0 if O.aplicar_uno(json.loads(sys.argv[4]))["estado"] == "aplicado" else 1)
+    """)
+
+    def probar(self, que, deshacer):
+        n = 1 - SALTO
+        c, h, _f, volver = self.foto(que, deshacer)
+        while True:
+            n += SALTO
+            volver()
+            antes = _git(c, "rev-parse", "HEAD")
+            r = subprocess.run([sys.executable, "-c", self.CORTADO, str(Path(O.__file__).parent), str(n), "deshacer" if deshacer else "aplicar",
+                                h["id"] if deshacer else json.dumps(h)], capture_output=True, text=True)
+            if r.returncode == 0:
+                self.assertGreater(n, 25)
+                return
+            self.assertEqual(r.returncode, 9, r.stderr)
+            with self.subTest(que=que, deshacer=deshacer, paso=n):
+                with O.traba() as mia:
+                    self.assertTrue(mia)
+                    O.recuperar()
+                self.assertEqual(_git(c, "status", "--porcelain"), "")
+                self.assertFalse((c / ".git" / "index.lock").exists())
+                self.assertEqual(list(O.dir_estado().glob("en-curso-*")), [])
+                ultimo = [e["estado"] for e in O.leer_registro() if e["id"] == h["id"]][-1:]
+                guardo = _git(c, "rev-parse", "HEAD") != antes
+                self.assertEqual(ultimo, (["deshecho"] if guardo else ["aplicado"]) if deshacer else (["aplicado"] if guardo else []))
+
+    def test_ruta(self):
+        self.probar("ruta", False)
+
+    def test_deshacer_ruta(self):
+        self.probar("ruta", True)
+
+    def test_reanudar(self):
+        self.probar("reanudar", False)
+
+    def test_documento(self):
+        self.probar("doc", False)
+
+    def test_la_traba_de_otro_no_se_saca(self):
+        c, h, _f = self.nueva("ruta")
+        subprocess.run([sys.executable, "-c", self.CORTADO, str(Path(O.__file__).parent), "18", "aplicar", json.dumps(h)], capture_output=True)
+        (c / ".git" / "index.lock").write_text("", encoding="utf-8")
+        O.recuperar()
+        self.assertTrue((c / ".git" / "index.lock").exists())
+
+
+class TestLoQueGitNoMuestra(Escenas):
+    """`git status` puede decir «limpio» cuando no lo está: no alcanza para decidir que un archivo no tiene nada ajeno."""
+
+    def negado(self, c, h):
+        antes = _git(c, "rev-parse", "HEAD"), (c / "CLAUDE.md").read_bytes()
+        self.assertEqual(O.aplicar_uno(h)["estado"], "omitido")
+        self.assertEqual((_git(c, "rev-parse", "HEAD"), (c / "CLAUDE.md").read_bytes()), antes)
+
+    def test_archivos_que_la_persona_le_pidio_a_git_no_mirar(self):
+        for marca in ("--skip-worktree", "--assume-unchanged"):
+            for tarde in (False, True):
+                c, h, f = self.nueva("ruta")
+                _git(c, "update-index", marca, "CLAUDE.md")
+                if tarde:
+                    f.write_text(f.read_text(encoding="utf-8") + "privado\n", encoding="utf-8")
+                self.negado(c, h)
+
+    def test_archivo_sin_guardar_con_los_nuevos_escondidos(self):
+        c, h, f = self.nueva("ruta")
+        _git(c, "rm", "-q", "--cached", "CLAUDE.md")
+        _git(c, "commit", "-q", "-m", "deja de seguirlo")
+        _git(c, "config", "status.showUntrackedFiles", "no")
+        self.negado(c, h)
+
+    def test_nombre_con_otras_mayusculas(self):
+        c, h, f = self.nueva("ruta")
+        blob = _git(c, "rev-parse", "HEAD:CLAUDE.md")
+        _git(c, "update-index", "--force-remove", "CLAUDE.md")
+        _git(c, "update-index", "--add", "--cacheinfo", f"100644,{blob},claude.md")
+        _git(c, "commit", "-q", "-m", "minúsculas")
+        self.negado(c, h)
+
+    def test_un_enlace_no_se_sigue(self):
+        if os.name == "nt":
+            self.skipTest("enlaces simbólicos no disponibles sin permisos en Windows")
+        c, h, f = self.nueva("ruta")
+        afuera = Path(self.td) / "afuera.md"
+        os.replace(f, afuera)
+        f.symlink_to(afuera)
+        self.negado(c, h)
+        self.assertTrue(f.is_symlink())
+
+    def test_se_revisa_y_se_une_lo_mismo_aunque_llegue_mas(self):
+        c = _caja(self.td, "atrasada")
+        _atrasada(self.td, c, "app.py")
+        h = next(h for h in O.hallazgos_caja(c, "proyecto") if h["tipo"] == "caja_atrasada")
+        otro = Path(self.td) / "remoto"
+        (otro / ".mcp.json").write_text("{}", encoding="utf-8")
+        _git(otro, "add", "-f", ".mcp.json")
+        _git(otro, "commit", "-q", "-m", "trae algo que corre solo")
+        real = O.git
+
+        def git(caja, *a, **k):
+            if "merge" in a:
+                _git(c, "fetch", "-q", "origin")
+            return real(caja, *a, **k)
+        with mock.patch.object(O, "git", git):
+            O.aplicar_uno(h)
+        self.assertFalse((c / ".mcp.json").exists())
+        self.assertTrue((c / "app.py").exists())
+
+
+class TestDeshacer(Escenas):
+    def _deshacer(self, id_):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            return O.comando_deshacer(id_), buf.getvalue()
+
+    def test_saca_solo_el_arreglo_si_despues_siguieron_escribiendo(self):
+        c, h, f = self.nueva("ruta")
+        f.write_text("# Caja\nVer `docs/origen.md`.\n" + "\n" * 5 + "final\n", encoding="utf-8")
+        _git(c, "commit", "-qam", "largo")
+        O.aplicar_uno(h)
+        f.write_text(f.read_text(encoding="utf-8") + "escrito después\n", encoding="utf-8")
+        _git(c, "commit", "-qam", "sigue")
+        self.assertEqual(self._deshacer(h["id"])[0], 0)
+        self.assertIn("docs/origen.md", f.read_text(encoding="utf-8"))
+        self.assertIn("escrito después", f.read_text(encoding="utf-8"))
+        self.assertEqual(_git(c, "status", "--porcelain"), "")
+
+    def test_no_sigue_un_enlace(self):
+        if os.name == "nt":
+            self.skipTest("enlaces simbólicos no disponibles sin permisos en Windows")
+        c, h, f = self.nueva("ruta")
+        O.aplicar_uno(h)
+        afuera = Path(self.td) / "afuera.md"
+        os.replace(f, afuera)
+        f.symlink_to(afuera)
+        self.assertEqual(self._deshacer(h["id"])[0], 1)
+        self.assertTrue(f.is_symlink())
+
+    def test_encuentra_lo_que_hizo_el_hook_desde_cualquier_terminal(self):
+        c, h, f = self.nueva("ruta")
+        O.aplicar_uno(h)
+        for otra in ("codex", "otro-plugin"):
+            with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": str(Path(self.td) / otra)}):
+                self.assertIn(h["id"], self._deshacer(None)[1])
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_PLUGIN_DATA")
+            self.assertEqual(self._deshacer(h["id"])[0], 0)
+
+    def test_lee_el_registro_de_versiones_viejas(self):
+        viejo = O.dir_config() / "plugins" / "data" / "metodo-claude-catalogo" / "orden"
+        viejo.mkdir(parents=True)
+        (viejo / "registro.jsonl").write_text(json.dumps(dict(id="viejo123", fecha="2026-01-01T00:00:00", caja="/x/caja", tipo="ruta_movida",
+                                                              grupo=1, estado="aplicado", commit="a" * 40)) + "\n", encoding="utf-8")
+        self.assertIn("viejo123", self._deshacer(None)[1])
+
+
+class TestPasada(Escenas):
+    def abrir(self, **k):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            O.comando_semanal(str(self.raiz()), **k)
+        return buf.getvalue()
+
+    def test_el_hook_no_espera_y_la_proxima_sesion_cuenta_lo_hecho(self):
+        """De punta a punta, con el comando del hook y un git lento: lo que antes la app cortaba a los 15 segundos."""
+        c, h, f = self.nueva("ruta")
+        en = dict(os.environ)
+        if os.name != "nt":
+            lento = Path(self.td) / "lento"
+            lento.mkdir()
+            real = subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()
+            (lento / "git").write_text(f'#!/bin/sh\nsleep 0.15\nexec "{real}" "$@"\n', encoding="utf-8")
+            os.chmod(lento / "git", 0o755)
+            en["PATH"] = str(lento) + os.pathsep + en["PATH"]
+
+        def hook():
+            t0 = time.monotonic()
+            r = subprocess.run([sys.executable, str(Path(O.E.__file__)), "orden-semanal", "--raiz", str(self.raiz())],
+                               capture_output=True, text=True, encoding="utf-8", env=en)
+            self.assertLess(time.monotonic() - t0, 5)
+            return r.stdout
+        self.assertEqual(hook(), "")
+        limite = time.monotonic() + 90
+        while O._marca()[1] != "hecho" and time.monotonic() < limite:
+            time.sleep(0.2)
+        self.assertEqual(O._marca()[1], "hecho")
+        self.assertIn("docs/destino.md", f.read_text(encoding="utf-8"))
+        sale = hook()
+        self.assertIn("arreglé 1 cosa", sale)
+        self.assertIn("Revisión de la semana.", sale)
+        self.assertLessEqual(len(sale.strip().splitlines()), 4)
+        self.assertEqual(hook(), "")                          # se cuenta una vez
+
+    def test_varias_sesiones_juntas_corren_una_sola_pasada(self):
+        with mock.patch.object(O, "ordenar", side_effect=lambda r: time.sleep(0.3) or []) as orden:
+            with ThreadPoolExecutor(8) as hilos:
+                list(hilos.map(lambda _: O.pasada(self.raiz()), range(8)))
+            self.assertEqual(orden.call_count, 1)
+            O.pasada(self.raiz())
+            self.assertEqual(orden.call_count, 1)
+
+    def test_la_traba_se_suelta_sola_si_la_corrida_se_corta(self):
+        codigo = "import sys; sys.path.insert(0, sys.argv[1]); import estructura_orden as O, os\nwith O.traba() as m:\n    print(m, flush=True); sys.stdin.read(1); os._exit(9)"
+        p = subprocess.Popen([sys.executable, "-c", codigo, str(Path(O.__file__).parent)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.assertEqual(p.stdout.readline().strip(), "True")
+        with O.traba() as mia:
+            self.assertFalse(mia)
+        p.communicate("x")
+        with O.traba() as mia:
+            self.assertTrue(mia)
+
+    def test_un_error_se_dice_y_se_reintenta_con_tope(self):
+        self.raiz().mkdir(parents=True)
+        for n in range(1, 6):
+            with mock.patch.object(O, "ordenar", side_effect=PermissionError):
+                O.pasada(self.raiz())
+            with mock.patch.object(O.subprocess, "Popen") as lanza:
+                sale = self.abrir()
+            if n > O.MAX_INTENTOS:
+                self.assertEqual(sale, "")
+                continue
+            self.assertIn("No pude terminar el orden de carpetas (PermissionError)", sale)
+            self.assertIn("pruebo de nuevo" if n < 3 else "sigo la semana que viene", sale)
+            self.assertEqual(lanza.call_count, 1 if n < 3 else 0)
+
+    def test_un_arreglo_que_falla_se_dice_y_no_frena_a_los_demas(self):
+        self.nueva("ruta")
+        self.nueva("ruta")
+        real, cuenta = O.aplicar_uno, []
+
+        def falla(h, *a):
+            cuenta.append(1)
+            if len(cuenta) == 1:
+                raise PermissionError
+            return real(h, *a)
+        with mock.patch.object(O, "aplicar_uno", falla):
+            lineas = O.ordenar(self.raiz())
+        self.assertIn("arreglé 1 cosa", lineas[0])
+        self.assertIn("No salieron 1: ruta", lineas[0])
+
+    def test_lo_que_no_se_llego_a_mirar_se_dice_con_nombre(self):
+        c, _h, _f = self.nueva("ruta")
+        with mock.patch.object(O, "TOPE_REVISAR", 0.0001):
+            self.assertIn(f"No llegué a mirar 1 carpeta(s): {c.name}", O.ordenar(self.raiz())[0])
+
+    def test_un_corte_pendiente_vuelve_a_lanzar_la_pasada_aunque_la_semana_este_hecha(self):
+        O._escribir(O.dir_estado() / "semana.txt", f"{O._semana()} hecho")
+        with mock.patch.object(O.subprocess, "Popen") as lanza:
+            self.abrir()
+            self.assertEqual(lanza.call_count, 0)
+            (O.dir_estado() / "en-curso-1.json").write_text("{", encoding="utf-8")
+            self.abrir()
+            self.assertEqual(lanza.call_count, 1)
+        O.pasada(self.raiz())
+        self.assertEqual(list(O.dir_estado().glob("en-curso-*")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

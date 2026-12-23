@@ -385,7 +385,7 @@ class TestLosProgramasQueCambianDeRama(Base):
             with self.subTest(tipo):
                 code, txt = self._deshacer(a, tipo, **extra)
                 self.assertEqual(code, 1)
-                self.assertIn("pisaría crm/", txt)
+                self.assertIn({"caja_atrasada": "pisaría crm/", "doc_vivo": "crm/CLAUDE.md cambió después"}[tipo], txt)
                 self.assertTrue(self.intacta(a))
                 self.assertEqual(_git(a, "rev-parse", "HEAD").stdout.strip(), cabeza)
 
