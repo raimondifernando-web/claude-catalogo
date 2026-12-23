@@ -6,7 +6,7 @@
 #    confirmar nada (sin internet), también queda dicho: nunca deja de actualizar en silencio. Se apaga creando <config de Claude>/metodo/al-dia.apagado.
 D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/metodo"; mkdir -p "$D" 2>/dev/null || exit 0
 S="$(cd "$(dirname "$0")" && pwd)/al-dia.sh"; R="$D/al-dia.resultado"; L="$D/al-dia.corriendo"; V="$D/al-dia.visto"
-for F in "$R" "$V" "$D/al-dia.aviso.visto" "$D/al-dia.sin-apple" "$D/al-dia.sin-confirmar" "$D/al-dia.ultimo"; do [ -L "$F" ] && rm -f "$F"; done   # un enlace ahí pisaría otro archivo
+for F in "$R" "$V" "$D/al-dia.aviso" "$D/al-dia.aviso.visto" "$D/al-dia.sin-apple" "$D/al-dia.sin-confirmar" "$D/al-dia.ultimo"; do [ -L "$F" ] && rm -f "$F"; done   # un enlace ahí pisaría otro archivo
 if [ -f "$R" ] && ! grep -q '^ok ' "$R" && [ "$R" -nt "$V" -o ! -f "$V" ]; then
   echo "Puesta al día automática: $(head -1 "$R" | tr -d '\000-\037\177' | cut -c1-400) Si dice ✗, avisale a Fernando."; touch "$V"
 fi
@@ -37,7 +37,7 @@ fi
 if [ -d "$L" ]; then   # candado: si el proceso que lo tomó ya no existe, se libera
   P=$(cat "$L/pid" 2>/dev/null)
   # vivo pero de otro programa: tras un reinicio, el número del que lo tomó puede ser de cualquiera
-  if { [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null; } || { [ -n "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +60 2>/dev/null)" ] && ! ps -o command= -p "$P" 2>/dev/null | grep -q al-dia; } || { [ -z "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
+  if { [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null; } || { [ -n "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +60 2>/dev/null)" ] && ! ps -ww -o command= -p "$P" 2>/dev/null | grep -q al-dia; } || { [ -z "$P" ] && [ -n "$(find "$L" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
     if mv "$L" "$L.viejo.$$" 2>/dev/null; then
       if [ "$(cat "$L.viejo.$$/pid" 2>/dev/null)" = "$P" ]; then rm -rf "$L.viejo.$$"
       else mv "$L.viejo.$$" "$L" 2>/dev/null; fi   # otra sesión lo acababa de tomar: se le devuelve

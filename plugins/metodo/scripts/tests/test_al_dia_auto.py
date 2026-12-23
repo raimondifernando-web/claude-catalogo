@@ -120,6 +120,20 @@ class NuncaCalla(unittest.TestCase):
         self.corrida()
         self.assertTrue((self.m / "al-dia.resultado").exists(), "no corrió: el candado quedó tomado")
 
+    def test_candado_viejo_de_una_corrida_viva_con_ruta_larga_se_respeta(self):
+        self.falso('echo "ok hoy" > "$R"')
+        larga = self.d / ("carpeta-de-nombre-largo-" * 6)
+        larga.mkdir()
+        (larga / "al-dia.sh").write_text("sleep 60; :\n")
+        viva = subprocess.Popen(["/bin/bash", str(larga / "al-dia.sh")], start_new_session=True)
+        self.addCleanup(viva.wait)
+        self.addCleanup(os.killpg, viva.pid, 9)
+        c = self.candado(viva.pid, 120)
+        self.abrir()
+        time.sleep(0.5)
+        self.assertTrue(c.exists())
+        self.assertFalse((self.m / "al-dia.resultado").exists())
+
     def test_candado_reciente_de_un_proceso_vivo_se_respeta(self):
         self.falso('echo "ok hoy" > "$R"')
         c = self.candado(os.getpid(), 5)

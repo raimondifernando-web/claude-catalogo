@@ -23,17 +23,16 @@ ANUNCIOS_LEE = re.compile(
     r"catalog_event_source_get\w*|experiment_(list_tests|check_eligibility|\w+_get_test)|pixel_\w+_read|"
     r"permission_(list|preview)_\w+)$")
 LEE = re.compile(
-    r"^(api_|n8n_|notion_|outlook_|teams_|sharepoint_)?(get(?!_or_create)|list|search|read|retrieve|query|find|fetch|count|"
-    r"validate|describe|preview|check|explore)(_|$)|^api_post_search$|(^|_)execute_read$|"
+    r"^(api_|n8n_|notion_|outlook_|teams_|sharepoint_)?(get|list|search|read|retrieve|query|find|fetch|count|"
+    r"validate|describe|preview|check|explore)(?!_(and|or)_)(_|$)|^api_post_search$|(^|_)execute_read$|"
     r"^(outlook_)?(create|update)_(reply_|reply_all_)?draft$|^(n8n_)?create_workflow(_from_code)?$")
 CAMBIA = re.compile(
     r"(^|_)(send|reply|forward|respond|share|invite|request|publish|unpublish|broadcast|schedule|boost|post|comment|buy|purchase|"
     r"subscribe|call|run|execute|trigger|test|autofix|activate|deactivate|enable|disable|pause|unpause|deploy|promote|rollback|"
     r"rolling|restart|reboot|start|stop|kill|restore|revert|install|import|create|update|edit|patch|put|replace|upsert|set|add|"
     r"move|rename|transfer|archive|manage|duplicate|copy|upload|write|modify|delete|trash|remove|destroy|purge|prune|cancel|"
-    r"mutate|revoke|grant|authorize|clear)(_|$)")
+    r"mutate|revoke|grant|authorize|clear|append|insert|assign|apply|merge|reset|approve|accept|save)(_|$)")
 PIDE_BORRAR = re.compile(r"(^|_)(delete|remove|rollback|prune|truncate|activate|deactivate|publish)", re.I)
-SOLO_MIRA = {"list", "get", "read", "search"}
 
 
 def normal(accion):
@@ -50,9 +49,10 @@ def pregunta(herramienta, entrada=None):
     if accion.startswith("ads_"):
         return None if ANUNCIOS_LEE.match(accion) else "cambia algo en tus anuncios y puede gastar plata"
     pedidos = [normal(str(entrada[k])) for k in ("action", "mode", "operation") if entrada.get(k)] if isinstance(entrada, dict) else []
-    if any(PIDE_BORRAR.search(p) for p in pedidos):
-        return "borra, activa o revierte algo"
-    if LEE.search(accion) or (pedidos and all(p in SOLO_MIRA for p in pedidos)):
+    if any(PIDE_BORRAR.search(p) or (CAMBIA.search(p) and not LEE.search(p)) for p in pedidos):
+        return "borra, activa, ejecuta o revierte algo"
+    # `action: list` solo exime a las herramientas que administran varias cosas: agregado a un «mandar», no lo vuelve lectura
+    if LEE.search(accion) or (pedidos and re.match(r"(n8n_)?manage_", accion) and all(LEE.search(p) for p in pedidos)):
         return None
     if CAMBIA.search(accion):
         return "cambia, manda o borra algo fuera de esta conversación"
