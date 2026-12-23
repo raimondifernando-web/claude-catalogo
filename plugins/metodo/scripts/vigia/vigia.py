@@ -2144,6 +2144,39 @@ def fuente_instalador_agy(red, base, novedades, nuevas_ids, degradado, ahora) ->
     )
 
 
+def fuente_guias_modelo(novedades, nuevas_ids, degradado, ahora, log) -> None:
+    """Propuestas por la guía oficial de un modelo nuevo (guias_modelo.py). Manda archivos y gasta SOLO si la persona lo activó en su terminal."""
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR", "").strip() or "~/.claude").expanduser()
+    if not (config / "metodo" / "guias-modelo.json").is_file():       # se mira antes de importar: apagado no puede romper nada
+        return
+    carpeta = str(Path(__file__).resolve().parent.parent)
+    if carpeta not in sys.path:
+        sys.path.insert(0, carpeta)
+    try:
+        import guias_modelo
+    except ImportError:
+        degradado.append("guías de modelos: el paquete cambió durante la corrida; se mira en la próxima")
+        return
+    if not guias_modelo.activado():
+        return
+    r = guias_modelo.correr(guias_modelo.cfg_metodo())
+    degradado.extend(truncar(a, 300) for a in r["avisos"])
+    for nota in r["notas"]:
+        log.escribir(truncar(nota, 300))          # con lo que costó
+    for archivo in r["archivos"]:
+        nombre = os.path.basename(archivo)
+        registrar_novedad(
+            novedades,
+            nuevas_ids,
+            f"guia-modelo:{nombre[:-3]}",
+            tipo="guia-modelo",
+            detalle=f"salió o cambió la guía oficial de un modelo de Claude: hay una propuesta de cambios para tus instrucciones, sin aplicar, en {_corta_home(archivo)}",
+            enlace="https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview",
+            confianza="oficial",
+            desde=ahora,
+        )
+
+
 # --------------------------------------------------------------------------- #
 # Fuente 6 — CATALOGO.yaml de un catálogo compartido (solo si el perfil lo indica)
 # --------------------------------------------------------------------------- #
@@ -2758,6 +2791,8 @@ def _correr(args, rutas: Rutas, log: Log) -> int:
         correr_fuente(
             "instalador de Antigravity", fuente_instalador_agy, red, base, novedades, nuevas_ids, degradado, ahora
         )
+    if not args.dry_run:            # de prueba no se gasta el saldo de nadie
+        correr_fuente("guías de modelos", fuente_guias_modelo, novedades, nuevas_ids, degradado, ahora, log)
     conteos_cc = correr_fuente(
         "catálogo compartido", fuente_catalogo_compartido,
         perfil["catalogo_compartido"], gh, base, novedades, nuevas_ids, degradado, ahora,
