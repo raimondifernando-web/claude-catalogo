@@ -306,7 +306,7 @@ class TestCorteEnCadaPaso(Escenas):
         with mock.patch.object(G, "_reemplazar", ocupado), redirect_stdout(buf):
             O.comando_deshacer("noexiste")
         self.assertIn(f"quedó a medias en «{c.name}»", buf.getvalue())
-        self.assertIn("index.lock", buf.getvalue())
+        self.assertIn(".git/index.lock", buf.getvalue())
         self.assertEqual(O.recuperar(), [])                 # la vez siguiente sale
         self.assertFalse((c / ".git" / "index.lock").exists())
         self.assertEqual((_git(c, "status", "--porcelain"), f.read_bytes()), ("", antes))
@@ -549,8 +549,83 @@ class TestCarpetaAjena(Escenas):
                 self.assertIn("No se pudo mirar", dijo)
                 q = next(x for x in O.todos(self.raiz()) if x["caja"] == str(c2))
                 self.assertEqual((q["tipo"], q["grupo"]), ("corre_programas", 3))
-                self.assertIn("programa propio", O.pregunta_de_la_persona([q]))
+                self.assertIn("algo propio", O.pregunta_de_la_persona([q]))
                 shutil.rmtree(self.raiz(), onerror=lambda q, p, _e: (os.chmod(p, 0o700), q(p)))
+
+    def test_tampoco_por_un_submodulo_ni_por_un_clon_con_objetos_que_faltan(self):
+        """Caminos de git que no pasan por la configuración que se mira: cada uno se ve correr con git solo, y no con el orden."""
+        rastro = Path(self.td) / "corrio"
+        orden = f"sh -c 'touch \"{rastro.as_posix()}\"; cat'"
+
+        def submodulo(c):
+            sub = c / "sub"
+            sub.mkdir()
+            _git(sub, "init", "-q", "-b", "main")
+            (sub / "f.md").write_text("x\n", encoding="utf-8")
+            _git(sub, "add", "f.md")
+            _git(sub, "commit", "-q", "-m", "s")
+            _git(c, "add", "sub")
+            _git(c, "commit", "-q", "-m", "con submódulo")
+            _git(sub, "config", "filter.x.clean", orden)
+            (sub / ".git" / "info").mkdir(exist_ok=True)
+            (sub / ".git" / "info" / "attributes").write_text("*.md filter=x\n", encoding="utf-8")
+            return lambda: (os.utime(sub / "f.md", (1, 1)), subprocess.run(["git", "-C", str(c), "status", "--porcelain"], capture_output=True))
+
+        def incompleto(c):
+            viejo = _git(c, "rev-parse", "HEAD~1:CLAUDE.md")
+            f = c / ".git" / "objects" / viejo[:2] / viejo[2:]
+            os.chmod(f, 0o600)
+            f.unlink()
+            for k, v in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"), ("remote.origin.url", str(self.td)),
+                         ("remote.origin.promisor", "true"), ("remote.origin.uploadpack", orden.replace("; cat", ""))):   # con cat, los dos se quedarían esperando
+                _git(c, "config", k, v)
+            return lambda: subprocess.run(["git", "-C", str(c), "log", "-p"], capture_output=True)
+        for trampa in (submodulo, incompleto):
+            with self.subTest(trampa=trampa.__name__):
+                c, h, f = self.nueva("ruta")
+                f.write_text(f.read_text(encoding="utf-8") + "más\n", encoding="utf-8")
+                _git(c, "commit", "-q", "-m", "más", "--", "CLAUDE.md")
+                falta = _git(c, "rev-parse", "HEAD~1:CLAUDE.md")
+                control = trampa(c)
+                control()
+                self.assertTrue(rastro.exists(), "la trampa no anda: la prueba no probaría nada")
+                rastro.unlink()
+                if trampa is submodulo:
+                    os.utime(c / "sub" / "f.md", (2, 2))
+                O.ordenar(self.raiz())
+                O.E.revision_de_la_semana(self.raiz())
+                if trampa is incompleto:   # por las dos puertas a git, pidiendo justo lo que falta
+                    self.assertNotEqual(O.git(c, "cat-file", "-p", falta)[0], 0)
+                    self.assertFalse(rastro.exists())
+                    self.assertNotEqual(O.G._git_crudo("-C", str(c), "cat-file", "blob", falta).returncode, 0)
+                    self.assertFalse(rastro.exists())
+                e = O._ultimo(h["id"])
+                if e:
+                    with redirect_stdout(io.StringIO()):
+                        O.comando_deshacer(h["id"])
+                self.assertFalse(rastro.exists())
+                shutil.rmtree(self.raiz(), onerror=lambda q, p, _e: (os.chmod(p, 0o700), q(p)))
+
+    def test_no_escribe_donde_diga_core_worktree(self):
+        c = _caja(self.td, "atrasada")
+        _atrasada(self.td, c, "app.py")
+        afuera = Path(self.td) / "afuera"
+        shutil.copytree(c, afuera, ignore=shutil.ignore_patterns(".git"))
+        _git(c, "config", "core.worktree", str(afuera))
+        O.ordenar(self.raiz())
+        self.assertFalse((afuera / "app.py").exists())
+        self.assertEqual(next(x["tipo"] for x in O.todos(self.raiz())), "corre_programas")
+
+    def test_un_registro_tocado_no_lleva_la_rama_a_otro_lado(self):
+        c = _caja(self.td, "atrasada")
+        _atrasada(self.td, c, "app.py")
+        e = O.aplicar_uno(next(h for h in O.hallazgos_caja(c, "proyecto") if h["tipo"] == "caja_atrasada"))
+        cabeza = _git(c, "rev-parse", "HEAD")
+        otro = _git(c, "commit-tree", "HEAD^{tree}", "-m", "suelto")
+        O.registrar(dict(e, commit=otro))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(O.comando_deshacer(e["id"]), 1)
+        self.assertEqual(_git(c, "rev-parse", "HEAD"), cabeza)
 
     def test_no_escribe_a_traves_de_un_enlace_dejado_en_git(self):
         if os.name == "nt":
@@ -585,7 +660,7 @@ class TestCarpetaAjena(Escenas):
         def con(ruta):
             return dict(bueno, viejos={ruta: None}, nuevos={ruta: None}, cambios={ruta: [b64, None]})
         malos = [con(str(afuera)), con("../../afuera.txt"), con("docs/../../../afuera.md"), con(".git/hooks/pre-commit"), con("docs/.git/x.md"),
-                 con(".mcp.json"), con("docs\\..\\x.md"), dict(con("docs/nuevo.md"), viejos={}, nuevos={}), dict(bueno, rama="--all"),
+                 con(".mcp.json"), con("docs\\..\\x.md"), con("docs/a\0b.md"), dict(con("docs/nuevo.md"), viejos={}, nuevos={}), dict(bueno, rama="--all"),
                  dict(bueno, commit="--help"), dict(bueno, base=None), dict(bueno, caja="proyectos"), dict(bueno, cambios=[1]), dict(bueno, cambios={}),
                  dict(bueno, viejos=3), dict(bueno, entrada="x"), dict(bueno, firma="otra"), dict(bueno, cambios={"CLAUDE.md": [1, 2]}), [], 7, None, "x", {}]
 

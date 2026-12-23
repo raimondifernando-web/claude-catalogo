@@ -223,7 +223,7 @@ def arbol_ocupado(caja: Path) -> str:
             return f"git está a mitad de algo ({marca})"
     propio = E.programas_propios(caja)
     if propio:
-        return f"su configuración de git corre un programa propio ({E.nombre_seguro(propio)})"
+        return f"su configuración de git hace algo propio ({E.nombre_seguro(propio)})"
     code, rama = git(caja, "branch", "--show-current")
     if code != 0 or not rama:
         return "la carpeta está en un estado suelto (sin rama)"
@@ -297,7 +297,7 @@ def hallazgos_caja(caja: Path, nivel: str) -> list:
     propio = E.programas_propios(caja)
     if propio:   # ni mirarla: `git status` ya lo haría correr
         return [dict(id=_id(str(caja), "programa", propio), grupo=3, tipo="corre_programas", caja=str(caja), nombre=nombre,
-                     evidencia=f"su configuración de git corre un programa propio ({E.nombre_seguro(propio)}) y por eso no la miro sola")]
+                     evidencia=f"su configuración de git hace algo propio ({E.nombre_seguro(propio)}) y por eso no la miro sola")]
     top = raiz_repo(caja)
     _queda_tiempo()
     if claude.is_file() and (caja / ".git").is_dir():
@@ -520,9 +520,9 @@ def recuperar() -> list:
                 continue
             propio = E.programas_propios(Path(anotado["caja"]))
             if propio:
-                raise G.NoSePudo(f"su configuración de git corre un programa propio: {propio}")
+                raise G.NoSePudo(f"su configuración de git hace algo propio: {E.nombre_seguro(propio)}")
             entrada = G.recuperar(git, diario, anotado)
-        except (G.NoSePudo, OSError) as e:
+        except (G.NoSePudo, OSError, ValueError) as e:
             try:
                 caja = Path(json.loads(diario.read_text(encoding="utf-8"))["caja"])
             except (OSError, ValueError, KeyError, TypeError):
@@ -534,7 +534,7 @@ def recuperar() -> list:
             os.replace(diario, diario.with_name(f"{base}-r{vez}.json" if seguir else base.replace("en-curso", "trabado") + ".json"))
             avisos.append(f"Un arreglo automático quedó a medias en {E.nombre_seguro(caja.name)} y no lo pude acomodar ({e}). "
                           + ("Pruebo de nuevo al abrir otra sesión." if seguir else f"No insisto más: los datos están en {dir_estado()}, archivo «trabado».")
-                          + (f" Si git dice que esa carpeta está trabada, es por {caja / '.git' / 'index.lock'}." if (caja / ".git" / "index.lock").exists() else ""))
+                          + (" Si git dice que esa carpeta está trabada, es por el archivo .git/index.lock que quedó adentro." if (caja / ".git" / "index.lock").exists() else ""))
             continue
         if entrada and not any(e.get("commit") == entrada["commit"] and e["id"] == entrada["id"] for e in leer_registro()):
             registrar(entrada)
@@ -677,6 +677,10 @@ def _mover_reanudar(caja: Path, cabeza: str, base: dict, hecho: dict) -> dict:
         return dict(base, estado="omitido", motivo=str(e) if isinstance(e, G.NoSePudo) else "ya no hay nada que mover")
 
 
+def _linea(h: dict) -> str:
+    return f"{E.nombre_seguro(h['nombre'])}: {E.texto_seguro(h['evidencia'])}"
+
+
 def pregunta_de_la_persona(hs: list) -> str:
     """UNA pregunta de sí/no, en criollo: qué se encontró, qué se propone, por qué."""
     if not hs:
@@ -688,7 +692,7 @@ def pregunta_de_la_persona(hs: list) -> str:
         prop = "traer los cambios de GitHub a esta carpeta"
         por = f"lo que llega incluye {h['archivo']}, que puede ejecutarse solo en tu compu; por eso no lo traigo sin tu sí"
     elif t == "corre_programas":
-        prop, por = "mirar juntos qué programa es y si es tuyo", "llega con carpetas compartidas o archivos ZIP, y corre solo en tu compu"
+        prop, por = "mirar juntos qué es y si lo pusiste vos", "llega con carpetas compartidas o archivos ZIP, y puede correr un programa solo en tu compu"
     elif t == "caja_atrasada_deshecha":
         prop, por = "volver a traer los cambios de GitHub", "la última vez lo deshiciste, así que no los traigo solo"
     elif t == "archivo_sensible":
@@ -699,7 +703,7 @@ def pregunta_de_la_persona(hs: list) -> str:
         prop, por = "sacar el archivo de GitHub sin borrarlo de tu compu y cambiar las claves que tenga", "no tiene que estar donde otros lo ven"
     else:
         prop, por = "planificar el cambio con vos antes de tocar nada", "mueve carpetas y no se arregla de un golpe"
-    return (f"En {E.nombre_seguro(h['nombre'])} encontré: {h['evidencia']}.\nPropongo: {prop}.\nPorque: {por}.{mas}\n"
+    return (f"En {E.nombre_seguro(h['nombre'])} encontré: {E.texto_seguro(h['evidencia'])}.\nPropongo: {prop}.\nPorque: {por}.{mas}\n"
             f"Mi recomendación: sí. ¿Lo hago? (sí / no)")
 
 
@@ -735,14 +739,14 @@ def _auto(raiz_arg, aplicar, silencioso) -> int:
             if e["estado"] == "aplicado":
                 aplicados += 1
             if not silencioso:
-                print(("✓ " if e["estado"] == "aplicado" else "• ") + f"{h['nombre']}: {h['evidencia']} → {e['estado']}"
-                      + (f" ({e['motivo']})" if e.get("motivo") else ""))
+                print(("✓ " if e["estado"] == "aplicado" else "• ") + _linea(h) + f" → {e['estado']}"
+                      + (f" ({E.texto_seguro(e['motivo'])})" if e.get("motivo") else ""))
     elif not silencioso:
         for h in g1:
-            print(f"→ [grupo 1, se aplicaría solo] {h['nombre']}: {h['evidencia']}")
+            print(f"→ [grupo 1, se aplicaría solo] {_linea(h)}")
     if not silencioso:
         for h in g2:
-            print(f"? [grupo 2, juicio] {h['id']} {h['nombre']}: {h['evidencia']}  → estructura.py aplicar {h['id']} --verificado-por <IA>")
+            print(f"? [grupo 2, juicio] {h['id']} {_linea(h)}  → estructura.py aplicar {h['id']} --verificado-por <IA>")
         if g3:
             print("\n" + pregunta_de_la_persona(g3))
         print(f"Resumen: {len(g1)} seguro(s) · {len(g2)} de juicio · {len(g3)} para vos" + (f" · aplicados {aplicados}" if aplicar else ""))
@@ -765,7 +769,7 @@ def comando_aplicar(id_: str, verificado_por: str, raiz_arg=None) -> int:
                     return 1
                 _recuperar_y_decir()
                 e = aplicar_uno(h, verificado_por)
-            print(f"{e['estado']}: {h['evidencia']}" + (f" ({e['motivo']})" if e.get("motivo") else ""))
+            print(f"{e['estado']}: {_linea(h)}" + (f" ({E.texto_seguro(e['motivo'])})" if e.get("motivo") else ""))
             return 0 if e["estado"] == "aplicado" else 1
     print(f"No encuentro el hallazgo {id_} (puede que ya esté arreglado).")
     return 1
@@ -823,7 +827,7 @@ def _deshacer(id_) -> int:
         ultimos = {e.get("id"): e for e in reg if e.get("estado") in ("aplicado", "deshecho")}
         hechos = [e for e in ultimos.values() if e["estado"] == "aplicado"][-20:]
         for e in reversed(hechos):
-            print(f"{e['id']}  {e['fecha'][:10]}  {Path(e['caja']).name}: {e.get('evidencia', e['tipo'])}")
+            print(f"{e['id']}  {e['fecha'][:10]}  {_linea(dict(nombre=Path(e['caja']).name, evidencia=e.get('evidencia', e['tipo'])))}")
         print("Para deshacer uno: estructura.py deshacer <código>" if hechos else "No hay arreglos automáticos para deshacer.")
         return 0
     if deshecho(id_):
@@ -851,6 +855,8 @@ def _deshacer(id_) -> int:
                     motivo = f"pisaría {E.nombre_seguro(pisa[0])}, que está en el disco y no en git"
                 elif git(caja, "rev-parse", "HEAD") != (0, cabeza):
                     motivo = "otra sesión guardó justo ahora"
+                elif git(caja, "merge-base", "--is-ancestor", e["commit"], "HEAD")[0] != 0:
+                    motivo = "lo que había antes no está en la historia de esta carpeta"
                 elif git(caja, "diff", "--cached", "--quiet")[0] != 0:   # retroceder desarma lo que otra sesión preparó
                     motivo = "hay trabajo preparado para guardar en esa carpeta"
                 else:
@@ -1018,7 +1024,7 @@ def pasada(raiz: Path) -> int:
         informe, mal = recuperar(), []
         if not _toca():
             if informe:
-                _escribir(dir_estado() / "informe.txt", "\n".join(informe))
+                _escribir(dir_estado() / "informe.txt", "\n".join(informe + [E.SON_DATOS]))
             return 0
         intento = int(_marca()[1]) + 1 if _marca()[1].isdigit() else 1
         _escribir(dir_estado() / "semana.txt", f"{_semana()} {intento}")   # antes de empezar: si algo la corta siempre, no se repite sin fin
