@@ -66,12 +66,12 @@ Irrenunciable. Los socios pueden examinar libros y recabar información. No pued
 
 **Parte B — "En negro" (sin declarar / contradocumento)**
 - Precio adicional pactado en instrumento separado (contradocumento), NO presentado al Registro.
-- No declarado ante AFIP. Riesgo legal y fiscal si se detecta.
-- **Riesgo crítico de cobro**: si el comprador incumple, accionar judicialmente por la Parte B expone la irregularidad de la operación ante AFIP y la justicia. El vendedor queda en posición muy débil.
+- No declarado ante ARCA (ex AFIP). Riesgo legal y fiscal si se detecta.
+- **Riesgo crítico de cobro**: si el comprador incumple, accionar judicialmente por la Parte B expone la irregularidad de la operación ante ARCA y la justicia. El vendedor queda en posición muy débil.
 - Las abogadas nunca lo redactan explícitamente; se maneja con suma discreción.
 - Para reducir el riesgo de impago: firma certificada de todas las partes, pagarés por el monto, garantías reales cruzadas.
 
-**Implicancias comprador**: el precio "en negro" pagado no puede deducirse como costo ante AFIP.
+**Implicancias comprador**: el precio "en negro" pagado no puede deducirse como costo ante ARCA.
 **Implicancias vendedor**: riesgo fiscal ante inspección. Riesgo de no poder cobrar si hay incumplimiento.
 
 ---
@@ -170,13 +170,13 @@ La vigencia de esta protección puede condicionarse a que los fundadores manteng
 ### Laboral (contingencias críticas)
 □ Nómina: categorías, antigüedad, remuneraciones
 □ CCT aplicable (indumentaria: CCT 500/07)
-□ Cargas sociales AFIP: deudas
+□ Cargas sociales ARCA (ex AFIP): deudas
 □ Juicios laborales activos
-□ Monotributistas mal clasificados (riesgo AFIP + laboral)
-□ Multas Ley 24.013 (registración), Ley 25.323 (doble indemnización)
+□ Monotributistas mal clasificados (riesgo ARCA + laboral)
+□ Multas Ley 24.013 (registración) y Ley 25.323 (doble indemnización): derogadas por la Ley 27.742 (2024), arts. 99 y 100. Cómo se aplica a relaciones o juicios anteriores se discute: confirmar con abogado.
 
 ### Impositiva
-□ Deuda AFIP: IVA, Ganancias, Seguridad Social
+□ Deuda ARCA: IVA, Ganancias, Seguridad Social
 □ Planes de facilidades vigentes y cumplimiento
 □ Ingresos Brutos (Santa Fe)
 □ Inspecciones o fiscalizaciones en curso
@@ -218,7 +218,7 @@ Por justa causa, mediante acción judicial. No es unilateral. Alternativa práct
 
 ### Garantías en SPA
 - Declaraciones y garantías (reps & warranties) + indemnidad del vendedor.
-- Vigencia: 2-3 años general; 5-10 años laboral/impositiva.
+- Vigencia: 2-3 años general; 5-10 años laboral/impositiva. **Plazos sin verificar: consultar a un abogado antes de usar.**
 - Cap: usualmente el precio de venta o porcentaje.
 - Basket: se activa solo si daños superan un mínimo.
 
@@ -243,8 +243,8 @@ Por justa causa, mediante acción judicial. No es unilateral. Alternativa práct
 
 ## 12. RED FLAGS LEGALES
 
-⚠️ Empleados en negro o monotributistas mal clasificados: multas Ley 24.013 + contingencia laboral grave.
-⚠️ Deudas AFIP sin plan: pueden trabar inscripción de reformas societarias.
+⚠️ Empleados en negro o monotributistas mal clasificados: contingencia laboral grave. La Ley 27.742 (2024), art. 99, derogó las multas de la Ley 24.013; cómo se aplica a casos anteriores se discute: confirmar con abogado.
+⚠️ Deudas ARCA sin plan: pueden trabar inscripción de reformas societarias.
 ⚠️ Embargo de cuotas del socio vendedor: verificar en Libro de Registro.
 ⚠️ Garantías personales firmadas por el gerente-vendedor: subsisten post-transacción.
 ⚠️ Marcas no renovadas o en disputa: pérdida del activo más valioso.
