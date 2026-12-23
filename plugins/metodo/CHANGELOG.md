@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.91.0 — 2026-12-23
+**La nota de «por dónde seguíamos» se muestra sola, siempre que la haya escrito Claude en tu computadora.** Llega solo con el paquete.
+- **Antes** dependía del último paso de `/cerrar`: si después se le agregaba un renglón, la sesión siguiente no la mostraba y te pedía confirmarla.
+- **Ahora** se anota en el momento en que Claude la escribe o la edita. Anda igual si movés o renombrás la carpeta, y en una copia de trabajo nueva.
+- **Las notas que ya tenías** se reconocen solas la primera vez que abrís Claude con esta versión, si hay prueba de que se escribieron en tu computadora.
+- **Una nota que llega de afuera** (un repo bajado, un zip, un `git pull`) sigue sin mostrarse. Ahora es un aviso de una línea: no frena ni pregunta. Le pasa también a una nota tuya escrita en otra computadora o a mano en un editor; el próximo `/cerrar` deja una propia.
+
 ## 0.89.6 — 2026-12-22
 **«Poner todo al día» ya no te devuelve Codex a una versión vieja.** Llega solo con el paquete (en Mac; en Windows Codex se instala aparte).
 - **Antes** dejaba siempre la 0.158, de septiembre, aunque tuvieras una más nueva. Ahora hay un mínimo revisado, la 0.177.1: si tenés esa o una más nueva, no la toca; si tenés una anterior o ninguna, instala esa.

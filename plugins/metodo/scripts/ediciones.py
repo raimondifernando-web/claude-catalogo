@@ -290,10 +290,26 @@ def clasificar(rutas, sid, declaradas=(), nombres=None, ahora=None, tambien_mias
     return res
 
 
+def _nota_de_traspaso(entrada):
+    """Si la sesión tocó un REANUDAR.md, reanudar_confianza.py anota que lo escribió ella (así el próximo arranque lo muestra solo)."""
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location("reanudar_confianza", os.path.join(os.path.dirname(os.path.abspath(__file__)), "reanudar_confianza.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.registrar(entrada)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["registrar"]:
         try:
-            registrar(json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())))
+            crudo = sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()
+            entrada = json.loads(crudo)
+            if "REANUDAR" in crudo:
+                _nota_de_traspaso(entrada)
+            registrar(entrada)
         except Exception:
             pass  # un hook que anota no puede frenar nunca el trabajo
     sys.exit(0)

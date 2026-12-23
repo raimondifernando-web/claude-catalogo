@@ -3,13 +3,12 @@
 
 Solo lee, salvo UNA anotación que pide el paso final de /cerrar con `--anotar`: si el REANUDAR está bien formado y se
 modificó hace menos de 30 minutos, guarda su sha256 en <config>/reanudar-confiables.txt (así el hook de arranque sabe
-que lo dejó /cerrar aquí). Sin `--anotar` no escribe nada. Nunca imprime valores (de un posible secreto solo el número de línea).
+que se escribió acá; es un refuerzo: lo normal es que ya lo haya anotado el hook al escribirse). Sin `--anotar` no escribe nada. Nunca imprime valores (de un posible secreto solo el número de línea).
 Una línea por chequeo (✓/✗) y cierra con «Cierre completo ✓» o «Falta: … ✗» (exit 0/1).
 Lo que no se puede medir (que lo durable haya bajado a su archivo, el contrato del prompt) sale como línea MANUAL.
 
 Uso: cerrar-check.py [slug] [carpeta]   (slug = YYYY-MM-DD-tema; default: el del REANUDAR · carpeta: la actual)
 """
-import hashlib
 import os
 import re
 import subprocess
@@ -21,7 +20,6 @@ for _flujo in (sys.stdin, sys.stdout, sys.stderr):
         _flujo.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-import tempfile
 import time
 from datetime import date
 
@@ -68,38 +66,18 @@ def leer(p):
 
 
 def anotar_confiable(ruta):
-    """Anota el sha256 del REANUDAR (una entrada por ruta, 300 como máximo, archivo 0600, escritura atómica).
-    Solo con --anotar y si el archivo es de los últimos 30 minutos (lo acaba de escribir /cerrar). No rompe el chequeo."""
+    """Refuerzo de lo que ya anota el hook al escribirse el archivo (reanudar_confianza.registrar): sirve si lo escribió un programa que el hook no ve.
+    Solo con --anotar, si es de los últimos 30 minutos y no parece llegado de afuera. No rompe el chequeo."""
     if not anotar:
         return
     try:
-        if time.time() - os.path.getmtime(ruta) > 1800:
-            return
-        base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-        arch = os.path.join(base, "reanudar-confiables.txt")
+        import reanudar_confianza as RC
         with open(ruta, "rb") as f:
-            h = hashlib.sha256(f.read(2_000_000)).hexdigest()
-        real = os.path.realpath(ruta)
-        previas = []
-        if os.path.isfile(arch):
-            with open(arch, encoding="utf-8", errors="replace") as f:
-                for l in f:
-                    p = l.rstrip("\n").split("  ", 2)
-                    if len(p) == 3 and p[0] != h and p[2] != real:
-                        previas.append(l.rstrip("\n"))
-        os.makedirs(base, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=base, prefix=".reanudar-confiables.")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write("\n".join(previas[-299:] + [f"{h}  {date.today().isoformat()}  {real}"]) + "\n")
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, arch)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+            crudo = f.read(2_000_000)
+        if RC.confiable(crudo, ruta, cwd):
+            RC.refrescar(crudo, ruta)
+        elif time.time() - os.path.getmtime(ruta) <= 1800 and RC.nacio_aca(ruta, cwd, {cwd: 0}):
+            RC.anotar([(crudo, ruta)])
     except Exception:
         pass
 
