@@ -1,5 +1,20 @@
 # metodo — qué cambia para vos
 
+## 0.92.0 — 2026-12-23
+**Una carpeta con su propio repositorio, adentro de otro, ya no se pone en el `.gitignore`.** Llega solo con el paquete; no mueve ni borra nada tuyo.
+- **Por qué:** git trata lo ignorado como descartable. Si una rama vieja guardó esa carpeta, pasar por ahí la vaciaba sin avisar, también lo no guardado. Sin ignorar, git se niega (la única excepción, rara, está en ESTRUCTURA.md).
+- **Antes** el control de estructura (R8) pedía ignorarla y daba ✗ si no lo estaba. Ahora eso está bien: ✗ solo si el repositorio de afuera la guarda.
+- **Si ya la tenés ignorada** y alguna rama vieja la guardó, te avisa al abrir sesión, cada semana hasta que se arregle, y dice cómo salir. Si ninguna la guardó, no hay riesgo y no molesta.
+- **Archivos nuevos:** `estructura.py completar` y `arreglar` ya no escriben esa línea.
+- **Los programas que cambian de rama solos** (el orden semanal y su «deshacer», la unión a `main` y la vuelta al cerrar) miran antes: si pisarían algo que está en el disco y no en git, no avanzan y dicen qué.
+- **Lo que vas a ver:** `git status` muestra la carpeta como nueva (`??`). Es normal: no se agrega ni se ignora. Delegar a otra IA ya no lo toma como «cambios sin guardar».
+- **El repaso semanal ya no se pierde.** Con muchas carpetas, la app lo cortaba a los 15 segundos, descartaba lo dicho y la semana quedaba marcada como revisada. Ahora corre aparte, sin demorar la apertura, y la próxima sesión que abras te cuenta el resultado: una línea con el total y dónde verlo. Al abrir, cada sesión mira solo su carpeta.
+- **El orden automático guarda solo lo suyo.** Antes, si otra sesión trabajaba en el mismo archivo, podía guardar lo de ella o pisárselo. Ahora usa la traba de git, no hace nada si algo no está como lo leyó, y si la compu se apaga a la mitad lo termina o lo vuelve atrás. Tampoco entra en copias de programas de terceros, y con una carpeta atrasada primero trae lo de GitHub.
+- **Deshacer anda siempre:** `estructura.py deshacer` muestra la lista de arreglos (antes, según desde dónde se corría, no los encontraba) y saca solo el arreglo aunque después hayas seguido escribiendo. Lo que deshacés no vuelve a aplicarse (antes volvía a la tercera semana). Si lo que deshiciste fue traer lo de GitHub, no se trae solo aunque llegue más: te lo pregunta. Para pausar el orden: `estructura.py orden-config --apagar`; para volver, `--encender`.
+- **Carpetas que vienen de otro** (compartidas o en un ZIP): si su configuración le pide a git correr un programa propio o escribir en otro lado, el repaso no la mira ni la toca, y te lo dice. Tampoco entra en sus submódulos ni sale a buscar partes que le falten. Los nombres de carpetas le llegan a Claude marcados como datos, no como instrucciones.
+- **Pausado,** el orden no guarda nada nuevo. La revisión de solo lectura sigue, y si algo había quedado a medias por un corte, lo acomoda.
+- **Si una carpeta no se puede revisar,** lo dice y sigue con las demás.
+
 ## 0.91.0 — 2026-12-23
 **La nota de «por dónde seguíamos» se muestra sola, siempre que la haya escrito Claude en tu computadora.** Llega solo con el paquete.
 - **Antes** dependía del último paso de `/cerrar`: si después se le agregaba un renglón, la sesión siguiente no la mostraba y te pedía confirmarla.

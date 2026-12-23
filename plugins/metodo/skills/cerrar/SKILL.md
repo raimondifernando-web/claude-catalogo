@@ -99,6 +99,9 @@ Solo le llega a la persona, en UNA línea y en criollo, lo que **solo ella** pue
      cambios que esta sesión **no** hizo, no los subas ni los descartes: listalos en la confirmación («Quedaron sin
      subir cambios que no son de esta sesión: [lista] — los sube la sesión que los hizo») y en la PARTE B, y seguí.
      No es una frenada: es el comportamiento por defecto, y lo ajeno queda intacto.
+   - **Una carpeta nueva (`?? carpeta/`) que tiene su propio `.git`** es otro repositorio: no la agregues ni la pongas en
+     `.gitignore` (git vaciaría lo ignorado al pasar por una rama vieja que la haya guardado). Se cierra en su propia sesión. Si el control avisa que ya está escondida (R8), guardá con
+     `commit` pero no hagas el `pull`: podría pisarla. Avisalo en la confirmación.
    - **Escribir `/metodo:cerrar` ya es el consentimiento** para guardar y subir: el usuario lo pidió al invocar el
      comando, así que no vuelvas a preguntar «¿lo subo?». La regla 3 del método (confirmar antes de publicar) se
      cumple con la invocación misma; volver a preguntar es fricción, no seguridad.

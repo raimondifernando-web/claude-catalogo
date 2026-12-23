@@ -156,7 +156,7 @@ class TestControl(unittest.TestCase):
             self.assertNotIn("al día", salida)
             self.assertIn("Sin errores, pero con 1 aviso pendiente ⚠", salida)
             # en modo aviso (el hook de arranque) tampoco existe «Falta: 0»
-            _marcar_semana(td)
+            _estado_aparte(td)
             _, sal = _correr(fn=estructura.comando_revisar, carpeta_arg=str(caja), nivel_arg="proyecto", aviso=True)
             self.assertNotIn("Falta: 0", sal)
             self.assertNotIn("al día", sal)
@@ -213,11 +213,14 @@ class TestControl(unittest.TestCase):
             sk_dir.mkdir(parents=True)
             (sk_dir / "SKILL.md").write_text("---\nname: mi_skill\n---\nSin descripcion\n", encoding="utf-8")
 
-            # 6. Falla plantada R8: área cuyo .gitignore no ignora la caja de adentro (el caso real: subcarpetas de
-            # un mismo repositorio). Nota: «git add» de un archivo que está dentro de otro repositorio no agrega
-            # nada, por eso la falla se planta en el .gitignore y no versionando un archivo de crm.
+            # 6. Falla plantada R8: el área guarda en su repositorio un archivo de la caja de adentro (el caso real: subcarpetas
+            # de un mismo repositorio). Se agrega ANTES de que crm tenga su .git: después, git solo guardaría un puntero.
+            # Que crm no esté en el .gitignore del área NO es falla (test_carpetas_con_repo_propio.py).
             caja_r8 = raiz / "area_versiona_proyecto"
             _armar_base_caja(caja_r8)
+            (caja_r8 / "crm").mkdir()
+            (caja_r8 / "crm" / "codigo.txt").write_text("x\n", encoding="utf-8")
+            subprocess.run(["git", "add", "crm/codigo.txt"], cwd=caja_r8, capture_output=True, check=True)
             _armar_base_caja(caja_r8 / "crm")
 
             # Ejecutar revisión con --todas
@@ -339,10 +342,7 @@ class TestAviso(unittest.TestCase):
             (caja / ".gitignore").write_text(".env\n", encoding="utf-8")
             _docs_vivos(caja)
 
-            # Evitar que dispare --todas por semana ISO
             os.environ["CLAUDE_PLUGIN_DATA"] = td
-            iso_year, iso_week, _ = date.today().isocalendar()
-            (Path(td) / "semana-revisar.txt").write_text(f"{iso_year}-W{iso_week:02d}", encoding="utf-8")
 
             buf = io.StringIO()
             with redirect_stdout(buf):
@@ -357,10 +357,7 @@ class TestAviso(unittest.TestCase):
             caja = Path(td) / "caja_rota"
             caja.mkdir()
 
-            # Evitar disparo semanal
             os.environ["CLAUDE_PLUGIN_DATA"] = td
-            iso_year, iso_week, _ = date.today().isocalendar()
-            (Path(td) / "semana-revisar.txt").write_text(f"{iso_year}-W{iso_week:02d}", encoding="utf-8")
 
             buf = io.StringIO()
             with redirect_stdout(buf):
@@ -370,56 +367,6 @@ class TestAviso(unittest.TestCase):
             # En modo aviso el código de salida siempre es 0
             self.assertEqual(code, 0)
             self.assertIn("✗ R1", salida)
-
-    def test_aviso_semana_iso_dispara_todas(self):
-        """La primera vez en la semana ISO dispara --todas y anota el estado."""
-        with tempfile.TemporaryDirectory() as td:
-            raiz = Path(td) / "Proyectos"
-            raiz.mkdir()
-
-            caja_ok = raiz / "caja_ok"
-            caja_ok.mkdir()
-            _configurar_repo_git(caja_ok, Path(td))
-            subprocess.run(["git", "remote", "add", "origin", "https://github.com/org/repo.git"], cwd=caja_ok, capture_output=True, check=True)
-            (caja_ok / "CLAUDE.md").write_text("# Ok\n", encoding="utf-8")
-            (caja_ok / ".claude").mkdir()
-            (caja_ok / ".claude" / "settings.json").write_text("{}\n", encoding="utf-8")
-            (caja_ok / ".gitignore").write_text(".env\n", encoding="utf-8")
-            _docs_vivos(caja_ok)
-
-            # Otra caja con falla en la raíz
-            caja_rota = raiz / "caja_rota"
-            caja_rota.mkdir()
-
-            # Sin archivo de estado previo: primera vez en la semana
-            estado_dir = Path(td) / "estado"
-            os.environ["CLAUDE_PLUGIN_DATA"] = str(estado_dir)
-
-            # Revisar solo caja_ok con aviso -> como es primera vez en la semana, dispara --todas sobre raiz
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                code = estructura.comando_revisar(carpeta_arg=str(caja_ok), aviso=True, raiz_arg=str(raiz))
-
-            salida = buf.getvalue()
-            self.assertEqual(code, 0)
-            # Debe haber revisado caja_rota y detectado su falla
-            self.assertIn("caja_rota", salida)
-
-            # Debe haber creado el archivo de estado con la semana ISO actual
-            iso_year, iso_week, _ = date.today().isocalendar()
-            semana_esperada = f"{iso_year}-W{iso_week:02d}"
-            estado_file = estado_dir / "semana-revisar.txt"
-            self.assertTrue(estado_file.is_file())
-            self.assertEqual(estado_file.read_text(encoding="utf-8").strip(), semana_esperada)
-
-            # Segunda vez en la misma semana: ya no dispara --todas, solo revisa caja_ok (que está bien) -> salida vacía
-            buf2 = io.StringIO()
-            with redirect_stdout(buf2):
-                code2 = estructura.comando_revisar(carpeta_arg=str(caja_ok), aviso=True, raiz_arg=str(raiz))
-
-            self.assertEqual(code2, 0)
-            self.assertEqual(buf2.getvalue().strip(), "")
-
 
 
 class TestQueEsCaja(unittest.TestCase):
@@ -476,10 +423,8 @@ def _docs_vivos(caja):
     (caja / "docs" / "decisiones.md").write_text("# Decisiones\n\n## 2026-10-16 — Prueba\nDecisión de prueba, con su porqué escrito y su fecha.\n", encoding="utf-8")
 
 
-def _marcar_semana(td):
+def _estado_aparte(td):
     os.environ["CLAUDE_PLUGIN_DATA"] = str(td)
-    iso_year, iso_week, _ = date.today().isocalendar()
-    (Path(td) / "semana-revisar.txt").write_text(f"{iso_year}-W{iso_week:02d}", encoding="utf-8")
 
 
 class TestArreglar(unittest.TestCase):
@@ -565,7 +510,7 @@ class TestArreglar(unittest.TestCase):
                 d = caja / ".claude" / "skills" / f"s{i}"
                 d.mkdir()
                 (d / "SKILL.md").write_text("sin encabezado\n", encoding="utf-8")
-            _marcar_semana(td)
+            _estado_aparte(td)
             code, salida = _correr(fn=estructura.comando_revisar, carpeta_arg=str(caja), nivel_arg="proyecto", aviso=True)
             self.assertEqual(code, 0)
             lineas = salida.splitlines()

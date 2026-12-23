@@ -125,6 +125,43 @@ class UnirAMain(unittest.TestCase):
         self.assertRegex(log, r"Sello: sha256 [0-9a-f]{64}")
         self.assertIn("a.py", self.diff_visto)   # el revisor vio el diff real, leído de git
 
+    def test_poner_al_dia_la_carpeta_principal_no_pisa_una_carpeta_ignorada_con_su_repositorio(self):
+        """C339: al terminar, el programa avanza solo la carpeta que está en main; git pisaría lo ignorado sin avisar."""
+        principal = Path(self.tmp.name) / "principal"
+        sh("git", "worktree", "add", "-q", str(principal), "main", cwd=self.repo)
+        comun = self.repo / ".git" / "info"
+        comun.mkdir(exist_ok=True)
+        (comun / "exclude").write_text("/crm/\n")
+        (principal / "crm").mkdir()
+        sh("git", "init", "-q", str(principal / "crm"))
+        (principal / "crm" / "codigo.txt").write_text("trabajo SIN GUARDAR\n")
+        self.escribir("crm/codigo.txt", "de la rama\n")
+        self.commit("la rama vuelve a guardar crm")
+        self.assertEqual(self.unir(), 0, self.salida)
+        self.assertEqual((principal / "crm" / "codigo.txt").read_text(), "trabajo SIN GUARDAR\n")
+        self.assertIn("NO hagas pull", self.salida)   # ese pull sí la pisaría
+        self.assertIn("crm/codigo.txt", self.salida)
+
+    def test_traer_main_a_la_rama_no_pisa_una_carpeta_ignorada_con_su_repositorio(self):
+        """C339: una unión real no respeta --no-overwrite-ignore; el programa mira antes y frena."""
+        otra = Path(self.tmp.name) / "otra"
+        sh("git", "clone", "-q", str(self.remoto), str(otra))
+        (otra / "crm").mkdir()
+        (otra / "crm" / "codigo.txt").write_text("de GitHub\n")
+        sh("git", "add", "crm/codigo.txt", cwd=otra)
+        sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "main vuelve a guardar crm", cwd=otra)
+        sh("git", "push", "-q", "origin", "main", cwd=otra)
+        self.escribir("a.py", "x = 1\n")
+        self.commit("cambio")
+        (self.repo / ".git" / "info").mkdir(exist_ok=True)
+        (self.repo / ".git" / "info" / "exclude").write_text("/crm/\n")
+        (self.repo / "crm").mkdir()
+        sh("git", "init", "-q", str(self.repo / "crm"))
+        (self.repo / "crm" / "codigo.txt").write_text("trabajo SIN GUARDAR\n")
+        self.assertEqual(self.unir(), 1, self.salida)
+        self.assertIn("pisaría crm/codigo.txt", self.salida)
+        self.assertEqual((self.repo / "crm" / "codigo.txt").read_text(), "trabajo SIN GUARDAR\n")
+
     def test_el_sello_queda_atado_al_commit_y_al_diff(self):
         self.escribir("a.py", "x = 1\n")
         self.commit("cambio")

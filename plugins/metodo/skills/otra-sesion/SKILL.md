@@ -25,7 +25,8 @@ Sin claves. Nada sale de la computadora: crear la copia es local; subir la rama 
    (`git add <los archivos que tocó esta sesión> && git commit -m "avance antes de abrir otra sesión"`). La copia
    nueva parte de lo que ya está en `main` de GitHub: si el tema nuevo necesita algo de esta sesión, primero hay que
    unirlo. **Nunca `git add -A`:** si ya hay otra sesión en esta carpeta, se llevaría su
-   trabajo a medias. Si `git status` muestra cambios que no son de esta sesión, dejalos como están y avisalo.
+   trabajo a medias. Si `git status` muestra cambios que no son de esta sesión, dejalos como están y avisalo. Una carpeta
+   nueva (`??`) con su propio `.git` es otro repositorio: está bien así, no se agrega ni se ignora.
 2. **Pedí el tema en una palabra** (ej. `cotizacion-lopez`, `obra-rivera`). Con eso armás:
    - **Rama:** `<tema>/<AAAA-MM-DD>` (fecha de hoy, `date +%F`).
    - **Copia:** `.worktrees/<tema>`, DENTRO del proyecto (regla 11). Git la ignora; se saca cuando ya se unió (paso 5).
