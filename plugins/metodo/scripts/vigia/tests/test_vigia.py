@@ -330,6 +330,30 @@ class TestDetector(ConHomeTemporal):
         self.assertIsNone(e["ultima_corrida"])
         self.assertIsNotNone(e["ultimo_intento"])
 
+    def test_github_que_contesta_sin_servir_tampoco_cuenta(self):
+        self.fixtures_completas()
+        for cod in (503, 429):
+            r = {u: (urllib.error.HTTPError(u, cod, "x", {}, None) if u.startswith(GH) else v) for u, v in respuestas_completas().items()}
+            self.correr(opener=OpenerFalso(r))
+            self.assertIsNone(self.estado()["ultima_corrida"], cod)
+
+    def test_un_5xx_suelto_de_github_si_cuenta(self):
+        self.fixtures_completas()
+        r = respuestas_completas()
+        u = next(x for x in r if x.startswith(GH))
+        r[u] = urllib.error.HTTPError(u, 502, "x", {}, None)
+        self.correr(opener=OpenerFalso(r))
+        self.assertIsNotNone(self.estado()["ultima_corrida"])
+
+    def test_gh_con_corte_o_5xx(self):
+        for err, caido, fallo in (("net/http: TLS handshake timeout", True, False), ("gh: Bad Gateway (HTTP 502)", False, True),
+                                  ("API rate limit exceeded", False, True), ("gh: Not Found (HTTP 404)", False, False)):
+            red = vigia.Red()
+            with mock.patch.object(vigia, "_run", return_value=subprocess.CompletedProcess([], 1, "", err)):
+                with self.assertRaises(Exception):
+                    vigia.ClienteGitHub(red, "gh").api("repos/a/b")
+            self.assertEqual((red.github_caido, red.github_fallo), (caido, fallo), err)
+
     def test_red_parcial_si_cuenta(self):
         self.fixtures_completas()
         respuestas = respuestas_completas()

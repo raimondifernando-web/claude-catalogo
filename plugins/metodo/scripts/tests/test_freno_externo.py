@@ -24,13 +24,16 @@ PREGUNTA = ("ads_create_campaign ads_update_entity ads_activate_entity ads_dupli
             "run_session_command respond_to_event outlook_respond_to_event create_event update_event outlook_set_vacation teams_create_chat "
             "outlook_create_filter share_file request_access update_file sharepoint_move_item API-patch-page API-update-a-block "
             "API-create-a-comment API-delete-a-block execute multi-execute call-actor scenarios_run scenarios_update create_campaign "
-            "updateCampaign VPS_restartVirtualMachineV1 get_or_create_drive append_values insert_dimension assign_alias find_and_replace").split()
+            "updateCampaign VPS_restartVirtualMachineV1 get_or_create_drive append_values insert_dimension assign_alias find_and_replace "
+            "findReplace findOneAndUpdate check_out push_files label_message finalize_invoice drop_table submit_form refund_payment "
+            "notas_editar notas_crear").split()
 CALLA = ("ads_get_ad_entities ads_get_ad_accounts ads_insights_performance_trend ads_library_search ads_account_get_activity_logs "
          "ads_catalog_list_products ads_catalog_get_diagnostics ads_catalog_event_source_get ads_catalog_event_source_get_health "
          "ads_experiment_abtest_get_test ads_experiment_list_tests ads_pixel_event_read ads_permission_list_assigned_users "
          "search_threads get_message create_draft outlook_create_draft execute-read list_workflows n8n_get_workflow n8n_validate_workflow "
          "n8n_list_workflows n8n_create_workflow n8n_executions search_nodes query-docs search outlook_create_reply_draft "
-         "outlook_create_reply_all_draft API-post-search API-retrieve-a-page list_events search_files read_file_content").split()
+         "outlook_create_reply_all_draft API-post-search API-retrieve-a-page list_events search_files read_file_content "
+         "list_users_and_groups list_labels notas_listar notas_leer check_domain").split()
 
 
 def correr(entrada):
@@ -79,6 +82,15 @@ class Freno(unittest.TestCase):
         self.assertEqual(decision("n8n_evaluations", action="run"), "ask")
         for a in ("list_runs", "get_run"):
             self.assertIsNone(decision("n8n_evaluations", action=a), a)
+
+    def test_una_accion_que_empieza_leyendo_y_termina_cambiando_pregunta(self):
+        for h, a in (("manage_records", "findOneAndUpdate"), ("n8n_manage_datatable", "findReplace"), ("manage_booking", "check_out")):
+            self.assertEqual(decision(h, action=a), "ask", a)
+
+    def test_un_filtro_en_una_lectura_no_molesta(self):
+        for h, e in (("list_customers", {"mode": "test"}), ("get_payment", {"mode": "test"}), ("search_logs", {"action": "create"}),
+                     ("create_draft", {"mode": "reply"})):
+            self.assertIsNone(decision(h, **e), h)
 
     def test_un_dato_de_mas_no_apaga_el_freno(self):
         for k in ("action", "mode", "operation"):
