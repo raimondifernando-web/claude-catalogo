@@ -15,6 +15,13 @@
 - **Pausado,** el orden no guarda nada nuevo. La revisión de solo lectura sigue, y si algo había quedado a medias por un corte, lo acomoda.
 - **Si una carpeta no se puede revisar,** lo dice y sigue con las demás.
 
+## 0.91.0 — 2026-12-23
+**La nota de «por dónde seguíamos» se muestra sola, siempre que la haya escrito Claude en tu computadora.** Llega solo con el paquete.
+- **Antes** dependía del último paso de `/cerrar`: si después se le agregaba un renglón, la sesión siguiente no la mostraba y te pedía confirmarla.
+- **Ahora** se anota en el momento en que Claude la escribe o la edita. Anda igual si movés o renombrás la carpeta, y en una copia de trabajo nueva.
+- **Las notas que ya tenías** se reconocen solas: la primera vez que abrís Claude con esta versión, busca en las conversaciones guardadas en tu computadora si Claude las escribió. La carpeta que abrís, en el momento; el resto, en segundo plano (minutos). Claude guarda 30 días de conversaciones salvo que lo hayas cambiado: una nota más vieja espera al próximo `/cerrar`.
+- **Una nota que llega de afuera** (un repo bajado, un zip, un `git pull`) sigue sin mostrarse. Ahora es un aviso de una línea: no frena ni pregunta. Le pasa también a una nota tuya escrita en otra computadora, a mano en un editor o por otra IA; el próximo `/cerrar` deja una propia.
+
 ## 0.90.0 — 2026-12-22
 **Cuando salga un modelo nuevo de Claude, podés recibir una propuesta de qué cambiar en tus instrucciones.** Viene **apagado**: gasta tu saldo de la API y manda tus archivos de instrucciones, así que lo prendés vos. [manual-ok: gasta el saldo de la persona y manda sus archivos; lo decide ella]
 - **Qué hace:** compara la guía oficial del modelo con tu `CLAUDE.md`, tus recetas y tus reglas, y deja una propuesta con el texto viejo, el nuevo, el porqué y la fuente. No aplica nada.
