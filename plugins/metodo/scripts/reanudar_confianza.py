@@ -8,12 +8,14 @@ arrancar-check.py y `cerrar-check.py --anotar`. Pruebas: tests/test_reanudar_con
 Qué cuida: el texto de un REANUDAR.md entra solo al arranque de la sesión; uno que llegó con un repo, un zip o un `git pull` podría traer
 instrucciones ajenas. Por eso se anota la huella (sha256) del que escribió una sesión de acá, y solo ese se muestra.
 
-Cuándo se anota (`registrar`), por el CONTENIDO y no por la ruta:
-  Write    el archivo quedó igual a lo que escribió la sesión.
-  Edit     lo que había antes ya era confiable (editar una nota ajena no la vuelve propia).
-  Bash     cada palabra nueva sale del propio comando; el resto ya estaba en la última versión confiable de esa ruta. Un `git pull`, un
-           `unzip` o un `cp` traen texto que no está en el comando: no se anotan.
-Las notas que ya existían (`heredar`, una vez por máquina) piden una prueba de que nacieron acá; ver `nacio_aca`.
+Una sola regla: cada renglón de la nota tiene que figurar en algo que escribió Claude acá. Lo que trae un `git pull`, un zip o un `cp` no
+figura en ninguna orden de Claude, así que no pasa. No se mira de quién es el repo, ni quién hizo el commit, ni la fecha: eso se puede copiar.
+  Write      el archivo quedó igual a lo que escribió la sesión.
+  Edit       lo que había antes ya era confiable (editar una nota ajena no la vuelve propia).
+  Bash       cada renglón ya estaba en la última versión confiable, o lo que cambió está escrito en el comando (ver `sale_de`). Si no alcanza,
+             se mira lo demás que escribió la misma sesión (un borrador que después copió).
+  heredar    las notas anteriores a este control, una vez por máquina: se buscan sus renglones en las conversaciones guardadas. La carpeta que
+             se está abriendo, en el momento; las demás, en segundo plano. Las que no tienen conversación guardada esperan al próximo cierre.
 Mover o renombrar la carpeta y abrir una copia de trabajo no cambian la huella: siguen andando.
 
 Archivos, todos en la carpeta de Claude de la persona (nunca se lee una lista que traiga el proyecto):
@@ -22,8 +24,6 @@ Archivos, todos en la carpeta de Claude de la persona (nunca se lee una lista qu
   reanudar-confiables.d/.heredado ya se miraron las notas anteriores a este control
 Se importa por ruta de archivo (importlib): los hooks pueden correr con `python -I`. Python 3.9+, sin dependencias."""
 import datetime
-import difflib
-import functools
 import glob
 import hashlib
 import json
@@ -40,7 +40,8 @@ TOPE_LECTURA = 2_000_000
 TOPE_COPIA = 200_000
 MAX_LINEAS = 200           # la lista se poda sola acá; las versiones viejas del kit cortan en 300
 DIAS_VERSION_VIEJA = 60    # una versión anterior de la misma nota puede seguir viva en otra copia de trabajo
-SEGUNDOS_HEREDAR = 8
+SEGUNDOS_AL_ABRIR = 5      # tope para mirar conversaciones mientras alguien espera
+MINUTOS_HEREDAR = 30
 SALTEAR = {"node_modules", "venv", "__pycache__", "Library", "site-packages"}
 
 
@@ -57,7 +58,8 @@ def _copias():
 
 
 def huella(crudo):
-    return hashlib.sha256(crudo).hexdigest()
+    """Con los fines de línea de Windows pasados a los comunes: git los cambia al crear una copia de trabajo y el texto es el mismo."""
+    return hashlib.sha256(crudo.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def leer(ruta):
@@ -99,24 +101,24 @@ def confiable(crudo, ruta=None, carpeta=None):
             base = os.path.realpath(config())
             if es_enlace(ruta, carpeta) or (_dentro(base, c) and base != os.path.join(casa, ".claude")):
                 return False
-        h = huella(crudo)
-        return any(e[0] == h for e in _entradas())
+        hs = {huella(crudo), hashlib.sha256(crudo).hexdigest()}     # la segunda, por lo anotado con versiones anteriores
+        return any(e[0] in hs for e in _entradas())
     except Exception:
         return False
 
 
 class _Candado:
-    """Un archivo que se crea solo si no existe (anda igual en Windows). Espera hasta 2 s; uno de más de 10 s quedó de un corte."""
+    """Un archivo que se crea solo si no existe (anda igual en Windows). Espera hasta 6 s; uno de más de 4 s quedó de un corte."""
     def __enter__(self):
-        self.p, self.mio, fin = _lista() + ".candado", False, time.time() + 2
+        self.p, self.mio, fin = _lista() + ".candado", False, time.time() + 6
         while time.time() < fin:
             try:
                 os.close(os.open(self.p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
                 self.mio = True
                 break
-            except FileExistsError:
+            except (FileExistsError, PermissionError):      # Windows contesta «sin permiso» mientras otro lo borra
                 try:
-                    if time.time() - os.path.getmtime(self.p) > 10:
+                    if time.time() - os.path.getmtime(self.p) > 4:
                         os.unlink(self.p)
                         continue
                 except OSError:
@@ -168,11 +170,14 @@ def anotar(notas):
     if not notas:
         return
     os.makedirs(_copias(), mode=0o700, exist_ok=True)
+    os.chmod(_copias(), 0o700)
     ignorar = os.path.join(_copias(), ".gitignore")
     if not os.path.isfile(ignorar):
         _escribir(ignorar, b"*\n")      # si la carpeta de Claude tiene respaldo en git, las copias no van
     hoy = datetime.date.today()
-    with _Candado():
+    with _Candado() as c:
+        if not c.mio:
+            return                      # mejor sin anotar (sale el aviso) que pisar lo que anota otra sesión
         ent = _entradas()
         for crudo, ruta in notas:
             h, real = huella(crudo), os.path.realpath(ruta)
@@ -192,74 +197,165 @@ def anotar(notas):
 def refrescar(crudo, ruta):
     """Al mostrar una nota confiable: si la carpeta se movió, anota la ruta nueva; si falta la copia para comparar, la guarda."""
     try:
-        h = huella(crudo)
-        e = next(e for e in _entradas() if e[0] == h)
+        h, viejo = huella(crudo), hashlib.sha256(crudo).hexdigest()
+        e = next(e for e in _entradas() if e[0] in (h, viejo))
         if not os.path.isfile(e[2]) or not os.path.isfile(os.path.join(_copias(), h)):
             anotar([(crudo, e[2] if os.path.isfile(e[2]) else ruta)])
     except Exception:
         pass
 
 
-# ---------- lo que escribe una sesión ----------
+# ---------- comparar renglones ----------
 
 def _palabras(t):
-    return re.findall(r"\w+", t.lower())
+    """Palabras y signos: «./datos» y «/datos» no son lo mismo."""
+    return re.findall(r"\w+|[^\w\s]", t.lower().replace("¶", " "))
 
 
-def _neutra(p):
-    """Números, fechas y commits: un comando los calcula y no dicen nada por sí solos."""
-    return bool(re.fullmatch(r"[\d_]+|(?=.*\d)[0-9a-f]{7,40}", p))
+def _pajar(textos, consola=""):
+    r"""Las palabras de lo escrito, con «¶» en cada fin de renglón. Cada texto va tal cual y con los escapes resueltos (`\n`, `\"`)."""
+    res = []
+    for t in textos:
+        suelto = re.sub(r"\\(.)", r"\1", re.sub(r"\\[nrt]", "\n", t), flags=re.S)
+        if consola == "PowerShell":
+            suelto = re.sub(r"`[nrt]", "\n", suelto)
+        for v in {t, suelto}:
+            res += [" ".join(_palabras(l)) for l in v.splitlines()]
+    return " ¶ " + " ¶ ".join(r for r in res if r) + " ¶ "
 
 
-def sale_del_comando(nuevo, viejo, comando):
-    """True si todo lo que `nuevo` agrega sobre `viejo` está escrito en el comando, en tramos seguidos (no palabra suelta por palabra suelta)."""
-    comando = re.sub(r"\\(.)", r"\1", re.sub(r"\\[nrt]", " ", comando), flags=re.S)
-    pajar = " " + " ".join(_palabras(comando)) + " "
-    for linea in _agregado(nuevo, viejo):
-        i, tramos = 0, 0
-        while i < len(linea):
-            if _neutra(linea[i]):
-                i += 1
-                continue
-            j = i
-            while j < len(linea) and " " + " ".join(linea[i:j + 1]) + " " in pajar:
-                j += 1
-            if j == i:
-                return False
-            tramos, i = tramos + 1, j
-        if tramos > 2 + len(linea) // 5:
+def sale_de(renglon, viejo, orden):
+    """¿Este renglón se arma con pedazos de `orden` y, si hace falta, de un renglón que ya era confiable (`viejo`)? Los dos son pajares.
+    Nunca con dos pedazos seguidos de `viejo`: sería un borrado o un cambio que la orden no dice («no borrar» → «borrar»). Y al menos uno es de la orden."""
+    w = _palabras(renglon)
+    if not w:
+        return True
+    vistos = set()
+
+    def seguir(i, previo, pedazos):
+        if i == len(w):
+            return True
+        if pedazos > 3 + len(w) // 4 or (i, previo) in vistos:
             return False
-    return True
+        vistos.add((i, previo))
+        for de, pajar in (("orden", orden), ("viejo", viejo)):
+            if de == previo == "viejo":
+                continue
+            borde = " ¶ " if de == "viejo" and i == 0 else " "
+            j = i
+            while j < len(w) and borde + " ".join(w[i:j + 1]) + " " in pajar:
+                j += 1
+            if j == len(w) and de == "viejo" and (i == 0 or " " + " ".join(w[i:j]) + " ¶ " not in pajar):
+                continue
+            if de == "orden" and not any(x[0].isalnum() for x in w[i:j]):
+                continue        # un signo suelto («-», «/») está en cualquier comando: no prueba nada
+            if j > i and seguir(j, de, pedazos + 1):
+                return True
+        return False
+    return seguir(0, None, 0)
 
 
-def _agregado(nuevo, viejo):
-    """Las palabras de `nuevo` que no vienen de `viejo`, en tramos cortados por renglón."""
-    ya = {" ".join(_palabras(l)) for l in viejo.splitlines()}
-    n = [(p, i) for i, l in enumerate(nuevo.splitlines()) if " ".join(_palabras(l)) not in ya for p in _palabras(l)]
-    presentes = {" ".join(_palabras(l)) for l in nuevo.splitlines()}
-    v = [p for l in viejo.splitlines() if " ".join(_palabras(l)) not in presentes for p in _palabras(l)]
-    for op, _, _, a, b in difflib.SequenceMatcher(None, v, [p for p, _ in n], autojunk=False).get_opcodes():
-        if op in ("equal", "delete"):
+def _entrecomillados(orden):
+    """Los textos que una orden pone o cambia: cada tramo entre comillas o fines de renglón, entero."""
+    suelto = re.sub(r"\\(.)", r"\1", re.sub(r"\\[nrt]", "\n", orden), flags=re.S)
+    return {" ".join(_palabras(x)) for t in {orden, suelto} for corte in (r"[\n'\"]+", r"[\n']+", r"[\n\"]+") for x in re.split(corte, t)}
+
+
+def _cambio_puntual(w, todo, tramos):
+    """`w` es un renglón conocido al que se le cambió UN tramo del medio, el comienzo o el final por uno entero de la orden."""
+    a = 0           # cuánto del comienzo está en un renglón conocido
+    while a < len(w) and " ¶ " + " ".join(w[:a + 1]) + " " in todo:
+        a += 1
+    z = len(w)      # desde dónde el final está en un renglón conocido
+    while z > 0 and " " + " ".join(w[z - 1:]) + " ¶ " in todo:
+        z -= 1
+    return any(" ".join(w[i:j]) in tramos for i in range(a + 1) for j in range(max(z, i + 1), len(w) + 1) if any(x[0].isalnum() for x in w[i:j]))
+
+
+def _moldes(orden):
+    """Los renglones de una orden que completan una parte al correr ($(…), $VAR, {x}), partidos en sus tramos fijos."""
+    res = []
+    for l in re.sub(r"\\[nrt]", "\n", orden).splitlines():
+        partes = [_palabras(p) for p in re.split(r"\$\([^()]*\)|\$\{?\w+\}?|\{\w[^{}]*\}", l)]
+        if 1 < len(partes) <= 5:
+            res.append(partes)
+    return res
+
+
+def _encaja(w, partes):
+    """`w` son los tramos fijos en orden, con hasta 4 palabras (más sus signos) en cada hueco. Al primero le puede sobrar el comienzo y al último el final (el comando)."""
+    for a in range(len(partes[0]) + 1):
+        for z in range(len(partes[-1]) + 1):
+            tramos = [partes[0][a:]] + partes[1:-1] + [partes[-1][:z]]
+            if not any(x[0].isalnum() for t in tramos for x in t):
+                continue
+            puntas = {len(tramos[0])} if w[:len(tramos[0])] == tramos[0] else set()
+            for p in tramos[1:]:
+                puntas = {q + g + len(p) for q in puntas for g in range(13) if q + g + len(p) <= len(w) and w[q + g:q + g + len(p)] == p
+                          and sum(x[0].isalnum() for x in w[q:q + g]) <= 4}
+            if len(w) in puntas:
+                return True
+    return False
+
+
+def escrita(texto, viejo, orden, consola=""):
+    """¿Todos los renglones de `texto` ya estaban en `viejo` o los escribió `orden`?"""
+    ya, antes = {l.strip() for l in viejo.splitlines()}, _pajar([viejo])
+    ahora, moldes = _pajar([orden], consola), _moldes(orden)
+    return all(l.strip() in ya or sale_de(l, antes, ahora) or any(_encaja(_palabras(l), m) for m in moldes)
+               for l in texto.splitlines() if l.strip())
+
+
+def escrita_en_charlas(texto, viejo, ordenes, fin):
+    """Lo mismo contra muchas órdenes. Como hay tantas, un renglón vale si está ENTERO en alguna, o si UNA orden sola trae entero el tramo que cambió."""
+    ya, todo, partes = {l.strip() for l in viejo.splitlines()}, _pajar(ordenes), None
+    for l in texto.splitlines():
+        w = _palabras(l)
+        if not w or l.strip() in ya or " ¶ " + " ".join(w) + " ¶ " in todo:
             continue
-        tramo = []
-        for k in range(a, b):
-            if tramo and n[k][1] != n[k - 1][1]:
-                yield tramo
-                tramo = []
-            tramo.append(n[k][0])
-        if tramo:
-            yield tramo
+        partes = partes or set().union(*map(_entrecomillados, ordenes))
+        if time.time() > fin or not _cambio_puntual(w, todo, partes):
+            return False
+    return bool(ordenes)
 
+
+def _ordenes(archivos, claves, fin):
+    """[(carpeta, texto)] de lo que Claude mandó escribir o correr en esas conversaciones. Solo sus órdenes, nunca lo que devolvió una herramienta.
+    `claves`: solo las que nombran alguna; vacío = todas. None si se acabó el tiempo."""
+    res = []
+    for a in archivos:
+        try:
+            with open(a, "rb") as f:
+                for l in f:
+                    if time.time() > fin:
+                        return None
+                    if b'"tool_use"' not in l or (claves and not any(k in l for k in claves)):
+                        continue
+                    d = json.loads(l)
+                    for b in d["message"]["content"]:
+                        if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
+                            t = next((b["input"][k] for k in ("command", "content", "new_string") if isinstance(b["input"].get(k), str)), "")
+                            if t and len(t) <= TOPE_COPIA:
+                                res.append((d.get("cwd"), t))
+        except Exception:
+            continue
+    return res
+
+
+# ---------- lo que escribe una sesión ----------
 
 def _nombradas(cmd, cwd):
     """Los REANUDAR.md que un comando pudo tocar: los que nombra, los de las carpetas a las que entra y los ya anotados que cambiaron recién."""
-    abrir = lambda p: os.path.expanduser(p.strip("'\"").replace("${HOME}", "~").replace("$HOME", "~"))
+    def abrir(p):
+        return os.path.expanduser(re.sub(r"\\(.)", r"\1", p.strip("'\"")).replace("${HOME}", "~").replace("$HOME", "~"))
     bases = [cwd]
-    for m in re.finditer(r"\bcd\s+(\"[^\"]+\"|'[^']+'|(?:\\.|[^\s;&|])+)", cmd):
-        bases.append(os.path.join(bases[-1], abrir(re.sub(r"\\(.)", r"\1", m.group(1)))))
+    for m in re.finditer(r"\bcd\s+(\"[^\"]+\"|'[^']+'|(?:\\.|[^\\\s;&|])+)", cmd):
+        bases.append(os.path.join(bases[-1], abrir(m.group(1))))
+    bases = bases[:20]
     res = [os.path.join(b, r) for b in bases for r in RELATIVAS]
-    for m in re.finditer(r"\"([^\"\n]*REANUDAR\.md)\"|'([^'\n]*REANUDAR\.md)'|((?:\\.|[^\s'\"<>|;&()=])*REANUDAR\.md)", cmd):
-        p = abrir(re.sub(r"\\(.)", r"\1", m.group(1) or m.group(2) or m.group(3)))
+    # la barra invertida queda en una sola de las dos alternativas: si estuviera en las dos, un tramo con muchas trabaría la búsqueda
+    for m in re.finditer(r"\"([^\"\n]*REANUDAR\.md)\"|'([^'\n]*REANUDAR\.md)'|((?:\\.|[^\\\s'\"<>|;&()=]){0,1000}REANUDAR\.md)", cmd):
+        p = abrir(m.group(1) or m.group(2) or m.group(3))
         res += [os.path.join(b, p) for b in bases]
     for _, _, ruta in _entradas():
         try:
@@ -291,8 +387,7 @@ def registrar(entrada):
             return
         crudo = leer(ruta)
         if herr == "Write":
-            igual = lambda b: b.replace(b"\r\n", b"\n").rstrip(b"\n")
-            if isinstance(ti.get("content"), str) and igual(crudo) == igual(ti["content"].encode("utf-8")):
+            if isinstance(ti.get("content"), str) and huella(crudo.rstrip(b"\r\n")) == huella(ti["content"].encode("utf-8").rstrip(b"\r\n")):
                 nuevas.append((crudo, ruta))
         else:
             r = entrada.get("tool_response")
@@ -300,11 +395,13 @@ def registrar(entrada):
             candidatos = [previo] if isinstance(previo, str) else []
             if isinstance(ti.get("old_string"), str) and ti.get("new_string"):   # sin el original a mano: deshacer el cambio
                 candidatos.append(crudo.decode("utf-8", "replace").replace(ti["new_string"], ti["old_string"], -1 if ti.get("replace_all") else 1))
-            if any(confiable(x.encode("utf-8")) for c in candidatos for x in (c, c.replace("\r\n", "\n"), c.replace("\n", "\r\n"))):
+            if any(confiable(x.encode("utf-8")) for c in candidatos for x in (c, c.replace("\n", "\r\n"))):
                 nuevas.append((crudo, ruta))
     elif herr in ("Bash", "PowerShell") and isinstance(ti.get("command"), str) and "REANUDAR" in ti["command"]:
-        ultimas = {e[2]: e[0] for e in _entradas()}
-        for ruta in _nombradas(ti["command"], cwd):
+        ultimas, cmd, fin = {e[2]: e[0] for e in _entradas()}, ti["command"], time.time() + SEGUNDOS_AL_ABRIR
+        if len(cmd) > TOPE_COPIA:
+            return
+        for ruta in _nombradas(cmd, cwd):
             if es_enlace(ruta, _carpeta_de(ruta)):
                 continue
             crudo = leer(ruta)
@@ -314,151 +411,69 @@ def registrar(entrada):
                 viejo = leer(os.path.join(_copias(), ultimas[os.path.realpath(ruta)])).decode("utf-8", "replace")
             except (KeyError, OSError):
                 viejo = ""
-            if sale_del_comando(crudo.decode("utf-8", "replace"), viejo, ti["command"]):
+            texto, charla = crudo.decode("utf-8", "replace"), entrada.get("transcript_path")
+            ok = escrita(texto, viejo, cmd, herr)
+            if not ok and isinstance(charla, str):      # la conversación se guarda con atraso: el comando actual se suma aparte
+                otras = _ordenes([charla], (), fin)
+                ok = otras is not None and escrita_en_charlas(texto, viejo, [t for _, t in otras] + [cmd], fin)
+            if ok:
                 nuevas.append((crudo, ruta))
     anotar(nuevas)
 
 
 # ---------- las notas que ya existían cuando llegó este control ----------
 
-def _git(c, *a, entrada=None):
-    """Sin correr nada que traiga la configuración del repo (fsmonitor, hooks)."""
+def _fecha(a):
     try:
-        r = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, "-C", c, *a],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3, input=entrada)
-        return r.stdout if r.returncode == 0 else None
-    except Exception:
-        return None
-
-
-def actividad():
-    """({carpeta: primera vez que se usó Claude ahí}, {carpeta: [sus conversaciones]}), según el historial de Claude en esta máquina."""
-    act, charlas = {}, {}
-
-    def ver(p, t):
-        if isinstance(p, str) and p and (p not in act or t < act[p]):
-            act[p] = t
-    try:
-        with open(os.path.join(config(), "history.jsonl"), encoding="utf-8", errors="replace") as f:
-            for l in f:
-                try:
-                    d = json.loads(l)
-                    ver(d.get("project"), d["timestamp"] / 1000)
-                except Exception:
-                    continue
+        return os.path.getmtime(a)
     except OSError:
+        return 0
+
+
+def _charlas(carpeta="*"):
+    """Las conversaciones guardadas en esta máquina (o las de una carpeta), también las de los ayudantes; la más nueva, primero."""
+    return sorted(glob.glob(os.path.join(glob.escape(config()), "projects", carpeta, "**", "*.jsonl"), recursive=True), key=_fecha, reverse=True)
+
+
+def _carpeta_de_charla(a):
+    try:
+        with open(a, encoding="utf-8", errors="replace") as f:
+            for _, l in zip(range(40), f):
+                if '"cwd"' in l:
+                    return json.loads(l).get("cwd")
+    except Exception:
         pass
-    for a in glob.glob(os.path.join(glob.escape(config()), "projects", "*", "*.jsonl")):
-        try:
-            with open(a, encoding="utf-8", errors="replace") as f:
-                for _, l in zip(range(40), f):
-                    if '"cwd"' in l:
-                        d = json.loads(l)
-                        if d.get("timestamp") and isinstance(d.get("cwd"), str):
-                            charlas.setdefault(d["cwd"], []).append(a)
-                            ver(d.get("cwd"), datetime.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp())
-                            break
-        except Exception:
-            continue
-    casa, temporales = os.path.realpath(os.path.expanduser("~")), {os.path.realpath(t) for t in (tempfile.gettempdir(), "/tmp")}
-    return {p: t for p, t in act.items() if os.path.isdir(p) and not _dentro(casa, os.path.realpath(p))
-            and not any(_dentro(os.path.realpath(p), t) for t in temporales)}, charlas
+    return None
 
 
-def _bajada(ruta):
-    """True si el sistema la marcó como bajada de internet, o si salió de un zip o tar: esos guardan la hora en segundos enteros (una escritura de
-    acá trae fracción) y la ficha del archivo es posterior. La ficha sola no alcanza: una actualización del sistema la cambia en todo el disco."""
-    st = os.stat(ruta)
-    if st.st_mtime_ns % 1_000_000_000 == 0 and st.st_ctime - st.st_mtime > 5:
-        return True
-    if sys.platform == "darwin":
-        try:
-            return subprocess.run(["/usr/bin/xattr", "-p", "com.apple.quarantine", ruta], capture_output=True, timeout=3).returncode == 0
-        except Exception:
+def _id_de_cierre(crudo):
+    m = re.match(rb"\s*<!--\s*(?:cierre|traspaso)\s+(\d{4}-\d\d-\d\d-[^\s>]{3,})", crudo)
+    return m.group(1) if m else None
+
+
+def la_escribio_claude(crudo, carpeta, segundos=SEGUNDOS_AL_ABRIR):
+    """Busca la nota en las conversaciones que se tuvieron en esa misma carpeta. Rápido: es lo que se usa mientras alguien espera."""
+    fin, clave = time.time() + segundos, _id_de_cierre(crudo)
+    if len(crudo) > TOPE_COPIA:
+        return False
+    nombres = {re.sub(r"[^A-Za-z0-9]", "-", c) for c in (str(carpeta), os.path.realpath(carpeta))}   # así nombra Claude la carpeta de sus conversaciones
+    ords = []
+    for a in [a for n in nombres for a in _charlas(glob.escape(n))]:     # de la más nueva a la más vieja, y para apenas alcanza
+        nuevas = _ordenes([a], [k for k in (b"REANUDAR", clave) if k], fin)
+        if nuevas is None:
             return False
-    return sys.platform == "win32" and os.path.exists(ruta + ":Zone.Identifier")
-
-
-def la_escribio_una_charla(crudo, charlas, fin):
-    """True si en una conversación guardada de esa carpeta figura el comando o la escritura que dejó esta nota."""
-    texto = crudo.decode("utf-8", "replace")
-    for a in sorted(charlas, key=os.path.getmtime, reverse=True):
-        with open(a, "rb") as f:
-            for l in f:
-                if time.time() > fin:
-                    return False
-                if b"REANUDAR" not in l or b'"tool_use"' not in l:
-                    continue
-                try:
-                    partes = json.loads(l)["message"]["content"]
-                except Exception:
-                    continue
-                for b in partes if isinstance(partes, list) else []:
-                    i = b.get("input") if isinstance(b, dict) and b.get("type") == "tool_use" else None
-                    if not isinstance(i, dict):
-                        continue
-                    escrito = i.get("command") or (i.get("content") if os.path.basename(str(i.get("file_path"))) == NOMBRE else None)
-                    if isinstance(escrito, str) and len(escrito) > len(texto) // 2 and sale_del_comando(texto, "", escrito):
-                        return True
+        ords += [t for _, t in nuevas]
+        if nuevas and escrita_en_charlas(crudo.decode("utf-8", "replace"), "", ords, fin):
+            return True
     return False
 
 
-@functools.lru_cache(maxsize=None)
-def _correo():
-    return (_git(os.path.expanduser("~"), "config", "--global", "user.email") or "").strip().lower()   # el del repo podría venir adentro de un zip
-
-
-@functools.lru_cache(maxsize=None)
-def _commits_de_aca(comun):
-    """{commit: ¿es firme?} hechos en este disco según el registro local de git (no viaja al clonar). «Inicial» y «amend» no son firmes: pueden
-    guardar por primera vez algo que vino de afuera. Los de unir o traer no cuentan."""
-    res, correo = {}, _correo()
-    for a in glob.glob(os.path.join(glob.escape(comun), "logs", "**"), recursive=True) + glob.glob(os.path.join(glob.escape(comun), "worktrees", "*", "logs", "HEAD")):
-        if not os.path.isfile(a):
-            continue
-        with open(a, encoding="utf-8", errors="replace") as f:
-            for l in f:
-                izq, _, msg = l.partition("\t")
-                m = re.match(r"\S+ ([0-9a-f]{40,64}) .*<([^>]*)> \d+", izq)
-                t = re.match(r"commit(?: \((initial|amend)\))?:", msg)
-                if m and t and correo and m.group(2).lower() == correo:
-                    res[m.group(1)] = res.get(m.group(1), False) or not t.group(1)
-    return res
-
-
-def nacio_aca(ruta, carpeta, act):
-    """¿Hay prueba de que esta nota, anterior al control, se escribió en esta máquina? Si git la conoce: un commit hecho acá la introdujo.
-    Si git no la conoce (o no hay git): Claude ya se había usado en esa misma carpeta antes de que la nota existiera. Nunca si parece bajada."""
-    if es_enlace(ruta, carpeta) or _bajada(ruta):
-        return False
-    crudo, fecha = leer(ruta), os.path.getmtime(ruta)
-    usada_antes = carpeta in act and act[carpeta] < fecha
-    lugar = (_git(carpeta, "rev-parse", "--show-toplevel", "--git-common-dir") or "").splitlines()
-    if len(lugar) != 2:
-        return usada_antes
-    top, comun = lugar[0], os.path.realpath(os.path.join(carpeta, lugar[1]))
-    rel = os.path.relpath(os.path.realpath(ruta), os.path.realpath(top)).replace(os.sep, "/")
-    blobs = {hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest() for b in (crudo, crudo.replace(b"\r\n", b"\n"))}
-    cs = _commits_de_aca(comun)
-    orden = [(c, p) for c in cs for p in ("", "^1", "^2")]
-    if orden and "\n" not in rel:
-        out = (_git(carpeta, "cat-file", "--batch-check=%(objectname)", entrada="".join("%s%s:%s\n" % (c, p, rel) for c, p in orden)) or "").splitlines()
-        if len(out) == len(orden):
-            b = dict(zip(orden, (l.split(" ")[0] for l in out)))
-            for c, firme in cs.items():
-                if b[c, ""] in blobs and b[c, ""] not in (b[c, "^1"], b[c, "^2"]) and (firme or usada_antes):
-                    return True
-    if any(_git(carpeta, "cat-file", "-e", x) is not None for x in blobs):
-        return False      # git la tiene y no la hizo un commit de acá: llegó de afuera
-    return usada_antes
-
-
-def _notas_de(carpetas, fin):
-    """(nota, carpeta) de cada carpeta usada y de sus subcarpetas (4 niveles, sin entrar a las ocultas)."""
+def _notas_de(carpetas):
+    """(nota, carpeta) de cada carpeta donde se usó Claude y de sus subcarpetas (4 niveles, sin entrar a las ocultas)."""
     vistas = set()
     for c in carpetas:
         for d, subs, _ in os.walk(c):
-            if d in vistas or time.time() > fin:
+            if d in vistas:
                 subs[:] = []
                 continue
             vistas.add(d)
@@ -470,36 +485,64 @@ def _notas_de(carpetas, fin):
             subs[:] = [] if hondo >= 4 else [s for s in subs if not s.startswith(".") and s not in SALTEAR]
 
 
-def heredar():
-    """Una vez por máquina: anota las notas anteriores a este control que tienen prueba de haber nacido acá. Devuelve cuántas."""
-    marca = os.path.join(_copias(), ".heredado")
+def heredar(carpeta=None):
+    """Una vez por máquina. Al abrir (`carpeta`): mira esa nota en el momento y larga el resto en segundo plano. Sin `carpeta`: es ese resto."""
+    marca, turno = os.path.join(_copias(), ".heredado"), os.path.join(_copias(), ".heredando")
     if os.path.exists(marca):
-        return 0
-    fin = time.time() + SEGUNDOS_HEREDAR
-    (act, charlas), notas = actividad(), []
-    ya = {e[0] for e in _entradas()}
-    for ruta, carpeta in _notas_de(sorted(act, key=lambda p: (p.count(os.sep), p)), fin):
-        if time.time() > fin:
-            break
+        return
+    os.makedirs(_copias(), mode=0o700, exist_ok=True)
+    if carpeta is not None:
+        if time.time() - _fecha(turno) > MINUTOS_HEREDAR * 60:
+            _escribir(turno, b"")
+            aparte = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+            subprocess.Popen([sys.executable, os.path.abspath(__file__), "heredar"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, cwd=config(), **aparte)
+        for r in RELATIVAS:
+            ruta = os.path.join(carpeta, r)
+            if os.path.isfile(ruta):
+                crudo = leer(ruta)
+                if not es_enlace(ruta, carpeta) and not confiable(crudo) and la_escribio_claude(crudo, carpeta):
+                    anotar([(crudo, ruta)])
+                break
+        return
+    if hasattr(os, "nice"):
+        os.nice(10)
+    fin, charlas = time.time() + MINUTOS_HEREDAR * 60, _charlas()
+    casa, temporal = os.path.realpath(os.path.expanduser("~")), os.path.realpath(tempfile.gettempdir())
+    usadas = {c for c in map(_carpeta_de_charla, charlas) if isinstance(c, str) and os.path.isdir(c) and not _dentro(casa, os.path.realpath(c))
+              and not _dentro(os.path.realpath(c), temporal)}
+    faltan, vistas = [], set()
+    for ruta, c in _notas_de(sorted(usadas, key=lambda p: (p.count(os.sep), p))):
         try:
             crudo = leer(ruta)
-            if huella(crudo) in ya or nacio_aca(ruta, carpeta, act) or (
-                    not es_enlace(ruta, carpeta) and la_escribio_una_charla(crudo, charlas.get(carpeta, []), fin)):
-                ya.add(huella(crudo))
-                notas.append((os.path.getmtime(ruta), crudo, ruta))
-        except Exception:
+            if es_enlace(ruta, c) or len(crudo) > TOPE_COPIA or huella(crudo) in vistas:
+                continue
+            vistas.add(huella(crudo))       # la misma nota en varias copias de trabajo se mira una vez
+            if confiable(crudo):
+                refrescar(crudo, ruta)
+            else:
+                faltan.append((_fecha(ruta), crudo, ruta, c, _id_de_cierre(crudo)))
+        except OSError:
             continue
-    notas.sort(key=lambda n: n[0])
-    anotar([(c, r) for _, c, r in notas[-MAX_LINEAS // 2:]])
-    os.makedirs(_copias(), mode=0o700, exist_ok=True)
+    faltan = sorted(faltan, key=lambda n: n[0])[-MAX_LINEAS * 3 // 4:]
+    ords = _ordenes(charlas, [b"REANUDAR"] + sorted({n[4] for n in faltan if n[4]}), fin) if faltan else []
+    if ords is None:
+        return             # no terminó: se reintenta en otra apertura
+    nuevas = []
+    for _, crudo, ruta, c, clave in faltan:
+        k, nombre = clave.decode("utf-8", "replace") if clave else None, os.path.basename(c)    # pudo escribirla una sesión de otra carpeta
+        if escrita_en_charlas(crudo.decode("utf-8", "replace"), "", [t for w, t in ords if w == c or nombre in t or (k and k in t)], fin):
+            nuevas.append((crudo, ruta))
+    anotar(nuevas)
     _escribir(marca, (datetime.date.today().isoformat() + "\n").encode())
-    return len(notas)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["registrar"]:
-        try:
+    try:
+        if sys.argv[1:2] == ["registrar"]:
             registrar(json.loads(sys.stdin.buffer.read().decode("utf-8", "replace")))
-        except Exception:
-            pass  # un hook que anota no puede frenar nunca el trabajo
+        elif sys.argv[1:2] == ["heredar"]:
+            heredar()
+    except Exception:
+        pass  # un hook que anota no puede frenar nunca el trabajo
     sys.exit(0)

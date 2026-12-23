@@ -67,7 +67,7 @@ def leer(p):
 
 def anotar_confiable(ruta):
     """Refuerzo de lo que ya anota el hook al escribirse el archivo (reanudar_confianza.registrar): sirve si lo escribió un programa que el hook no ve.
-    Solo con --anotar, si es de los últimos 30 minutos y no parece llegado de afuera. No rompe el chequeo."""
+    Solo con --anotar, si es de los últimos 30 minutos y sus renglones figuran en lo que Claude escribió en esta carpeta. No rompe el chequeo."""
     if not anotar:
         return
     try:
@@ -76,7 +76,7 @@ def anotar_confiable(ruta):
             crudo = f.read(2_000_000)
         if RC.confiable(crudo, ruta, cwd):
             RC.refrescar(crudo, ruta)
-        elif time.time() - os.path.getmtime(ruta) <= 1800 and RC.nacio_aca(ruta, cwd, {cwd: 0}):
+        elif time.time() - os.path.getmtime(ruta) <= 1800 and not RC.es_enlace(ruta, cwd) and RC.la_escribio_claude(crudo, cwd, 10):
             RC.anotar([(crudo, ruta)])
     except Exception:
         pass

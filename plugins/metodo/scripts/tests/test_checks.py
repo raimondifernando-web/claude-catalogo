@@ -47,6 +47,8 @@ class ChecksTest(unittest.TestCase):
         self.proyecto.mkdir()
         self.config = self.dir / "config"
         self.config.mkdir()
+        (self.config / "reanudar-confiables.d").mkdir()
+        (self.config / "reanudar-confiables.d" / ".heredado").write_text("x")     # sin proceso aparte en las pruebas
 
     def correr(self, script, *args):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config))

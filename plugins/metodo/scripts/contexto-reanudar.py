@@ -58,7 +58,7 @@ def main():
         return
     confianza = _cargar_confianza()
     try:
-        confianza.heredar()   # una sola vez por máquina: las notas anteriores a este control
+        confianza.heredar(cwd)   # una sola vez por máquina: las notas anteriores a este control
     except Exception:
         pass
     try:

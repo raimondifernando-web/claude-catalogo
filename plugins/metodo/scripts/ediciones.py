@@ -307,9 +307,9 @@ if __name__ == "__main__":
         try:
             crudo = sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()
             entrada = json.loads(crudo)
+            registrar(entrada)
             if "REANUDAR" in crudo:
                 _nota_de_traspaso(entrada)
-            registrar(entrada)
         except Exception:
             pass  # un hook que anota no puede frenar nunca el trabajo
     sys.exit(0)
