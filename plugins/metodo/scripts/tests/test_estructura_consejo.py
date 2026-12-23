@@ -259,20 +259,43 @@ class TestSemanal(Base):
         import estructura_orden as O
         iso = date.today().isocalendar()
         estado = Path(self.td) / "estado"
-        marca, vieja = estado / f"orden-{iso[0]}-W{iso[1]:02d}.txt", estado / "orden-2020-W01.txt"
+        marca, vieja, traba = estado / f"orden-{iso[0]}-W{iso[1]:02d}.txt", estado / "orden-2020-W01.txt", estado / "orden-corriendo.txt"
         vieja.write_text("hecho", encoding="utf-8")
-        with mock.patch.object(O, "semanal", side_effect=lambda _r: time.sleep(0.3)) as bucle:
+
+        def bucle_falso(_raiz, solo):
+            time.sleep(0.3)
+            return quedan.pop(0)
+        quedan = [[], ["/a", "/b"], ["/b"], ["/b"]]
+        with mock.patch.object(O, "semanal", side_effect=bucle_falso) as bucle:
             with ThreadPoolExecutor(8) as hilos:          # la app reabre varias sesiones juntas
                 list(hilos.map(O.comando_semanal, [self.td] * 8))
             O.comando_semanal(self.td)
             self.assertEqual(bucle.call_count, 1)
-            self.assertEqual([p.name for p in estado.glob("orden-*.txt")], [marca.name])
-            marca.write_text("", encoding="utf-8")        # otra sesión lo está corriendo
+            self.assertEqual(sorted(p.name for p in estado.glob("orden-*.txt")), [marca.name])
+            marca.unlink()
+            traba.write_text("", encoding="utf-8")        # otra sesión lo está corriendo
             O.comando_semanal(self.td)
             self.assertEqual(bucle.call_count, 1)
-            os.utime(marca, (time.time() - 9999,) * 2)    # se cortó a la mitad: se repite
+            os.utime(traba, (time.time() - 9999,) * 2)    # se cortó a la mitad: se repite
+            for solo in ([], ["/a", "/b"], ["/b"]):       # y lo que no entró sigue en la próxima, hasta que no avanza más
+                O.comando_semanal(self.td)
+                self.assertEqual(bucle.call_args[0][1], solo)
             O.comando_semanal(self.td)
-            self.assertEqual(bucle.call_count, 2)
+            self.assertEqual(bucle.call_count, 4)
+            self.assertEqual(marca.read_text(encoding="utf-8"), "hecho")
+
+    def test_el_bucle_de_orden_dice_y_devuelve_lo_que_no_llego_a_mirar(self):
+        import estructura_orden as O
+        raiz, _marca = self._raiz_con_cajas("a1", "a2")
+        raiz = raiz.resolve()
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(Path(self.td) / "cfg")}), redirect_stdout(buf):
+            with mock.patch.object(O, "TOPE_REVISAR", 0.0001):
+                self.assertEqual(O.semanal(raiz), [str(raiz / "a1"), str(raiz / "a2")])
+            self.assertIn("Me faltó mirar 2 carpeta(s)", buf.getvalue())
+            with mock.patch.object(O, "hallazgos_caja", return_value=[]) as mira:
+                self.assertEqual(O.semanal(raiz, [str(raiz / "a2")]), [])
+            self.assertEqual([c[0][0].name for c in mira.call_args_list], ["a2"])
 
     def test_sin_tiempo_revisa_primero_lo_suyo_y_sigue_en_la_proxima(self):
         raiz, marca = self._raiz_con_cajas("a1", "a2", "a3", "mia")
@@ -297,8 +320,8 @@ class TestSemanal(Base):
         topes = {k: [h["timeout"] for g in hooks["SessionStart"] for h in g["hooks"] if f'estructura.py\\" {k}'.replace("\\", "") in h["command"]]
                  for k in ("revisar --aviso", "orden-semanal")}
         self.assertEqual([len(v) for v in topes.values()], [1, 1])
-        self.assertGreaterEqual(topes["revisar --aviso"][0], estructura.SEGUNDOS_AVISO + 30)
-        self.assertGreaterEqual(topes["orden-semanal"][0], O.TOPE_TOTAL + 30)
+        self.assertGreaterEqual(topes["revisar --aviso"][0], estructura.SEGUNDOS_AVISO + 6)
+        self.assertGreaterEqual(topes["orden-semanal"][0], O.TOPE_TOTAL + 6)
 
     def test_copias_de_terceros_no_dan_consejos(self):
         c = Path(self.td) / "sandbox" / "repo-ajeno"

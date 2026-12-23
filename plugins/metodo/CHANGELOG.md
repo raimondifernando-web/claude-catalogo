@@ -8,7 +8,7 @@
 - **Archivos nuevos:** `estructura.py completar` y `arreglar` ya no escriben esa línea.
 - **Los programas que cambian de rama solos** (el orden semanal y su «deshacer», la unión a `main` y la vuelta al cerrar) miran antes: si pisarían algo que está en el disco y no en git, no avanzan y dicen qué.
 - **Lo que vas a ver:** `git status` muestra la carpeta como nueva (`??`). Es normal: no se agrega ni se ignora. Delegar a otra IA ya no lo toma como «cambios sin guardar».
-- **El aviso semanal ya no se pierde.** Con muchas carpetas, la app lo cortaba a los 15 segundos, descartaba lo dicho y la semana quedaba marcada como revisada. Ahora mira de a cuatro carpetas, el orden automático corre aparte y, si no llega a todas, sigue en la próxima sesión. La primera apertura de la semana puede tardar más: en la computadora de prueba, unos 15 segundos.
+- **El aviso semanal ya no se pierde.** Con muchas carpetas, la app lo cortaba a los 15 segundos, descartaba lo dicho y la semana quedaba marcada como revisada. Ahora mira de a cuatro carpetas, el orden automático corre aparte y lo que no entra en ese tiempo sigue solo en la próxima sesión. Abrir sesión no tarda más que antes.
 - **Si una carpeta no se puede revisar,** lo dice y sigue con las demás.
 
 ## 0.89.6 — 2026-12-22

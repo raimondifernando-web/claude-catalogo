@@ -61,8 +61,8 @@ MODOS_QUE_CORREN = ("100755", "120000", "160000")   # ejecutable, enlace simból
 # el programa no puede comprobar que otra IA lo haya visto (por eso nada automático aplica el grupo 2).
 VERIFICADORES = ("gemini", "codex", "gpt", "claude", "opus", "sonnet", "haiku", "pal", "persona")
 # (c) Tope de tiempo TOTAL de la pasada del arranque (no solo entre cajas): revisar + aplicar.
-TOPE_REVISAR = 20
-TOPE_TOTAL = 30
+TOPE_REVISAR = 7    # la app corta el hook a los 15 s: lo que no entra sigue en la próxima sesión
+TOPE_TOTAL = 9
 SEMANA = 7
 
 
@@ -420,9 +420,10 @@ def _plan_al_dia(caja: Path):
                 rama=ppal, atras=int(atras), evidencia=f"la copia está {atras} cambio(s) atrás de GitHub y no tiene nada propio sin subir")
 
 
-def todos(raiz: Path, tope_segundos: float = 0) -> list:
+def todos(raiz: Path, tope_segundos: float = 0, solo=None, faltan=None) -> list:
     """Todos los hallazgos. Con tope_segundos corta la pasada ENTERA, también dentro de una caja (ninguna llamada a git
-    pasa del tope): el arranque no se puede colgar. Lo que no se llegó a revisar queda para la próxima."""
+    pasa del tope): el arranque no se puede colgar. `solo`: rutas a mirar (todas si no se da); a `faltan` se agregan las que no
+    se llegaron a revisar."""
     previo = E.LIMITE_GIT
     if tope_segundos:
         nuevo = time.monotonic() + tope_segundos
@@ -436,13 +437,16 @@ def todos(raiz: Path, tope_segundos: float = 0) -> list:
             _queda_tiempo()   # una caja cortada a la mitad no deja hallazgos a medias
             return hs
         except TiempoAgotado:
+            if faltan is not None:
+                faltan.append(str(c_path))
             return []
         except Exception as e:   # un hallazgo roto no tapa a los demás
             return [dict(id=_id(str(c_path), "err"), grupo=2, tipo="no_se_pudo_revisar", caja=str(c_path), nombre=c_path.name,
                          evidencia=f"no se pudo revisar ({type(e).__name__})")]
     try:
         with ThreadPoolExecutor(E.HILOS_REVISAR) as hilos:   # solo mira; los arreglos se aplican después, de a uno
-            return [h for hs in hilos.map(una, [c for c in E.descubrir_cajas(raiz) if not c[0].name.startswith(".")]) for h in hs]
+            cajas = [c for c in E.descubrir_cajas(raiz) if not c[0].name.startswith(".") and (not solo or str(c[0]) in solo)]
+            return [h for hs in hilos.map(una, cajas) for h in hs]
     finally:
         E.LIMITE_GIT = previo
 
@@ -782,51 +786,71 @@ def comando_config(encender: bool, apagar: bool) -> int:
     return 0
 
 
-def semanal(raiz: Path):
-    """Lo que corre la primera vez de cada semana, al abrir sesión. Nunca rompe el arranque."""
+def semanal(raiz: Path, solo=None) -> list:
+    """Lo que corre la primera vez de cada semana, al abrir sesión. Nunca rompe el arranque. Devuelve las carpetas que quedaron a
+    medio hacer (sin revisar, o con un arreglo que no se llegó a empezar)."""
+    faltan = []
     try:
         if not aplicar_encendido() and not leer_registro():
-            return   # apagado y sin historia: no recorre las carpetas en el arranque
+            return []   # apagado y sin historia: no recorre las carpetas en el arranque
         t0 = time.monotonic()
-        hs = todos(raiz, tope_segundos=TOPE_REVISAR)
+        hs = todos(raiz, tope_segundos=TOPE_REVISAR, solo=solo, faltan=faltan)
+        sin_ver = len(faltan)
         if aplicar_encendido():
             for h in [x for x in hs if x["grupo"] == 1]:   # nunca el grupo 2: su verificación es una declaración
                 if time.monotonic() - t0 >= TOPE_TOTAL:
-                    break   # no se empieza un arreglo pasado el tope; queda para la próxima
+                    faltan.append(h["caja"])   # no se empieza un arreglo pasado el tope; queda para la próxima
+                    continue
                 registrar(aplicar_uno(h))
         for l in resumen_semanal(str(raiz), [h for h in hs if h["grupo"] != 1]):
             print(l)
+        if sin_ver:
+            print(f"Me faltó mirar {sin_ver} carpeta(s): sigo al abrir la próxima sesión.")
     except Exception:
         pass
+    return sorted(set(faltan))
 
 
-OTRA_LO_ESTA_HACIENDO = 300   # segundos: pasado esto, una corrida que no terminó se da por cortada
+OTRA_LO_ESTA_HACIENDO = 300   # segundos: una traba más vieja que esto es de una corrida que se cortó
 
 
 def comando_semanal(raiz_arg=None) -> int:
     """El hook de apertura del bucle de orden. Va aparte del aviso de estructura: si la app corta un hook por tiempo descarta lo
-    que dijo, y juntos el más largo se llevaba al otro. Una marca por semana: la crea una sola sesión (creación exclusiva: la app
-    puede abrir varias juntas) y dice «hecho» al terminar; sin eso y vieja, la corrida se cortó y se repite."""
+    que dijo, y juntos el más largo se llevaba al otro. Marca de la semana: «hecho», o las carpetas que faltan (sigue la próxima
+    sesión). La traba deja correr a una sola sesión: la app puede abrir varias juntas."""
     base = os.environ.get("CLAUDE_PLUGIN_DATA")
     estado = Path(base) if base else Path.home() / ".claude" / "metodo-estado"
     iso = datetime.now().isocalendar()
-    marca = estado / f"orden-{iso[0]}-W{iso[1]:02d}.txt"
+    marca, traba = estado / f"orden-{iso[0]}-W{iso[1]:02d}.txt", estado / "orden-corriendo.txt"
+
+    def pendientes():
+        return marca.read_text(encoding="utf-8").splitlines() if marca.is_file() else []
     try:
+        if pendientes() == ["hecho"]:
+            return 0
         estado.mkdir(parents=True, exist_ok=True)
         try:
-            open(marca, "x").close()
+            open(traba, "x").close()
         except FileExistsError:
-            if marca.read_text(encoding="utf-8").strip() == "hecho" or abs(time.time() - marca.stat().st_mtime) < OTRA_LO_ESTA_HACIENDO:
+            if abs(time.time() - traba.stat().st_mtime) < OTRA_LO_ESTA_HACIENDO:
                 return 0
-            os.utime(marca)
+            os.utime(traba)
+        antes = pendientes()   # de nuevo, ya con la traba: otra sesión pudo terminar recién
     except (OSError, ValueError):
         return 0   # sin poder marcar correría en cada apertura
-    semanal(Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos")
     try:
-        marca.write_text("hecho", encoding="utf-8")
-        for vieja in estado.glob("orden-????-W??.txt"):
-            if vieja != marca:
-                vieja.unlink()
+        if antes != ["hecho"]:
+            faltan = semanal(Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos", antes)
+            # si no avanzó nada (una carpeta que no entra en el tope), no insiste en cada apertura: vuelve la otra semana
+            marca.write_text("\n".join(faltan) if faltan and faltan != antes else "hecho", encoding="utf-8")
+            for vieja in estado.glob("orden-????-W??.txt"):
+                if vieja != marca:
+                    vieja.unlink()
     except OSError:
         pass
+    finally:
+        try:
+            traba.unlink()
+        except OSError:
+            pass
     return 0

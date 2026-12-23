@@ -1455,9 +1455,9 @@ def descubrir_cajas(raiz: Path):
 
 
 MAX_LINEAS_AVISO = 10
-# Si la app corta un hook por tiempo, descarta todo lo que dijo: el tope de hooks.json (60 s) tiene que sobrar. Por lo mismo el
-# bucle de orden, que es lo más largo, corre en su propio hook (`estructura.py orden-semanal`).
-SEGUNDOS_AVISO = 20
+# Si la app corta un hook por tiempo (15 s, para no demorar la apertura), descarta todo lo que dijo: pasado este tope no se
+# empieza otra caja y la próxima sesión sigue. Por lo mismo el bucle de orden corre en su propio hook (`orden-semanal`).
+SEGUNDOS_AVISO = 7
 HILOS_REVISAR = 4   # casi todo el tiempo es esperar a git
 
 
@@ -1997,16 +1997,7 @@ def comando_completar(carpeta_arg: str, nivel: str, origen_arg=None) -> int:
     carpeta.mkdir(parents=True, exist_ok=True)
 
     plan = {rel: cont for rel, cont, _ in plan_seguro(carpeta, nivel)}
-    for rel in ("CLAUDE.md", ".claude/settings.json", ".gitignore"):
-        if rel in plan:
-            destino = carpeta / rel
-            destino.parent.mkdir(parents=True, exist_ok=True)
-            destino.write_text(plan[rel], encoding="utf-8")
-            print(f"+ Creado: {rel}")
-        else:
-            print(f"= Ya existe: {rel}")
-
-    for rel in ("docs/PRD.md", "docs/decisiones.md", "docs/planes/README.md"):
+    for rel in ("CLAUDE.md", ".claude/settings.json", ".gitignore", "docs/PRD.md", "docs/decisiones.md", "docs/planes/README.md"):
         if rel in plan:
             motivo = crear_nuevo(carpeta, rel, plan[rel])
             print(f"+ Creado: {rel}" if motivo is None else f"! No se creó {rel}: {motivo}")
@@ -2015,8 +2006,8 @@ def comando_completar(carpeta_arg: str, nivel: str, origen_arg=None) -> int:
 
     if (carpeta / ".env").exists():
         if ".env.example" in plan:
-            (carpeta / ".env.example").write_text(plan[".env.example"], encoding="utf-8")
-            print("+ Creado: .env.example")
+            motivo = crear_nuevo(carpeta, ".env.example", plan[".env.example"])
+            print("+ Creado: .env.example" if motivo is None else f"! No se creó .env.example: {motivo}")
         else:
             print("= Ya existe: .env.example")
 
