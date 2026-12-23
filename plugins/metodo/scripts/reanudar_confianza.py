@@ -13,7 +13,8 @@ figura en ninguna orden de Claude, así que no pasa. No se mira de quién es el 
   Write      el archivo quedó igual a lo que escribió la sesión.
   Edit       lo que había antes ya era confiable (editar una nota ajena no la vuelve propia).
   Bash       cada renglón ya estaba en la última versión confiable, o lo que cambió está escrito en el comando (ver `sale_de`). Si no alcanza,
-             se mira lo demás que escribió la misma sesión (un borrador que después copió).
+             se mira lo demás que escribió la misma sesión (un borrador que después copió). Si el comando trae archivos de otro lado o no
+             escribe nada, la comparación es estricta (`escrita_entera`): un `git pull` podría haber retocado la nota.
   heredar    las notas anteriores a este control, una vez por máquina: se buscan sus renglones en las conversaciones guardadas. La carpeta que
              se está abriendo, en el momento; las demás, en segundo plano. Las que no tienen conversación guardada esperan al próximo cierre.
 Mover o renombrar la carpeta y abrir una copia de trabajo no cambian la huella: siguen andando.
@@ -166,9 +167,9 @@ def _podar(ent, hoy):
 
 
 def anotar(notas):
-    """Anota [(bytes, ruta)] como escritas acá. Una huella = una línea; la más nueva, al final."""
+    """Anota [(bytes, ruta)] como escritas acá. Una huella = una línea; la más nueva, al final. Devuelve si quedó guardado."""
     if not notas:
-        return
+        return True
     os.makedirs(_copias(), mode=0o700, exist_ok=True)
     os.chmod(_copias(), 0o700)
     ignorar = os.path.join(_copias(), ".gitignore")
@@ -177,7 +178,7 @@ def anotar(notas):
     hoy = datetime.date.today()
     with _Candado() as c:
         if not c.mio:
-            return                      # mejor sin anotar (sale el aviso) que pisar lo que anota otra sesión
+            return False                # mejor sin anotar (sale el aviso) que pisar lo que anota otra sesión
         ent = _entradas()
         for crudo, ruta in notas:
             h, real = huella(crudo), os.path.realpath(ruta)
@@ -192,6 +193,7 @@ def anotar(notas):
         for n in os.listdir(_copias()):
             if re.fullmatch(r"[0-9a-f]{64}", n) and n not in vivas:
                 os.unlink(os.path.join(_copias(), n))
+    return True
 
 
 def refrescar(crudo, ruta):
@@ -298,6 +300,30 @@ def _encaja(w, partes):
     return False
 
 
+# Comandos que traen archivos de otro lado, y los que escriben uno: con los primeros, o sin los segundos, la comparación es estricta.
+TRAE = re.compile(r"\b(git\b[^\n;|&]*\b(pull|merge|checkout|restore|switch|rebase|cherry-pick|apply|am|stash|reset|clone|submodule|read-tree)|gh|curl|wget|cp|mv|rsync"
+                  r"|scp|ditto|unzip|tar|Copy-Item|Move-Item|Expand-Archive|Invoke-WebRequest|iwr)\b", re.I)
+ESCRIBE = re.compile(r">|\btee\b|\bsed\b[^\n;|]* -\w*i|\bperl\b[^\n;|]* -\w*i|\bopen\(|write|\b(Add|Set)-Content\b|\bOut-File\b|<<", re.I)
+
+
+def escrita_entera(texto, viejo, cmd, otras=()):
+    """La comparación estricta: cada renglón está entero en una orden o ya era confiable, y de lo confiable no falta ninguno. Solo puede faltar
+    si este mismo comando trae la nota completa, o si es idéntica a un borrador que la sesión escribió antes (`otras`)."""
+    ls = [l for l in texto.splitlines() if l.strip()]
+    if any(o.split() == texto.split() for o in otras):
+        return True
+
+    def esta(l, todo, tramos):
+        w = " ".join(_palabras(l))
+        return " ¶ " + w + " ¶ " in todo or w in tramos
+    pajar, tramos = _pajar([cmd]), _entrecomillados(cmd)
+    if all(esta(l, pajar, tramos) for l in ls):
+        return True
+    pajar, tramos = _pajar([cmd, *otras]), tramos.union(*map(_entrecomillados, otras))
+    ya = {l.strip() for l in viejo.splitlines() if l.strip()}
+    return ya <= {l.strip() for l in ls} and all(l.strip() in ya or esta(l, pajar, tramos) for l in ls)
+
+
 def escrita(texto, viejo, orden, consola=""):
     """¿Todos los renglones de `texto` ya estaban en `viejo` o los escribió `orden`?"""
     ya, antes = {l.strip() for l in viejo.splitlines()}, _pajar([viejo])
@@ -331,8 +357,12 @@ def _ordenes(archivos, claves, fin):
                         return None
                     if b'"tool_use"' not in l or (claves and not any(k in l for k in claves)):
                         continue
-                    d = json.loads(l)
-                    for b in d["message"]["content"]:
+                    try:                    # una fila con otra forma no puede tapar el resto de la conversación
+                        d = json.loads(l)
+                        partes = d["message"]["content"]
+                    except Exception:
+                        continue
+                    for b in partes if isinstance(partes, list) else []:
                         if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
                             t = next((b["input"][k] for k in ("command", "content", "new_string") if isinstance(b["input"].get(k), str)), "")
                             if t and len(t) <= TOPE_COPIA:
@@ -412,10 +442,11 @@ def registrar(entrada):
             except (KeyError, OSError):
                 viejo = ""
             texto, charla = crudo.decode("utf-8", "replace"), entrada.get("transcript_path")
-            ok = escrita(texto, viejo, cmd, herr)
+            estricta = bool(TRAE.search(cmd)) or not ESCRIBE.search(cmd)
+            ok = escrita_entera(texto, viejo, cmd) if estricta else escrita(texto, viejo, cmd, herr)
             if not ok and isinstance(charla, str):      # la conversación se guarda con atraso: el comando actual se suma aparte
                 otras = _ordenes([charla], (), fin)
-                ok = otras is not None and escrita_en_charlas(texto, viejo, [t for _, t in otras] + [cmd], fin)
+                ok = otras is not None and escrita_entera(texto, viejo, cmd, [t for _, t in otras])
             if ok:
                 nuevas.append((crudo, ruta))
     anotar(nuevas)
@@ -533,8 +564,8 @@ def heredar(carpeta=None):
         k, nombre = clave.decode("utf-8", "replace") if clave else None, os.path.basename(c)    # pudo escribirla una sesión de otra carpeta
         if escrita_en_charlas(crudo.decode("utf-8", "replace"), "", [t for w, t in ords if w == c or nombre in t or (k and k in t)], fin):
             nuevas.append((crudo, ruta))
-    anotar(nuevas)
-    _escribir(marca, (datetime.date.today().isoformat() + "\n").encode())
+    if anotar(nuevas):
+        _escribir(marca, (datetime.date.today().isoformat() + "\n").encode())
 
 
 if __name__ == "__main__":
