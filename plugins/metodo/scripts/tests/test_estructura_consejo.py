@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """test_estructura_consejo.py — el revisor da consejos pensados (qué, cuánto cuesta, qué conviene), no órdenes mecánicas."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from datetime import date, timedelta
 import io
@@ -241,23 +242,37 @@ class TestSemanal(Base):
         self.assertIn("✗ R2 afuera", sal)
         self.assertIn("✗ R2 a1", sal)
 
+    def test_abrir_en_una_subcarpeta_revisa_la_caja_que_la_contiene(self):
+        raiz, marca = self._raiz_con_cajas("a1", "mia")
+        (raiz / "mia" / "src").mkdir()
+        sal = self._abrir(raiz / "mia" / "src", raiz)
+        self.assertNotIn(" src:", sal)
+        self.assertIn("✗ R2 mia", sal)
+        iso = date.today().isocalendar()
+        marca.write_text(f"{iso[0]}-W{iso[1]:02d}\n{raiz.resolve() / 'a1'}", encoding="utf-8")   # con pendientes, igual
+        sal = self._abrir(raiz / "mia" / "src", raiz)
+        self.assertNotIn(" src:", sal)
+        self.assertIn("✗ R2 mia", sal)
+        self.assertIn("✗ R2 a1", sal)
+
     def test_el_bucle_de_orden_corre_una_vez_por_semana(self):
         import estructura_orden as O
-        marca = Path(self.td) / "estado" / "semana-orden.txt"
-        with mock.patch.object(O, "semanal") as bucle:
-            O.comando_semanal(self.td)
+        iso = date.today().isocalendar()
+        estado = Path(self.td) / "estado"
+        marca, vieja = estado / f"orden-{iso[0]}-W{iso[1]:02d}.txt", estado / "orden-2020-W01.txt"
+        vieja.write_text("hecho", encoding="utf-8")
+        with mock.patch.object(O, "semanal", side_effect=lambda _r: time.sleep(0.3)) as bucle:
+            with ThreadPoolExecutor(8) as hilos:          # la app reabre varias sesiones juntas
+                list(hilos.map(O.comando_semanal, [self.td] * 8))
             O.comando_semanal(self.td)
             self.assertEqual(bucle.call_count, 1)
-            semana = marca.read_text(encoding="utf-8").split()[0]
-            marca.write_text(f"{semana} {time.time():.0f}", encoding="utf-8")         # otra sesión lo está corriendo
+            self.assertEqual([p.name for p in estado.glob("orden-*.txt")], [marca.name])
+            marca.write_text("", encoding="utf-8")        # otra sesión lo está corriendo
             O.comando_semanal(self.td)
             self.assertEqual(bucle.call_count, 1)
-            marca.write_text(f"{semana} {time.time() - 9999:.0f}", encoding="utf-8")  # se cortó a la mitad: se repite
+            os.utime(marca, (time.time() - 9999,) * 2)    # se cortó a la mitad: se repite
             O.comando_semanal(self.td)
             self.assertEqual(bucle.call_count, 2)
-            marca.write_text("2020-W01 hecho", encoding="utf-8")
-            O.comando_semanal(self.td)
-            self.assertEqual(bucle.call_count, 3)
 
     def test_sin_tiempo_revisa_primero_lo_suyo_y_sigue_en_la_proxima(self):
         raiz, marca = self._raiz_con_cajas("a1", "a2", "a3", "mia")

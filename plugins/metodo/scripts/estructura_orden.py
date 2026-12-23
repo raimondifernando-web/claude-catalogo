@@ -805,25 +805,28 @@ OTRA_LO_ESTA_HACIENDO = 300   # segundos: pasado esto, una corrida que no termin
 
 def comando_semanal(raiz_arg=None) -> int:
     """El hook de apertura del bucle de orden. Va aparte del aviso de estructura: si la app corta un hook por tiempo descarta lo
-    que dijo, y juntos el más largo se llevaba al otro. Marca: «semana hecho» o «semana <cuándo empezó>» (otra sesión lo corre)."""
+    que dijo, y juntos el más largo se llevaba al otro. Una marca por semana: la crea una sola sesión (creación exclusiva: la app
+    puede abrir varias juntas) y dice «hecho» al terminar; sin eso y vieja, la corrida se cortó y se repite."""
     base = os.environ.get("CLAUDE_PLUGIN_DATA")
-    marca = (Path(base) if base else Path.home() / ".claude" / "metodo-estado") / "semana-orden.txt"
+    estado = Path(base) if base else Path.home() / ".claude" / "metodo-estado"
     iso = datetime.now().isocalendar()
-    semana = f"{iso[0]}-W{iso[1]:02d}"
+    marca = estado / f"orden-{iso[0]}-W{iso[1]:02d}.txt"
     try:
-        previa = marca.read_text(encoding="utf-8").split() if marca.is_file() else []
-        if previa[:1] == [semana] and (previa[1:] == ["hecho"] or abs(time.time() - float(previa[1])) < OTRA_LO_ESTA_HACIENDO):
-            return 0
-    except (OSError, ValueError, IndexError):
-        pass   # marca ilegible: se corre
-    try:
-        marca.parent.mkdir(parents=True, exist_ok=True)
-        marca.write_text(f"{semana} {time.time():.0f}", encoding="utf-8")
-    except OSError:
+        estado.mkdir(parents=True, exist_ok=True)
+        try:
+            open(marca, "x").close()
+        except FileExistsError:
+            if marca.read_text(encoding="utf-8").strip() == "hecho" or abs(time.time() - marca.stat().st_mtime) < OTRA_LO_ESTA_HACIENDO:
+                return 0
+            os.utime(marca)
+    except (OSError, ValueError):
         return 0   # sin poder marcar correría en cada apertura
     semanal(Path(raiz_arg).resolve() if raiz_arg else Path.home() / "Proyectos")
     try:
-        marca.write_text(f"{semana} hecho", encoding="utf-8")
+        marca.write_text("hecho", encoding="utf-8")
+        for vieja in estado.glob("orden-????-W??.txt"):
+            if vieja != marca:
+                vieja.unlink()
     except OSError:
         pass
     return 0

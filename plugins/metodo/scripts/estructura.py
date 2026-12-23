@@ -1633,11 +1633,11 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
 
         # Recorrer cajas
         cajas = descubrir_cajas(raiz)
-        if aviso:   # primero la de esta sesión, sea o no una de las cajas; si la semana ya empezó, solo las que faltaban
+        if aviso:   # primero la caja de esta sesión (la que la contiene, si se abrió en `caja/src`); si la semana ya empezó, solo las que faltaban
             aqui = Path(carpeta_arg).resolve() if carpeta_arg else Path.cwd()
-            cajas = [c for c in cajas if not pendientes or str(c[0]) in pendientes or _misma_carpeta(c[0], aqui)]
-            mia = [c for c in cajas if _misma_carpeta(c[0], aqui)]
-            if not mia and not _misma_carpeta(aqui, raiz):
+            mia = sorted((c for c in cajas if _dentro(aqui, c[0])), key=lambda c: -len(c[0].parts))[:1]
+            cajas = [c for c in cajas if not pendientes or str(c[0]) in pendientes]
+            if not mia and not _dentro(raiz, aqui):   # afuera de ~/Proyectos: la carpeta tal cual
                 mia = [(aqui, detectar_nivel_carpeta(aqui, raiz), aqui.parent if aqui.parent != raiz and es_caja(aqui.parent) else None)]
             cajas = mia + [c for c in cajas if c not in mia]
         for c_path, c_nivel, hallazgos in _revisar_todas(cajas, limite):
