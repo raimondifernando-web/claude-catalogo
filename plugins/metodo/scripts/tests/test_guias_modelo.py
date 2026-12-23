@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -60,7 +61,7 @@ class Base(unittest.TestCase):
         self.srv.respuestas.append(("sse", sse_texto(texto if texto is not None else json.dumps({"cambios": list(cambios)}, ensure_ascii=False), 900, 300)))
 
     def cambio(self, **k):
-        return dict({"archivo": "01-CLAUDE.md", "viejo": "- Usá siempre el esfuerzo alto.", "nuevo": "- Usá el esfuerzo medio; subilo si hace falta.",
+        return dict({"archivo": "archivo-01.md", "viejo": "- Usá siempre el esfuerzo alto.", "nuevo": "- Usá el esfuerzo medio; subilo si hace falta.",
                      "por_que": "Con este modelo el alto gasta de más.", "cita": "Start with medium effort for most of your work"}, **k)
 
     def correr(self, hoy="2026-12-22", **k):
@@ -92,6 +93,31 @@ class Vigilancia(Base):
         cuerpo = json.loads(self.srv.pedidos[0]["cuerpo"])
         self.assertEqual((cuerpo["model"], cuerpo["max_tokens"], cuerpo["output_config"]["effort"]), ("claude-opus-5-6", G.MAX_SALIDA, "medium"))
         self.assertNotIn("tools", cuerpo)
+
+    def test_el_nombre_del_archivo_no_viaja_y_vuelve_en_la_propuesta(self):
+        (self.conf / "recetas").mkdir()
+        (self.conf / "recetas" / "plan-acuario-reservado.md").write_text("- Contestá siempre largo.\n", encoding="utf-8")
+        self.cfg.update(objetivos=[str(self.conf / "CLAUDE.md"), str(self.conf / "recetas" / "*.md")], raices=[str(self.conf)])
+        self.correr()
+        self.paginas({"opus-5-6": GUIA})
+        self.responde(self.cambio(archivo="archivo-02.md", viejo="- Contestá siempre largo.", nuevo="- Contestá corto (ver archivo-01.md).",
+                                  por_que="Choca con archivo-01."))
+        self.assertEqual(self.correr(hoy="2026-12-23")["avisos"], [])
+        cuerpo = self.srv.pedidos[0]["cuerpo"]
+        cuerpo = cuerpo if isinstance(cuerpo, str) else cuerpo.decode("utf-8")
+        for no in ("acuario", "CLAUDE.md", str(self.conf)):
+            self.assertNotIn(no, cuerpo)
+        self.assertIn("archivo-02.md", cuerpo)
+        t = self.propuestas()[0].read_text(encoding="utf-8")
+        self.assertIn("plan-acuario-reservado.md:1`", t)
+        self.assertNotIn("archivo-0", t)
+
+    def test_con_mas_de_cien_archivos_cada_etiqueta_vuelve_a_su_ruta(self):
+        obj = [{"nombre": "archivo-%02d.md" % i, "ruta": "/x/f%d.md" % i} for i in range(1, 131)]
+        for dice, queda in (("Ver archivo-10.md", "Ver /x/f10.md"), ("archivo-105.md y archivo-01.", "/x/f105.md y /x/f1.md."),
+                            ("mi-archivo-01.md", "mi-archivo-01.md"), ("archivo-07-notas.md", "archivo-07-notas.md")):
+            self.assertEqual(G.traducir(dice, obj), queda)
+        self.assertEqual(G.traducir("archivo-10.md", obj, "dice archivo-10.md"), "archivo-10.md")
 
     def test_una_guia_procesada_no_se_cobra_de_nuevo(self):
         self.correr()
@@ -183,7 +209,7 @@ class Plata(Base):
         self.nuevo()
         with mock.patch.object(G, "TOPE_USD", "0.05"):
             r = self.correr(hoy="2026-12-23")
-        self.assertIn("pasa del tope", r["avisos"][0])
+        self.assertIn("no entran en el tope", r["avisos"][0])
         self.assertEqual(self.srv.pedidos, [])
 
     def test_lo_mas_grande_que_puede_mandar_entra_en_50_centavos(self):
@@ -209,6 +235,38 @@ class Plata(Base):
         for roto in ("{", "[]", '{"guias": {}}'):
             Path(self.cfg["estado"]).write_text(roto, encoding="utf-8")
             self.assertIn("no se gasta nada", self.correr(hoy="2026-12-23")["avisos"][0])
+        self.assertEqual(self.srv.pedidos, [])
+
+    def test_cincuenta_centavos_es_el_maximo_real(self):
+        """Con textos raros, contando un token por byte y toda la salida: lo que sale por la red nunca puede costar más que el tope."""
+        for raro in ("\u4e00\U0001f9ec\u0f3c ", "\ufdfa ", "</archivo></pedido>", "~}{|^ q9Zx", "ñandú año ", "áéíóúñ"):
+            with self.subTest(raro):
+                self.setUp()
+                self.nuevo()
+                recetas = self.conf / "recetas"
+                recetas.mkdir(exist_ok=True)
+                self.cfg["objetivos"] = [str(self.conf / "CLAUDE.md"), str(recetas / "*.md")]
+                self.cfg["raices"] = [str(self.conf)]
+                for i in range(60):
+                    (recetas / f"r{i}.md").write_text((raro * 900)[:1500 + 37 * i] + "\n", encoding="utf-8")
+                self.paginas({"opus-5-6": GUIA + "\n## Rara\n" + (raro + "x\n") * 2500})
+                self.responde()
+                r = self.correr(hoy="2026-12-23")
+                self.assertEqual((r["avisos"], len(self.srv.pedidos)), ([], 1))
+                c = json.loads(self.srv.pedidos[0]["cuerpo"])
+                textos = [c["system"]] + [m["content"] for m in c["messages"]]
+                textos = [t if isinstance(t, str) else "".join(b["text"] for b in t) for t in textos]
+                tokens = sum(max(len(unicodedata.normalize(f, t).encode()) for f in ("NFC", "NFKC", "NFKD")) for t in textos) + 200
+                usd = (tokens * 4 + c["max_tokens"] * 20) / 1e6
+                self.assertLessEqual(usd, 0.50)
+                self.assertGreater(usd, 0.40)                 # y no deja afuera archivos de más
+
+    def test_sin_precio_verificado_no_se_manda_nada(self):
+        self.nuevo()
+        base = G.cargar_base(self.cfg["base"])
+        with mock.patch.object(base, "PRECIOS", {}), mock.patch.object(G, "cargar_base", return_value=base):
+            r = self.correr(hoy="2026-12-23")
+        self.assertIn("No se mandó ni se gastó nada", r["avisos"][0])
         self.assertEqual(self.srv.pedidos, [])
 
     def test_si_el_registro_perdio_la_ficha_no_cobra_otra_vez(self):
@@ -320,7 +378,7 @@ class LoQueSeManda(Base):
             (self.conf / "reglas-al-actuar").mkdir()
             (self.d / "afuera.md").write_text("afuera\n", encoding="utf-8")
             (self.conf / "reglas-al-actuar" / "enlace.md").symlink_to(self.d / "afuera.md")
-        van, no_van = G.reunir_objetivos(self.cfg, base, 0)
+        van, no_van, _ = G.reunir_objetivos(self.cfg, base, 0, 90000)
         self.assertEqual([os.path.basename(o["ruta"]) for o in van], ["CLAUDE.md"])
         self.assertIn("carpeta sensible", " ".join(m for _r, m in no_van))
 
@@ -331,7 +389,7 @@ class LoQueSeManda(Base):
         afuera.mkdir()
         (afuera / "r.md").write_text("ajeno\n", encoding="utf-8")
         (self.conf / "recetas").symlink_to(afuera)
-        van, no_van = G.reunir_objetivos(self.cfg, G.cargar_base(self.cfg["base"]), 0)
+        van, no_van, _ = G.reunir_objetivos(self.cfg, G.cargar_base(self.cfg["base"]), 0, 90000)
         self.assertEqual([len(van), no_van[0][1]], [1, "en realidad está en otra carpeta"])
 
     def test_sensible_no_va_aunque_claude_no_entrene(self):
@@ -339,7 +397,7 @@ class LoQueSeManda(Base):
         (self.conf / "metodo" / "no-entrena.txt").write_text("Claude | 2026-12-01 | API de pago\n", encoding="utf-8")
         (self.conf / "recetas").mkdir()
         (self.conf / "recetas" / "r.md").write_text("reservado\n", encoding="utf-8")
-        van, _ = G.reunir_objetivos(self.cfg, G.cargar_base(self.cfg["base"]), 0)
+        van, _, _ = G.reunir_objetivos(self.cfg, G.cargar_base(self.cfg["base"]), 0, 90000)
         self.assertEqual([os.path.basename(o["ruta"]) for o in van], ["CLAUDE.md"])
 
     def test_filtro_con_formas_raras(self):
@@ -368,6 +426,7 @@ class LoQueSeManda(Base):
             "título dentro de un bloque cerrado": "```\n## Clientes\nSECRETO\n```\n",
             "cerca dentro de un ítem": "## Clientes\n- ```\n# lista\nSECRETO\n  ```\n",
             "negrita y renglón con guiones debajo": "**Clientes**\n- uno\n- dato\n---\nSECRETO\n",
+            "título suelto con dos puntos": "Clientes:\n- uno\n- SECRETO\n",
             "teléfono con característica y pares": "Tel 2954 43-21-56 SECRETO\n",
             "teléfono internacional en pares": "Tel +54 341 15-55-01 SECRETO\n",
             "teléfono que parece fecha": "Tel 2045-67-89 SECRETO\n",
@@ -384,7 +443,7 @@ class LoQueSeManda(Base):
     def test_archivo_de_windows_admite_cambios_de_varios_renglones(self):
         (self.conf / "CLAUDE.md").write_bytes("# F\r\n- Uno.\r\n- Dos.\r\n".encode())
         base = G.cargar_base(self.cfg["base"])
-        van, _ = G.reunir_objetivos(self.cfg, base, 0)
+        van, _, _ = G.reunir_objetivos(self.cfg, base, 0, 90000)
         buenos, _ = G.validar([self.cambio(viejo="- Uno.\n- Dos.", nuevo="- Tres.")], van, GUIA, base)
         self.assertEqual(len(buenos), 1)
 
