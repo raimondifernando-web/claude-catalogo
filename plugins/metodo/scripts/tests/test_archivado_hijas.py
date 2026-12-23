@@ -48,6 +48,10 @@ class Archivado(unittest.TestCase):
 
     def reanudar(self, cuerpo):
         (self.repo / ".claude" / "prompts" / "REANUDAR.md").write_text("<!-- cierre 2026-10-15-x -->\n" + cuerpo, encoding="utf-8")
+        # como la deja el hook cuando la escribe una sesión: una nota ajena no decide qué sesiones se archivan
+        import hashlib
+        h = hashlib.sha256((self.repo / ".claude" / "prompts" / "REANUDAR.md").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        (self.cfg / "reanudar-confiables.txt").write_text(h + "  2026-10-15  prueba\n", encoding="utf-8")
 
     def correr(self, script, yo="yo"):
         env = dict(GENV, HOME=str(self.tmp.name), CLAUDE_SESIONES_DIR=str(self.raiz), CLAUDE_CONFIG_DIR=str(self.cfg),
