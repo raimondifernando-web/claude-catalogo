@@ -219,7 +219,7 @@ class TestSemanal(Base):
         (raiz / "a3" / "CLAUDE.md").write_text("# A3\n" + "Regla.\n" * 420, encoding="utf-8")
         lineas = estructura.revision_de_la_semana(raiz)
         self.assertEqual(len(lineas), 1)
-        self.assertRegex(lineas[0], r"Hay \d+ cosa\(s\) por arreglar y [1-9]\d* aviso\(s\) en tus carpetas \(a0, a1, a2 y 6 más\)")
+        self.assertRegex(lineas[0], r"Hay \d+ cosa\(s\) por arreglar y [1-9]\d* aviso\(s\) en tus carpetas \(«a0», «a1», «a2» y 6 más\)")
         self.assertIn("estructura.py revisar --todas", lineas[0])
 
     def test_lo_que_se_decidio_no_hacer_no_vuelve_a_contarse(self):
@@ -247,7 +247,7 @@ class TestSemanal(Base):
             return real(c, *a, **k)
         with mock.patch.object(estructura, "revisar_caja", revisar):
             linea = estructura.revision_de_la_semana(raiz)[0]
-        self.assertIn("No se pudo mirar: a1.", linea)
+        self.assertIn("No se pudo mirar: «a1» (el motivo", linea)
         self.assertIn("(a2)", linea)
 
     def test_el_aviso_y_la_pasada_van_en_hooks_separados(self):

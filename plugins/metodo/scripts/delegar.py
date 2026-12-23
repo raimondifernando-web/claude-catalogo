@@ -410,6 +410,8 @@ def archivos_de_claves(repo_path, tope=5):
             continue
         if es_secreto(rel, para_codex=True):
             vistos.append(rel)
+        elif rel.endswith("/") and os.path.exists(os.path.join(str(repo_path), rel, ".git")):   # otro repositorio adentro: git no lista lo suyo
+            vistos += [rel + v for v in archivos_de_claves(os.path.join(str(repo_path), rel), tope)]
         elif es_secreto(rel):   # solo por una carpeta key/keys/private: decide lo que tiene adentro
             ruta = os.path.join(str(repo_path), *rel.split("/"))
             if os.path.isfile(ruta) and not os.path.islink(ruta) and contenido_secreto(ruta):

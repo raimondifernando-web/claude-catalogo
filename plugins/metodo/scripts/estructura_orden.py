@@ -221,11 +221,14 @@ def arbol_ocupado(caja: Path) -> str:
     for marca in ("index.lock", "MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
         if (g / marca).exists():
             return f"git está a mitad de algo ({marca})"
+    propio = E.programas_propios(caja)
+    if propio:
+        return f"su configuración de git corre un programa propio ({E.nombre_seguro(propio)})"
     code, rama = git(caja, "branch", "--show-current")
     if code != 0 or not rama:
         return "la carpeta está en un estado suelto (sin rama)"
     if rama != rama_principal(caja):
-        return f"está trabajando en la rama «{rama}» (los arreglos automáticos van solo en la rama principal)"
+        return f"está trabajando en la rama {E.nombre_seguro(rama)} (los arreglos automáticos van solo en la rama principal)"
     return ""
 
 
@@ -291,6 +294,10 @@ def hallazgos_caja(caja: Path, nivel: str) -> list:
     h = []
     nombre = caja.name
     claude = caja / "CLAUDE.md"
+    propio = E.programas_propios(caja)
+    if propio:   # ni mirarla: `git status` ya lo haría correr
+        return [dict(id=_id(str(caja), "programa", propio), grupo=3, tipo="corre_programas", caja=str(caja), nombre=nombre,
+                     evidencia=f"su configuración de git corre un programa propio ({E.nombre_seguro(propio)}) y por eso no la miro sola")]
     top = raiz_repo(caja)
     _queda_tiempo()
     if claude.is_file() and (caja / ".git").is_dir():
@@ -483,9 +490,15 @@ def todos(raiz: Path, tope_segundos: float = 0, faltan=None) -> list:
 
 
 # ---------------------------------------------------------------- aplicar
+def lo_escribe_el_orden(rel: str) -> bool:
+    return puede_escribir(rel) or rel in (RR.NOMBRE, RR.RELATIVA)
+
+
 def _guardar(caja: Path, cabeza: str, cambios: dict, mensaje: str, entrada: dict) -> dict:
     """Guarda `cambios` y anota `entrada` en el registro, como una sola cosa (guardado_exacto.py). `cabeza`: el commit que había
     ANTES de leer los archivos; si otra sesión guardó después, no se hace nada. Levanta G.NoSePudo si no salió."""
+    if not all(lo_escribe_el_orden(r) for r in cambios):   # también al deshacer: el registro es un archivo que alguien pudo tocar
+        raise G.NoSePudo("ese arreglo toca algo que el orden automático no escribe")
     diario = dir_estado() / f"en-curso-{os.getpid()}.json"
     entrada = dict(entrada, commit=G.guardar(
         git, caja, "refs/heads/" + rama_principal(caja), cabeza, cambios,
@@ -501,7 +514,14 @@ def recuperar() -> list:
     avisos = []
     for diario in dir_estado().glob("en-curso-*.json"):
         try:
-            entrada = G.recuperar(git, diario)
+            anotado = G.leer_diario(diario, lo_escribe_el_orden)
+            if anotado is None:
+                diario.unlink()
+                continue
+            propio = E.programas_propios(Path(anotado["caja"]))
+            if propio:
+                raise G.NoSePudo(f"su configuración de git corre un programa propio: {propio}")
+            entrada = G.recuperar(git, diario, anotado)
         except (G.NoSePudo, OSError) as e:
             try:
                 caja = Path(json.loads(diario.read_text(encoding="utf-8"))["caja"])
@@ -512,7 +532,7 @@ def recuperar() -> list:
             seguir = vez < MAX_INTENTOS   # puede ser de un momento (otro programa con el archivo abierto)
             base = re.sub(r"(-r\d+)?\.json$", "", diario.name)
             os.replace(diario, diario.with_name(f"{base}-r{vez}.json" if seguir else base.replace("en-curso", "trabado") + ".json"))
-            avisos.append(f"Un arreglo automático quedó a medias en «{caja.name}» y no lo pude acomodar ({e}). "
+            avisos.append(f"Un arreglo automático quedó a medias en {E.nombre_seguro(caja.name)} y no lo pude acomodar ({e}). "
                           + ("Pruebo de nuevo al abrir otra sesión." if seguir else f"No insisto más: los datos están en {dir_estado()}, archivo «trabado».")
                           + (f" Si git dice que esa carpeta está trabada, es por {caja / '.git' / 'index.lock'}." if (caja / ".git" / "index.lock").exists() else ""))
             continue
@@ -632,7 +652,7 @@ def _aplicar(h: dict, verificado_por: str) -> dict:
             return dict(base, estado="omitido", motivo="lo que trae GitHub incluye archivos sensibles (hooks, permisos, lo que corre solo): lo decide la persona")
         pisa = pisaria(caja, "HEAD", llega)
         if pisa:
-            return dict(base, estado="omitido", motivo=f"traer lo de GitHub pisaría {pisa[0]}, que está en el disco y no en git (R8)")
+            return dict(base, estado="omitido", motivo=f"traer lo de GitHub pisaría {E.nombre_seguro(pisa[0])}, que está en el disco y no en git (R8)")
         # --no-overwrite-ignore: si lo que llega pisaría algo ignorado (una carpeta con su propio repositorio), no avanza.
         # Sin tope corto: cortar a git mientras escribe deja la carpeta trabada
         git(caja, "merge", "-q", "--ff-only", "--no-overwrite-ignore", llega, timeout=3600)
@@ -648,6 +668,8 @@ def _mover_reanudar(caja: Path, cabeza: str, base: dict, hecho: dict) -> dict:
     if nuevo.exists() or nuevo.is_symlink():
         return dict(base, estado="omitido", motivo="el lugar nuevo está ocupado")
     try:
+        for r in (RR.NOMBRE, RR.RELATIVA):
+            G.sin_enlaces(caja, r)
         original = viejo.read_bytes()
         return _guardar(caja, cabeza, {RR.RELATIVA: (None, original), RR.NOMBRE: (original, None)},
                         f"orden: mueve {RR.NOMBRE} a {RR.RELATIVA} (único lugar del traspaso)", dict(hecho, antes=RR.NOMBRE, despues=RR.RELATIVA))
@@ -665,6 +687,8 @@ def pregunta_de_la_persona(hs: list) -> str:
     if t == "caja_atrasada_sensible":
         prop = "traer los cambios de GitHub a esta carpeta"
         por = f"lo que llega incluye {h['archivo']}, que puede ejecutarse solo en tu compu; por eso no lo traigo sin tu sí"
+    elif t == "corre_programas":
+        prop, por = "mirar juntos qué programa es y si es tuyo", "llega con carpetas compartidas o archivos ZIP, y corre solo en tu compu"
     elif t == "caja_atrasada_deshecha":
         prop, por = "volver a traer los cambios de GitHub", "la última vez lo deshiciste, así que no los traigo solo"
     elif t == "archivo_sensible":
@@ -675,7 +699,7 @@ def pregunta_de_la_persona(hs: list) -> str:
         prop, por = "sacar el archivo de GitHub sin borrarlo de tu compu y cambiar las claves que tenga", "no tiene que estar donde otros lo ven"
     else:
         prop, por = "planificar el cambio con vos antes de tocar nada", "mueve carpetas y no se arregla de un golpe"
-    return (f"En «{h['nombre']}» encontré: {h['evidencia']}.\nPropongo: {prop}.\nPorque: {por}.{mas}\n"
+    return (f"En {E.nombre_seguro(h['nombre'])} encontré: {h['evidencia']}.\nPropongo: {prop}.\nPorque: {por}.{mas}\n"
             f"Mi recomendación: sí. ¿Lo hago? (sí / no)")
 
 
@@ -757,7 +781,9 @@ def _deshacer_commit(caja: Path, cabeza: str, sha: str, entrada: dict) -> str:
     cambios = {}
     try:
         for r in rutas:
-            f = caja / r
+            if not lo_escribe_el_orden(r):
+                return "ese arreglo toca algo que el orden automático no escribe"
+            f = G.sin_enlaces(caja, r)
             hay = f.read_bytes() if f.is_file() else None
             antes, arreglo = G.blob_en(git, caja, sha + "^", r), G.blob_en(git, caja, sha, r)
             # se compara como lo guarda git: en Windows el mismo texto puede tener otro fin de línea en el disco
@@ -822,7 +848,7 @@ def _deshacer(id_) -> int:
                     return 1
                 pisa = pisaria(caja, "HEAD", e["commit"])
                 if pisa:
-                    motivo = f"pisaría {pisa[0]}, que está en el disco y no en git"
+                    motivo = f"pisaría {E.nombre_seguro(pisa[0])}, que está en el disco y no en git"
                 elif git(caja, "rev-parse", "HEAD") != (0, cabeza):
                     motivo = "otra sesión guardó justo ahora"
                 elif git(caja, "diff", "--cached", "--quiet")[0] != 0:   # retroceder desarma lo que otra sesión preparó
@@ -903,6 +929,7 @@ def traba():
     Es un bloqueo del sistema operativo: si la corrida se corta, se libera solo."""
     f = dir_estado() / "corriendo.txt"
     f.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(f.parent, 0o700)   # el registro y lo anotado tienen rutas y textos de la persona: solo los lee ella
     with open(f, "a+b") as fh:
         try:
             if os.name == "nt":
@@ -964,9 +991,9 @@ def ordenar(raiz: Path) -> list:
             except Exception as err:   # uno que falla no deja a los demás sin arreglar, y se dice
                 e = dict(estado="fallo", motivo=type(err).__name__)
             if e["estado"] == "fallo":
-                fallos.append(f"{h['nombre']} ({e['motivo']})")
+                fallos.append(f"{E.nombre_seguro(h['nombre'])} ({e['motivo']})")
             elif e["estado"] == "omitido" and not deshecho(h["id"]):
-                despues.append(f"{h['nombre']} ({e['motivo']})")
+                despues.append(f"{E.nombre_seguro(h['nombre'])} ({e['motivo']})")
     decidir = [h for h in hs if h["grupo"] != 1]
     lineas = resumen_semanal(str(raiz), decidir)
     aplicados = hechos_de_la_semana()   # del registro: incluye lo que guardó una pasada que se cortó antes de contarlo
@@ -979,7 +1006,7 @@ def ordenar(raiz: Path) -> list:
     if fallos:
         lineas[0] += f" No salieron {len(fallos)}: {', '.join(fallos[:3])}."
     if faltan:
-        lineas[0] += f" No llegué a mirar {len(faltan)} carpeta(s): {', '.join(Path(c).name for c in faltan[:3])}."
+        lineas[0] += f" No llegué a mirar {len(faltan)} carpeta(s): {', '.join(E.nombre_seguro(Path(c).name) for c in faltan[:3])}."
     return lineas if aplicados or decidir or despues or fallos or faltan else []   # sin novedades, no dice nada
 
 
@@ -1001,7 +1028,7 @@ def pasada(raiz: Path) -> int:
             except Exception as e:
                 mal.append(f"No pude terminar {que} ({type(e).__name__})" + (": pruebo de nuevo al abrir otra sesión." if intento < MAX_INTENTOS
                                                                           else ". Probé tres veces: sigo la semana que viene."))
-        _escribir(dir_estado() / "informe.txt", "\n".join(informe + mal))
+        _escribir(dir_estado() / "informe.txt", "\n".join(informe + mal + ([E.SON_DATOS] if any("«" in l for l in informe) else [])))
         if not mal or intento >= MAX_INTENTOS:
             _escribir(dir_estado() / "semana.txt", f"{_semana()} hecho")
     return 0

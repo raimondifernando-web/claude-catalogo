@@ -385,7 +385,7 @@ class TestLosProgramasQueCambianDeRama(Base):
             with self.subTest(tipo):
                 code, txt = self._deshacer(a, tipo, **extra)
                 self.assertEqual(code, 1)
-                self.assertIn({"caja_atrasada": "pisaría crm/", "doc_vivo": "crm/CLAUDE.md cambió después"}[tipo], txt)
+                self.assertIn({"caja_atrasada": "pisaría «crm/", "doc_vivo": "algo que el orden automático no escribe"}[tipo], txt)
                 self.assertTrue(self.intacta(a))
                 self.assertEqual(_git(a, "rev-parse", "HEAD").stdout.strip(), cabeza)
 
@@ -477,6 +477,12 @@ class TestDelegar(Base):
         a = self.armar(".env\n")
         self.assertIn("crm/", _git(a, "status", "--short").stdout)
         self.assertFalse(D.arbol_sucio(str(a)))   # si no, delegar empujaría a volver a ignorarla
+
+    def test_lo_privado_de_esa_carpeta_se_ve_antes_de_mandarla_a_otra_ia(self):
+        a = self.armar("nada\n")
+        self.assertEqual(D.archivos_de_claves(str(a)), [])
+        (a / "crm" / "servidor.pem").write_text("x\n", encoding="utf-8")
+        self.assertEqual(D.archivos_de_claves(str(a)), ["crm/servidor.pem"])
 
     def test_tampoco_un_nivel_mas_abajo(self):
         self.assertFalse(D.arbol_sucio(str(self.armar(".env\n", hija="clientes/acme"))))

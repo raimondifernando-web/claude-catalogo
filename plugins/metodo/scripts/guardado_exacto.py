@@ -14,6 +14,7 @@ Qué asegura:
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -28,10 +29,38 @@ class NoSePudo(Exception):
     """Motivo, en criollo, por el que no se guardó. La carpeta queda como estaba."""
 
 
+def _git_crudo(*args):
+    """Para lo que devuelve bytes."""
+    import estructura as E
+    return subprocess.run(["git", "--no-optional-locks", *args], capture_output=True, timeout=60, env=E.entorno_limpio())
+
+
+def sin_enlaces(caja: Path, rel: str) -> Path:
+    """La ruta en el disco, si queda adentro de la caja y ningún tramo es un enlace. Se mira ANTES de leer: un enlace puede llevar a algo privado."""
+    partes = rel.split("/")
+    if not rel or rel.startswith("/") or "\\" in rel or ":" in partes[0] or any(p in ("", ".", "..") or p.lower() == ".git" for p in partes):
+        raise NoSePudo("una de las rutas sale de la carpeta")
+    f = caja
+    for p in partes:
+        f = f / p
+        if f.is_symlink():
+            raise NoSePudo(f"{rel} es un enlace o sale de la caja")
+    if not f.parent.resolve().is_relative_to(caja.resolve()):
+        raise NoSePudo(f"{rel} es un enlace o sale de la caja")
+    return f
+
+
+def _nuevo(f: Path, datos: bytes):
+    """Crea el archivo desde cero. Nunca escribe a través de uno que ya estaba: podría ser un enlace a otra parte."""
+    if os.path.lexists(f):
+        f.unlink()
+    with open(f, "xb") as fh:
+        fh.write(datos)
+
+
 def contenido(caja: Path, objeto: str, rel: str) -> bytes:
     """Los bytes de un objeto de git como quedarían en el disco en `rel` (con el fin de línea y los filtros de la carpeta)."""
-    r = subprocess.run(["git", "--no-optional-locks", "-C", str(caja), "cat-file", "--filters", "--path=" + rel, objeto],
-                       capture_output=True, timeout=60)
+    r = _git_crudo("-C", str(caja), "cat-file", "--filters", "--path=" + rel, objeto)
     if r.returncode != 0:
         raise NoSePudo(f"git no pudo leer {rel}")
     return r.stdout
@@ -39,7 +68,7 @@ def contenido(caja: Path, objeto: str, rel: str) -> bytes:
 
 def crudo(caja: Path, objeto: str) -> bytes:
     """Los bytes tal cual los guarda git."""
-    r = subprocess.run(["git", "--no-optional-locks", "-C", str(caja), "cat-file", "blob", objeto], capture_output=True, timeout=60)
+    r = _git_crudo("-C", str(caja), "cat-file", "blob", objeto)
     if r.returncode != 0:
         raise NoSePudo("git no pudo leer su historia")
     return r.stdout
@@ -70,7 +99,7 @@ def unir_textos(actual: bytes, base: bytes, otro: bytes):
         for n, b in enumerate((actual, base, otro)):
             rutas.append(os.path.join(td, str(n)))
             Path(rutas[-1]).write_bytes(b)
-        r = subprocess.run(["git", "merge-file", "-p", *rutas], capture_output=True, timeout=60)
+        r = _git_crudo("merge-file", "-p", *rutas)
         return r.stdout if r.returncode == 0 else None
 
 
@@ -104,8 +133,7 @@ def _comprobar(git, caja: Path, rama: str, base: str, cambios: dict, viejos: dic
             if (padre / parte).exists() and parte not in os.listdir(padre):
                 raise NoSePudo(f"ya hay una carpeta «{parte}» escrita con otras mayúsculas")
             padre = padre / parte
-        if (caja / rel).is_symlink() or not (caja / rel).parent.resolve().is_relative_to(caja.resolve()):
-            raise NoSePudo(f"{rel} es un enlace o sale de la caja")
+        sin_enlaces(caja, rel)
         if _bytes(caja / rel) != antes:
             raise NoSePudo(f"{rel} tiene cambios sin guardar (puede estar editándolo otra sesión)")
 
@@ -128,9 +156,7 @@ def _cambiar(f: Path, antes, nuevo, aparte: Path):
         if not f.exists():
             os.replace(aparte, f)   # alguien le escribió en ese instante: vuelve a su lugar con lo suyo
         raise NoSePudo(f"{f.name} cambió recién: no se toca")
-    if aparte.exists():
-        aparte.unlink()
-    aparte.write_bytes(nuevo)
+    _nuevo(aparte, nuevo)
     shutil.copymode(f, aparte)
     viejo = None if os.name == "nt" else open(f, "rb")   # Windows no deja reemplazar un archivo abierto: ahí se niega solo
     try:
@@ -140,14 +166,14 @@ def _cambiar(f: Path, antes, nuevo, aparte: Path):
         if viejo:
             real = viejo.read()
             if real != antes:   # alguien le escribió entre la última mirada y el reemplazo: se le devuelve
-                aparte.write_bytes(real)
+                _nuevo(aparte, real)
                 shutil.copymode(f, aparte)
                 os.replace(aparte, f)
                 raise NoSePudo(f"{f.name} cambió recién: no se toca")
     finally:
         if viejo:
             viejo.close()
-        if aparte.exists():
+        if os.path.lexists(aparte):
             aparte.unlink()
 
 
@@ -172,13 +198,14 @@ def _copiar_indice(origen: Path, destino: Path):
     """Copia entera o nada, y con su fecha: git la usa para saber qué archivos tiene que volver a mirar (con fecha nueva, una edición
     hecha en ese mismo segundo le quedaba invisible)."""
     parcial = destino.with_name(destino.name + "-parcial")
-    shutil.copy2(origen, parcial)
+    _nuevo(parcial, origen.read_bytes())
+    shutil.copystat(origen, parcial)
     os.replace(parcial, destino)
 
 
 def _trabar(traba: Path, firma: str, aparte: Path):
     """Crea la traba ya firmada, o falla si existe: una traba vacía no se sabría de quién es."""
-    aparte.write_text(firma, encoding="utf-8")
+    _nuevo(aparte, firma.encode("utf-8"))
     try:
         try:
             os.link(aparte, traba)
@@ -212,6 +239,7 @@ def guardar(git, caja: Path, rama: str, base: str, cambios: dict, mensaje: str, 
     viejos, nuevos = {}, {}
     with tempfile.TemporaryDirectory(prefix="metodo-orden-") as td:
         for rel, (antes, nuevo) in cambios.items():
+            sin_enlaces(caja, rel)
             viejos[rel] = blob_en(git, caja, base, rel)
             if (antes is None) != (viejos[rel] is None) or (viejos[rel] and viejos[rel][0] not in ("100644", "100755")):
                 raise NoSePudo(f"{rel} no está guardado en git como un archivo común")
@@ -284,19 +312,38 @@ def _limpiar(gd: Path, traba=None):
             pass
 
 
-def recuperar(git, diario: Path):
-    """Termina o deshace un guardado que se cortó a la mitad. Devuelve la entrada del registro si el commit llegó a quedar, o None.
-    Solo llamarlo cuando quien lo empezó ya no corre. Levanta NoSePudo si no se pudo dejar bien (el diario queda)."""
+def leer_diario(diario: Path, permitida):
+    """Lo que quedó anotado de un guardado cortado, o None si se cortó antes de terminar de anotarlo (no había tocado nada).
+    Levanta NoSePudo si no es algo que `guardar` haya podido escribir: con eso no se toca ningún archivo."""
     try:
         d = json.loads(diario.read_text(encoding="utf-8"))
-        caja, gd = Path(d["caja"]), Path(d["caja"]) / ".git"
-        viejos, nuevos = ({r: tuple(x) if x else None for r, x in d[k].items()} for k in ("viejos", "nuevos"))
-        cambios = {r: tuple(None if x is None else base64.b64decode(x) for x in par) for r, par in d["cambios"].items()}
-    except (ValueError, KeyError, TypeError):
-        diario.unlink()   # se cortó antes de terminar de anotar: todavía no había tocado nada
+    except ValueError:
         return None
-    if not gd.is_dir():
+    try:
+        caja = Path(d["caja"])
+        d["viejos"], d["nuevos"] = ({r: tuple(x) if x else None for r, x in d[k].items()} for k in ("viejos", "nuevos"))
+        d["cambios"] = {r: tuple(None if x is None else base64.b64decode(x, validate=True) for x in par) for r, par in d["cambios"].items()}
+        bien = (caja.is_absolute() and all(re.fullmatch(r"[0-9a-f]{40,64}", d[k]) for k in ("commit", "base")) and d["firma"] == FIRMA + d["commit"]
+                and re.fullmatch(r"refs/heads/[^\s~^:?*\[\\]+", d["rama"]) and isinstance(d["entrada"], dict) and d["entrada"]["commit"] == d["commit"]
+                and isinstance(d["entrada"]["id"], str) and d["cambios"] and set(d["viejos"]) == set(d["nuevos"]) == set(d["cambios"])
+                and all(len(par) == 2 and permitida(r) for r, par in d["cambios"].items())
+                and all(x is None or (len(x) == 2 and all(isinstance(y, str) for y in x)) for k in ("viejos", "nuevos") for x in d[k].values()))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        bien = False
+    if not bien:
+        raise NoSePudo("lo anotado no es válido")
+    if not (caja / ".git").is_dir():
         raise NoSePudo("la carpeta ya no está ahí")
+    for r in d["cambios"]:
+        sin_enlaces(caja, r)
+    return d
+
+
+def recuperar(git, diario: Path, d: dict):
+    """Termina o deshace un guardado que se cortó a la mitad. Devuelve la entrada del registro si el commit llegó a quedar, o None.
+    `d`: lo que devolvió leer_diario. Solo llamarlo cuando quien lo empezó ya no corre. Levanta NoSePudo si no se pudo dejar bien (el diario queda)."""
+    caja, viejos, nuevos, cambios = Path(d["caja"]), d["viejos"], d["nuevos"], d["cambios"]
+    gd = caja / ".git"
     traba, indice_antes, aparte = gd / "index.lock", gd / "metodo-indice-antes", gd / "metodo-archivo"
     quedo = git(caja, "merge-base", "--is-ancestor", d["commit"], d["rama"])[0] == 0
     try:
