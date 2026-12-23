@@ -166,7 +166,7 @@ class ElInforme(unittest.TestCase):
                  "bash libre": ("allowed-tools: Bash(*)\n", "Texto."), "bash dos puntos": ("allowed-tools: Read, Bash(:*)\n", "Texto."),
                  "bash en lista": ("allowed-tools:\n  - Read\n  - Bash(*)\n", "Texto."),
                  "orden en linea": ("", "Estado: !`git status`"), "orden al inicio": ("", "!`ls`"), "bloque": ("", "```!\nls\n```"),
-                 "orden en dos renglones": ("", "!`ls\n-la`"), "bloque en una lista": ("", "- ```!\nls\n```"), "todo": ('allowed-tools: "*"\n', "Texto."),
+                 "orden en dos renglones": ("", "!`ls\n-la`"), "orden rellenada": ("", "!`ls" + " " * 3000 + "`"), "bloque en una lista": ("", "- ```!\nls\n```"), "todo": ('allowed-tools: "*"\n', "Texto."),
                  "powershell": ("allowed-tools: PowerShell\n", "Texto."), "todo en lista": ("allowed-tools:\n  - Read\n  - '*'\n", "Texto.")}
         for p in ("sh:*", "/bin/bash:*", "zsh -c *", "python3:*", "node:*", "env:*", "sudo:*", "xargs:*"):
             casos["bash por " + p] = ("allowed-tools: Read, Bash(%s)\n" % p, "Texto.")

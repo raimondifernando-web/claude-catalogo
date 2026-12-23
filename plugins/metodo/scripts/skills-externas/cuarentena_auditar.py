@@ -77,7 +77,7 @@ PIPE_SH = re.compile(r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh|base64\s+(-d|-
 INSTALL = re.compile(r"\b(npm (i|install)|pip3? install|brew install|npx [@\w/.-]+|curl [^\n]*-o|apt(-get)? install|gem install|go install|cargo install)\b")
 SECRETISH = re.compile(r"\b([A-Z][A-Z0-9_]*(API_KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)\b")
 # M2: lo que corre solo al cargar la skill. `!` + orden entre comillas invertidas (no el signo «`!`» nombrado en un texto) o bloque ```!
-ORDEN_AL_CARGAR = re.compile(r"(?<!`)!`[^`]{1,2000}`|(?:`{3,}|~{3,})[ \t]*!")
+ORDEN_AL_CARGAR = re.compile(r"(?<!`)!`[^`]+`|(?:`{3,}|~{3,})[ \t]*!")
 # Permiso que en la práctica es «cualquier comando»: Bash/PowerShell sin límite, o limitado a un programa que corre otros.
 BASH_LIBRE = re.compile(r"\b(?:Bash|PowerShell)\b(?!\()|\b(?:Bash|PowerShell)\([:*\s]*\)|\b(?:Bash|PowerShell)\(\s*(?:[^\s():]*/)?"
                         r"(?:sh|bash|zsh|dash|fish|python[\d.]*|node|deno|bun|perl|ruby|php|osascript|env|sudo|xargs|eval|exec|command|npx|uvx?|pwsh|powershell)\b")

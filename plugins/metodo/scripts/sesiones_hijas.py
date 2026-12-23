@@ -36,7 +36,7 @@ CAMPOS = frozenset({
     "lineageDetached", "lastActivityAt", "prs", "sideSessionReportOwed", "queuedSideSessionNotes", "steeredByRemoteClient",
     "postTurnSummary", "postTurnSummaryFor", "lastAssistantUuid"})
 _TEXTO = ("sessionId", "cliSessionId", "title", "cwd", "originCwd", "worktreePath", "branch", "postTurnSummaryFor", "lastAssistantUuid")
-_TIPOS = {**{k: str for k in _TEXTO}, "spawnedFrom": dict, "prs": list, "queuedSideSessionNotes": list, "lastActivityAt": (int, float)}
+_TIPOS = {**{k: str for k in _TEXTO}, "spawnedFrom": (dict, str), "prs": list, "queuedSideSessionNotes": list, "lastActivityAt": (int, float)}
 CACHE_VERSION = 2   # 2: sin textos de la conversación (M3); una copia vieja no se lee y se reemplaza
 
 
