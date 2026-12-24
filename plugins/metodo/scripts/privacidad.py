@@ -29,19 +29,21 @@ def config_claude():
 
 
 def archivo_sensibles():
-    """METODO_SENSIBLES (ruta de otro archivo) existe para las pruebas; normalmente es el de la config de Claude."""
-    return Path(os.environ.get("METODO_SENSIBLES") or (config_claude() / "metodo" / "sensibles.txt"))
+    return config_claude() / "metodo" / "sensibles.txt"
 
 
 def leer_sensibles(archivo=None):
     """[(Path resuelta, motivo)]. Líneas «ruta | motivo»; ignora vacías y #. Sin archivo = sin lista. Si el archivo EXISTE pero
     no se puede leer, falla cerrado: devuelve la raíz del disco como sensible (nada se delega) y lo dice por stderr."""
-    ruta = Path(archivo) if archivo else archivo_sensibles()
+    if not archivo:      # METODO_SENSIBLES (otro archivo, para las pruebas) SUMA a la lista de la persona: nunca la reemplaza
+        extra = os.environ.get("METODO_SENSIBLES")
+        return leer_sensibles(archivo_sensibles()) + (leer_sensibles(extra) if extra else [])
+    ruta = Path(archivo)
     if not ruta.exists():
         return []
     try:
-        texto = ruta.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError as e:
+        texto = ruta.read_text(encoding="utf-8-sig")      # con otra codificación, «Compañía» se leería mal y quedaría sin proteger
+    except (OSError, UnicodeDecodeError) as e:
         sys.stderr.write("Aviso de privacidad: no pude leer %s (%s); por precaución no se delega nada hasta arreglarlo.\n" % (ruta, e.__class__.__name__))
         return [(Path(os.path.abspath(os.sep)), "la lista de carpetas sensibles existe pero no se puede leer")]
     salida = []

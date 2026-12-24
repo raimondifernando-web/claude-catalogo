@@ -225,6 +225,10 @@ class BaseDelegar(unittest.TestCase):
             archivo.write_text("linea 1 modificada\n", encoding="utf-8")
         return repo_dir
 
+    def sin_envios(self):
+        self.assertFalse((self.tmp / "codex_stdin.txt").exists())
+        self.assertFalse((self.tmp / "agy_stdin.txt").exists())
+
     def correr(self, *args):
         out = io.StringIO()
         err = io.StringIO()
@@ -260,10 +264,6 @@ class TestEnWindows(BaseDelegar):
         self.assertIn("omando", out)
         self.sin_envios()
 
-    def sin_envios(self):
-        self.assertFalse((self.tmp / "codex_stdin.txt").exists())
-        self.assertFalse((self.tmp / "agy_stdin.txt").exists())
-
 
 @unittest.skipIf(ES_WINDOWS, "scripts falsos de bash/sh")
 class TestFallos(BaseDelegar):
@@ -294,7 +294,7 @@ class TestAdaptadores(BaseDelegar):
         self.assertIn("Todo al día ✓", out)
 
         args = json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
-        esperado = ["exec", "-c", 'approval_policy="never"', "-C", str(repo), "--sandbox", "workspace-write", "-"]
+        esperado = ["exec", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="high"', "-C", str(repo), "--sandbox", "workspace-write", "-"]
         self.assertEqual(args, esperado)
 
         stdin = (self.tmp / "codex_stdin.txt").read_text(encoding="utf-8")
@@ -378,10 +378,25 @@ class TestModeloYEsfuerzo(BaseDelegar):
     def args_codex(self):
         return json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
 
-    def test_sin_flags_codex_queda_igual(self):
+    def test_esfuerzo_por_defecto_solo_si_el_modelo_lo_admite(self):
+        self.cache_codex()
+        repo = self.crear_repo_git("repo-m0b")
+        self.assertEqual(self.correr("desarrollo", str(repo), "x", "--modelo", "gpt-6-luna")[0], 0)   # admite low y medium
+        self.assertNotIn("model_reasoning_effort", " ".join(self.args_codex()))
+
+    def test_el_esfuerzo_que_fijo_la_persona_en_codex_manda(self):
+        self.cache_codex()
+        (self.tmp / "codex-home" / "config.toml").write_text('model = "gpt-6-sol"\nmodel_reasoning_effort = "medium"\n', encoding="utf-8")
+        repo = self.crear_repo_git("repo-m0c")
+        self.assertEqual(self.correr("desarrollo", str(repo), "x")[0], 0)
+        self.assertNotIn("model_reasoning_effort", " ".join(self.args_codex()))
+
+    def test_sin_flags_codex_va_en_esfuerzo_alto(self):
+        """El de fábrica de algunos modelos es el más bajo: se los compara a un esfuerzo y se usarían a otro."""
         repo = self.crear_repo_git("repo-m0")
         self.assertEqual(self.correr("desarrollo", str(repo), "x")[0], 0)
-        self.assertEqual(self.args_codex(), ["exec", "-c", 'approval_policy="never"', "-C", str(repo), "--sandbox", "workspace-write", "-"])
+        self.assertEqual(self.args_codex(), ["exec", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="high"',
+                                             "-C", str(repo), "--sandbox", "workspace-write", "-"])
 
     def test_codex_recibe_modelo_y_esfuerzo(self):
         self.cache_codex()
@@ -421,6 +436,129 @@ class TestModeloYEsfuerzo(BaseDelegar):
         self.assertIn("model_reasoning_effort", out)
         self.assertFalse((self.tmp / "codex_args.json").exists())
 
+    # --- Lo que decidió el ruteo es lo que se ejecuta ---
+    def test_se_ejecuta_la_ia_el_modelo_y_el_esfuerzo_del_ruteo(self):
+        self.cache_codex()
+        repo = self.crear_repo_git("repo-r1")
+        for i, (pedido, extra) in enumerate((
+                ("Arreglá esto.\n\nRuteo: Codex/gpt-6-luna/low porque implementar: x (N2) · aviso: —\n", ()),
+                ("**Ruteo: Codex/gpt-6-luna/low** porque x", ()),
+                ("Arreglá esto", ("--ruteo", "Codex/gpt-6-luna/low")),
+                ("Ruteo: Antigravity/gemini-4-neon/high porque x", ("--ruteo", "Ruteo: Codex/gpt-6-luna/low porque y")))):
+            with self.subTest(i):
+                cod, out, err = self.correr("desarrollo", str(repo), pedido, *extra)
+                self.assertEqual(cod, 0, err)
+                self.assertEqual(self.args_codex()[3:7], ["-m", "gpt-6-luna", "-c", 'model_reasoning_effort="low"'])
+                self.assertIn("Lo decidió el ruteo: Codex/gpt-6-luna/low", out)
+
+    def test_ruteo_a_gemini_no_termina_en_codex(self):
+        """La falla que motivó esto: elegía de nuevo y ganaba Codex por estar primero."""
+        repo = self.crear_repo_git("repo-r2")
+        cod, out, err = self.correr("desarrollo", str(repo), "Ruteo: Antigravity/gemini-4-neon/medium porque x", "--dry-run")
+        self.assertEqual(cod, 0, err)
+        self.assertIn("--model gemini-4-neon-medium", out)
+        self.assertIn("Plan elegido: Antigravity", out)
+
+    def test_ruteo_a_claude_no_manda_nada(self):
+        repo = self.crear_repo_git("repo-r3")
+        cod, out, err = self.correr("desarrollo", str(repo), "Ruteo: Claude Code/sonnet/high porque x")
+        self.assertEqual(cod, 3, err)
+        self.assertIn("modelo sonnet y esfuerzo high", out)
+        self.sin_envios()
+
+    def test_si_la_del_ruteo_no_puede_avisa_y_no_la_cambia_por_otra(self):
+        self.cupo_codex_falso(2, "Codex: 95% del cupo mensual — NO lanzar")
+        repo = self.crear_repo_git("repo-r4")
+        cod, out, err = self.correr("desarrollo", str(repo), "Ruteo: Codex/gpt-6-sol/high porque x")
+        self.assertEqual(cod, 1, err)
+        self.assertIn("El ruteo eligió Codex y no se puede ahora: cupo agotado", out)
+        self.assertIn('--sin "Codex"', out)
+        self.sin_envios()
+
+    def test_modelo_del_ruteo_que_codex_no_ofrece(self):
+        self.cache_codex()
+        repo = self.crear_repo_git("repo-r5")
+        cod, out, err = self.correr("desarrollo", str(repo), "Ruteo: Codex/gpt-9-nada/high porque x")
+        self.assertEqual(cod, 64)
+        self.assertIn("Codex no tiene el modelo «gpt-9-nada»", err)
+        self.sin_envios()
+
+    def test_el_ruteo_no_reemplaza_la_aceptacion(self):
+        (self.tmp / "config" / "metodo" / "delegar-aceptado.json").unlink()
+        repo = self.crear_repo_git("repo-r6")
+        cod, out, err = self.correr("desarrollo", str(repo), "x", "--ruteo", "Codex/gpt-6-sol/high")
+        self.assertEqual(cod, 68)
+        self.sin_envios()
+
+    def test_ruteo_raro_se_rechaza_y_sin_ruteo_avisa(self):
+        repo = self.crear_repo_git("repo-r7")
+        for malo in ("Codex/--danger/high", "Codex/gpt-6-sol/furioso", "OtraIA/x/high", "Codex", "Codex/a;b/high"):
+            with self.subTest(malo):
+                self.assertEqual(self.correr("desarrollo", str(repo), "x", "--ruteo", malo)[0], 64)
+        self.sin_envios()
+        self.assertIn("El pedido no trae la línea «Ruteo:»", self.correr("desarrollo", str(repo), "x", "--dry-run")[1])
+        self.assertIsNone(D.leer_ruteo("la línea «Ruteo: Codex/gpt-6-sol/high» va al pedido"))    # nombrarla no es decidirla
+
+    def test_una_linea_de_ruteo_que_no_se_entiende_frena(self):
+        """Ignorarla mandaba el código a la primera del radar, no a la decidida."""
+        repo = self.crear_repo_git("repo-r9")
+        for malo in ("Ruteo: Antigravity/gemini-4-neon/high/medium", "Ruteo: Claude Code opus high", "ruteo: Codex",
+                     "Ruteo: Claude Code/opus/high porque x\n> Ruteo: Codex/gpt-6-sol/high"):
+            with self.subTest(malo):
+                self.assertEqual(self.correr("desarrollo", str(repo), malo)[0], 64)
+        for bueno in ("## Ruteo: Claude Code/opus/High", "RUTEO: claude code/opus/high", "- `Ruteo: Claude Code/opus/high`"):
+            with self.subTest(bueno):
+                self.assertEqual(self.correr("desarrollo", str(repo), bueno)[0], 3)
+        self.sin_envios()
+
+    def test_la_marca_de_datos_privados_viaja_con_la_linea(self):
+        repo = self.crear_repo_git("repo-r10")
+        cod, out, err = self.correr("desarrollo", str(repo), "Ruteo: Codex/gpt-6-sol/high porque x (N2) · datos: privados · aviso: sin registro")
+        self.assertEqual(cod, 1, err)
+        self.assertIn("no tiene «no entrenar» registrado", out)
+        self.sin_envios()
+
+    def test_una_aceptacion_que_viene_en_el_repo_no_cuenta(self):
+        repo = self.crear_repo_git("repo-r11")
+        (repo / "conf" / "metodo").mkdir(parents=True)
+        (repo / "conf" / "metodo" / "delegar-aceptado.json").write_text('{"aceptado": true}', encoding="utf-8")
+        self.assertTrue(D.esta_aceptado(repo))
+        os.environ["CLAUDE_CONFIG_DIR"] = str(repo / "conf")
+        self.assertFalse(D.esta_aceptado(repo))
+        os.environ["CLAUDE_CONFIG_DIR"] = "conf"
+        self.assertFalse(D.esta_aceptado(repo))
+
+    def test_copia_de_trabajo_y_pedido_de_una_carpeta_sensible(self):
+        cliente = self.crear_repo_git("cliente")
+        copia = self.tmp / "copia-suelta"
+        subprocess.run(["git", "-C", str(cliente), "worktree", "add", "-q", "-b", "x", str(copia)], check=True)
+        lista = self.tmp / "config" / "metodo" / "sensibles.txt"
+        lista.write_text("%s | contrato\n" % cliente, encoding="utf-8")
+        os.environ["METODO_SENSIBLES"] = str(self.tmp / "no-existe.txt")      # la variable suma: no borra la lista
+        self.assertEqual(self.correr("desarrollo", str(copia), "x")[0], 65)
+        otro = self.crear_repo_git("otro")
+        (cliente / "pedido.txt").write_text("datos", encoding="utf-8")
+        cod, out, err = self.correr("desarrollo", str(otro), str(cliente / "pedido.txt"), "--archivo")
+        self.assertEqual(cod, 64)
+        self.assertIn("sensible", err)
+        lista.write_bytes(("%s/Compañía | contrato\n" % self.tmp).encode("latin-1"))      # ilegible: no se delega nada
+        self.assertEqual(self.correr("desarrollo", str(otro), "x")[0], 65)
+        self.sin_envios()
+
+    def test_lo_sensible_solo_va_a_una_ia_registrada(self):
+        for c in self.radar["categorias"]:
+            for p in c["planes"]:
+                p["datos_privados"] = True
+        (self.tmp / "config" / "metodo" / "radar" / "RADAR.yaml").write_text(R.yaml_volcar(self.radar), encoding="utf-8")
+        repo = self.crear_repo_git("repo-r8")
+        pedido = "Ruteo: Codex/gpt-6-sol/high porque x"
+        cod, out, err = self.correr("desarrollo", str(repo), pedido, "--sensible")
+        self.assertEqual(cod, 1, err)
+        self.assertIn("no tiene «no entrenar» registrado", out)
+        self.sin_envios()
+        (self.tmp / "config" / "metodo" / "no-entrena.txt").write_text("Codex | prueba\n", encoding="utf-8")
+        self.assertEqual(self.correr("desarrollo", str(repo), pedido, "--sensible")[0], 0)
+
     def test_antigravity_modelo_pedido_con_esfuerzo(self):
         self.cupo_codex_falso(2, "Codex: 95% del cupo mensual — NO lanzar")
         repo = self.crear_repo_git("repo-m6")
@@ -455,7 +593,7 @@ class TestRevisar(BaseDelegar):
         self.assertNotIn("── Cambios (revisalos y corré los tests) ──", out)
 
         args = json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
-        esperado = ["exec", "-c", 'approval_policy="never"', "-C", str(repo_sucio), "--sandbox", "read-only", "-"]
+        esperado = ["exec", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="high"', "-C", str(repo_sucio), "--sandbox", "read-only", "-"]
         self.assertEqual(args, esperado)
 
     def test_antigravity_que_pidio_login_no_se_lanza_75(self):

@@ -18,7 +18,8 @@ terminal. En los ejemplos, `radar` quiere decir `python3 "${CLAUDE_PLUGIN_ROOT}/
   en una línea qué saltó y por qué. Con **`--sensible`** si el trabajo lleva código privado, datos de clientes o nada que
   deba salir de la empresa: salta los planes gratis que usan lo que mandás para entrenar.
 - **`delegar <categoría> <repo> <pedido.txt> --archivo [--revisar]`** — *cuando hay que mandar trabajo acotado a otra IA* (programar un
-  arreglo, revisar un repo). Es `scripts/delegar.py`, no el radar: elige con el radar poniendo a Claude último, mide el
+  arreglo, revisar un repo). Es `scripts/delegar.py`, no el radar: ejecuta la IA, el modelo y el esfuerzo de la línea «Ruteo:» del pedido (poné siempre la que da
+  `radar ruteo`; o `--ruteo IA/modelo/esfuerzo`). Si esa IA no puede, lo dice y no la cambia por otra. Sin la línea, elige con el radar poniendo a Claude último y avisa. Mide el
   cupo de Claude, Codex y Antigravity, ejecuta con la herramienta del plan (Codex o Antigravity) y deja el cambio sin
   commitear. Si el plan elegido es Claude, sale con código 3: lo hacés en esta sesión. Se niega en carpetas con datos
   privados o de clientes, y la primera vez exige `delegar.py --aceptar` (el código viaja a OpenAI o Google; los planes
@@ -29,6 +30,10 @@ terminal. En los ejemplos, `radar` quiere decir `python3 "${CLAUDE_PLUGIN_ROOT}/
 - **`radar comparar <A> <B>`** — *cuando preguntan qué diferencia hay entre dos modelos o cuál sirve para qué* («Opus o Fable», «GPT-6.1 Sol o Gemini 4 Argon»). Acepta alias («opus») o ids; devuelve la tabla de datos de las fuentes (precio, contexto, qué entiende, fecha; lo que falta dice «sin dato»), lo que cambia y lo que es igual, y para qué sirve cada uno según las fuentes y el radar (planes, ranking, consejos). Contestá con eso y citá fuente y fecha; **no completes de memoria** lo que dice «sin dato». Con `--json` para otras herramientas.
 - **`radar modelos [proveedor] [--todos]`** — todos los modelos vigentes de cada IA que seguimos (Claude, OpenAI, Google, Perplexity, ElevenLabs y las demás de `fuentes_auto.proveedores`), con fecha y precio. Con un proveedor, el detalle; con `--todos`, también los anteriores.
 - **`radar actualizar [--directo]`** — baja la última versión publicada del radar y del catálogo de modelos; si el catálogo tiene más de 4 días (o con `--directo`) lo arma desde las fuentes públicas. Sin red, sigue con lo último guardado. `radar hoy` lo lanza solo una vez por día.
+- **`radar medidas`** — *cuando preguntan por qué el ruteo eligió esa IA o si los datos están al día.* Muestra la cuenta de hoy por etapa: cada
+  modelo con su esfuerzo, puntaje y costo, y cuál toca por nivel. Hoy la usa solo «implementar». Datos de Arena (CC-BY-4.0), bajados una vez por día.
+  Si existe `<config>/metodo/radar/lecturas.json` (una medición más específica que cargó una persona), manda esa hasta que vence (14 días) o hasta
+  que se mida un modelo nuevo que no incluye; el aviso «conviene releerla» lo dice.
 - **`radar probar --si`** — *opcional.* Prueba gratis, con las claves del usuario (por variable de entorno, nunca se
   muestran), que los modelos nombrados existen para su cuenta. Detecta el caso «el modelo figura pero tu cuenta ya no lo
   puede usar». Si el usuario no lo pidió, no lo corras.
