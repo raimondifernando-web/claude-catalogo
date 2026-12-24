@@ -117,7 +117,7 @@ def _tipo(valor, salidas=None):
     salidas = [str(s) for s in (salidas or [])]
     if "text" in salidas or not salidas:
         return "chat"
-    return TIPOS.get(salidas[0], salidas[0])
+    return TIPOS.get(salidas[0], "otro")   # nunca el texto de la fuente tal cual
 
 
 # --------------------------------------------------------------------------- #
@@ -203,8 +203,8 @@ def desde_litellm(datos, prov):
             r["precio_nota"] = "US$%s por millón de caracteres" % round(float(v["input_cost_per_character"]) * 1e6, 2)
         elif v.get("input_cost_per_second") is not None:
             r["precio_nota"] = "US$%s por hora de audio" % round(float(v["input_cost_per_second"]) * 3600, 2)
-        elif v.get("input_cost_per_query") is not None:
-            r["precio_nota"] = "US$%s por consulta" % v["input_cost_per_query"]
+        elif _num(v.get("input_cost_per_query")) is not None:
+            r["precio_nota"] = "US$%s por consulta" % _num(v["input_cost_per_query"])
         if meta.get("notes"):
             r["resumen"] = _texto(meta["notes"])
         out[_canon(mid)] = r
@@ -445,6 +445,7 @@ def _precio_corto(r):
 
 
 def _recortar(lista, n=12):
+    lista = [x if _id_sano(x) else "(nombre raro)" for x in lista]
     return ", ".join(lista[:n]) + (" y %d más" % (len(lista) - n) if len(lista) > n else "")
 
 

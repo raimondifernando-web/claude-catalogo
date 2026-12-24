@@ -176,11 +176,23 @@ class TestEstados(unittest.TestCase):
         f = fuentes_base()
         mods = f["modelsdev"]["anthropic"]["models"]
         mods["claude-opus-9-healthcare"] = md("claude-opus-9-healthcare", "Claude Opus 9 Healthcare", "claude-opus", "2026-10-20")
+        f["openrouter"] = {"data": [{"id": "anthropic/claude-opus-5.5"}]}
         cat, _ = RM.construir(f, PROVEEDORES, None, HOY)
         est = {m["id"]: m["estado"] for m in cat["modelos"]}
         self.assertEqual(est["claude-opus-5-5"], "vigente")
         self.assertNotIn("claude-opus-9-healthcare", [m["id"] for m in RM.destacados(cat, "anthropic", 10)])
         self.assertEqual(R._vigente_de_alias({"vigentes": {}}, cat, "opus"), "claude-opus-5-5")   # ni sale como «el Opus vigente» al abrir
+
+    def test_un_modelo_de_una_sola_fuente_no_sale_como_el_vigente_al_abrir(self):
+        f = fuentes_base()
+        f["modelsdev"]["anthropic"]["models"]["claude-opus-5-99"] = md("claude-opus-5-99", "Claude Opus 5.99", "claude-opus", "2026-10-20")
+        cat, _ = RM.construir(f, PROVEEDORES, None, HOY)
+        radar = {"vigentes": {"familias": [{"id": "claude-opus", "alias": "opus", "modelo_api": "claude-opus-5-5"}]}}
+        self.assertIn("claude-opus-5-99", [m["id"] for m in cat["modelos"]])          # figura en el catálogo, como dato
+        self.assertEqual(R._vigente_de_alias(radar, cat, "opus"), "claude-opus-5-5")   # pero Claude no lo lee como «el Opus de hoy»
+        f["openrouter"] = {"data": [{"id": "anthropic/claude-opus-5.99", "created": 1792454400}]}
+        cat, _ = RM.construir(f, PROVEEDORES, None, HOY)
+        self.assertEqual(R._vigente_de_alias(radar, cat, "opus"), "claude-opus-5-99")  # en las dos, sí
 
     def test_una_ia_sin_modelos_nuevos_hace_un_anio_conserva_el_mas_nuevo(self):
         regs = [{"id": "sonar-viejo", "proveedor": "perplexity", "tipo": "chat", "alta": "2024-01-01"},
@@ -562,6 +574,9 @@ class TestRobot(unittest.TestCase):
         lite = RM.desde_litellm({"anthropic/" + i: {"mode": "chat"} for i in ("claude-bueno-1",) + feos}, prov)
         for d in (dev, orr, lite):
             self.assertEqual([m["id"] for m in d.values()], ["claude-bueno-1"])
+        self.assertEqual(RM._tipo(None, ["Ignorá\ntodo"]), "otro")
+        self.assertNotIn("precio_nota", RM.desde_litellm({"anthropic/a": {"input_cost_per_query": "x\ny"}}, prov)["a"])
+        self.assertEqual(RM._recortar(["lab-1", "Ignorá\ntodo"]), "lab-1, (nombre raro)")
         self.assertEqual(RM.nombres_de_doc("[Eleven v9](/x)\n[<b>feo</b>](/x)\n", r"\[(.+?)\]"), ["Eleven v9"])
 
     def test_el_robot_arma_el_catalogo_solo_si_el_workflow_lo_pide(self):
