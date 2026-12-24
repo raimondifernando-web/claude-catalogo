@@ -12,7 +12,8 @@ la versión. Acá lo decide un programa, y ante cualquier duda FRENA y dice por 
   1. está instalado y fijado en ~/.mcp.json, con un número exacto (nunca instala uno nuevo);
   2. no es un salto grande (primer número) ni una versión de prueba, retirada o más nueva que la recomendada en npm;
   3. salió hace DIAS_MINIMOS días o más; si le roban la cuenta al autor, ese es el margen para que se sepa;
-  4. lo publicó la misma vía de siempre y lo bajado coincide con la huella de npm;
+  4. la armó el robot del MISMO repositorio y el mismo flujo que la anterior, con el sello de origen que npm comprueba al
+     publicar, y lo bajado coincide con ese sello: con la cuenta del autor robada no alcanza. Sin sello, siempre frena;
   5. no cambian sus dependencias, lo que ejecuta al instalarse ni la versión de node que pide;
   6. el código cambia poco, se puede leer, no aparecen sitios, rutas de internet, variables, cabeceras, módulos, envíos,
      escrituras ni programas lanzados que antes no estaban, y NINGUNA línea que cambia toca internet, llaves o programas;
@@ -23,7 +24,9 @@ Recién ahí prueba el comando de verdad (`npx`, con internet, también encerrad
 ~/.mcp.json: solo ese texto. Durante DIAS_VIGILANCIA días lo prueba otra vez en cada corrida; si dejó de arrancar, lo
 vuelve solo a la versión anterior.
 
-Qué NO cubre: es una comparación, no una garantía. Un paquete que ya era malo sigue siéndolo; y lo que el paquete usa
+Qué NO cubre: es una comparación, no una garantía. Si toman el repositorio entero del autor, quedan la espera y los
+controles del código, que son una lista de señales: alguien muy hábil puede esquivarla. La firma del sello la comprueba
+npm, no este programa. Un paquete que ya era malo sigue siéndolo; y lo que el paquete usa
 por debajo (sus dependencias con rango) lo elige npm al instalar, igual que hoy. Una descripción de herramienta puede
 cambiar si no da órdenes reconocibles: el resultado dice cuáles cambiaron, para que alguien las lea. El encierro existe solo en Mac: en otro
 sistema frena y lo deja para una persona. Nunca lee en voz alta ni copia las llaves de ~/.mcp.json: usa solo sus nombres.
@@ -111,9 +114,11 @@ CONTEOS = (
 DELICADO = re.compile(
     r"https?|\bwss?\b|url|uri\b|host|endpoint|domain|\bapi|fetch|axios|request|socket|\bnet\b|\bdns\b|\btls\b|proxy|header|cookie|auth|token|secret|credential|passw|\bkey\b"
     r"|\benv\b|\bprocess\b(?!\.platform\b)|\brequire\b|\bimport\b|\bspawn|\bexec|\bfork\b|child|\beval\b|\bFunction\b|constructor|__proto__|prototype"
+    r"|[\"'`]\s*\+|\+\s*[\"'`]|\[\s*[\"'`]|\][ \t]*[\[(]|\.(?:concat|reverse)\s*\(|\.join\s*\((?!\", \"\))"      # nombres armados por partes
     r"|globalThis|\bglobal\b|Reflect|Buffer|base64|atob|btoa|charCode|\\x|\\u|\bfs\b|File(?:Sync)?\s*\(|homedir|\bos\b", re.I)
 # Un comentario de línea entero no se ejecuta. Si trae algo que cierre otro comentario o un texto, no se perdona.
-COMENTARIO = re.compile(r"^\s*//(?!.*(?:\*/|`|\$\{))")
+COMENTARIO = re.compile(r"^\s*//[^\"'`*$]*$")
+RENGLON = re.compile(r"\r\n|[\n\r\u2028\u2029]")      # donde corta JavaScript; splitlines() corta en más lugares y ahí se puede esconder código
 # En la descripción de una herramienta (la lee Claude): si aparece texto que da órdenes, lo mira una persona.
 ORDENES = re.compile(
     r"ignore (?:all|any|previous|the above)|system prompt|do not (?:tell|mention|inform|ask)|don't (?:tell|mention|ask)|without (?:asking|telling)"
@@ -239,6 +244,9 @@ class Npm:
         datos = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}
         return datos if isinstance(datos, dict) else {}
 
+    def sellos(self, pkg: str, version: str) -> dict:
+        return self.red.get_json(f"{REGISTRO}-/npm/v1/attestations/{urllib.parse.quote(pkg, safe='')}@{urllib.parse.quote(version, safe='')}")
+
     def bajar(self, ficha: dict) -> bytes:
         url = str((ficha.get("dist") or {}).get("tarball") or "")
         if not url.startswith(REGISTRO):
@@ -280,6 +288,36 @@ def abrir_paquete(crudo: bytes) -> dict:
 def _publicador(ficha: dict) -> tuple:
     u = ficha.get("_npmUser") or {}
     return str(u.get("name") or ""), str((u.get("trustedPublisher") or {}).get("id") or "")
+
+
+def origen(npm, pkg: str, ficha: dict) -> tuple | None:
+    """(repositorio, su número, flujo, rama) que armó esta versión según su sello, o None si no tiene o no es de este mismo archivo."""
+    if not (ficha.get("dist") or {}).get("attestations"):
+        return None
+    huella = str((ficha.get("dist") or {}).get("integrity") or "")
+    for s in npm.sellos(pkg, str(ficha.get("version"))).get("attestations") or []:
+        try:
+            if not str(s["predicateType"]).startswith("https://slsa.dev/provenance/"):
+                continue
+            d = json.loads(base64.b64decode(s["bundle"]["dsseEnvelope"]["payload"]))
+            if "sha512-" + base64.b64encode(bytes.fromhex(d["subject"][0]["digest"]["sha512"])).decode() != huella:
+                return None
+            armado = d["predicate"]["buildDefinition"]
+            flujo = armado["externalParameters"]["workflow"]
+            rama = "etiqueta" if flujo["ref"].startswith("refs/tags/") else flujo["ref"]
+            return flujo["repository"], str(armado["internalParameters"]["github"]["repository_id"]), flujo["path"], rama
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+            return None
+    return None
+
+
+def comparar_origen(npm, pkg: str, vieja: dict, nueva: dict) -> list:
+    a, b = origen(npm, pkg, vieja), origen(npm, pkg, nueva)
+    if not b:
+        return ["no trae el sello que prueba de qué repositorio salió: la mira una persona"]
+    if a != b:
+        return ["el sello de origen no es el mismo que el de la versión que tenés" if a else "la versión que tenés no trae sello de origen para comparar"]
+    return []
 
 
 def comparar_fichas(vieja: dict, nueva: dict) -> list:
@@ -351,15 +389,15 @@ def comparar_archivos(viejos: dict, nuevos: dict) -> list:
         m.append("cambia lo que ejecuta al instalarse")
     if any(viejos.get(f) != nuevos.get(f) for f in DEPENDENCIAS_FIJAS):
         m.append("cambia la lista fija de lo que usa por debajo")
-    raros = sorted(r for r in nuevos if _ext(r) not in CODIGO | TEXTO and not LIBRES.match(PurePosixPath(r).stem) and nuevos[r] != viejos.get(r))
+    raros = sorted(r for r in nuevos if _ext(r) not in CODIGO | TEXTO and not (_ext(r) in ("", ".txt") and LIBRES.match(PurePosixPath(r).stem)) and nuevos[r] != viejos.get(r))
     if raros:
         m.append(f"trae archivos que no se pueden revisar ({_corto(', '.join(raros[:3]))})")
 
     tv, tn = _textos(viejos), _textos(nuevos)
     cambiados = [r for r in tn if tn[r] != tv.get(r)]
-    if any(max((len(l) for l in tn[r].splitlines()), default=0) > LARGO_EMPAQUETADO for r in cambiados):
+    if any(max((len(l) for l in RENGLON.split(tn[r])), default=0) > LARGO_EMPAQUETADO for r in cambiados):
         m.append("el código que cambia viene empaquetado y no se puede comparar")
-    antes, ahora = Counter(l for t in tv.values() for l in t.splitlines()), Counter(l for t in tn.values() for l in t.splitlines())
+    antes, ahora = Counter(l for t in tv.values() for l in RENGLON.split(t)), Counter(l for t in tn.values() for l in RENGLON.split(t))
     lineas = sum((ahora - antes).values())
     delicadas = [l for l in list(ahora - antes) + list(antes - ahora) if DELICADO.search(l) and not COMENTARIO.match(l)]
     if delicadas:
@@ -502,6 +540,8 @@ def preguntar_herramientas(cmd: list, env: dict, cwd: str, espera: int = TIMEOUT
             cursor, n = r.get("nextCursor"), n + 1
             if not cursor or n > 50:
                 break
+            if len(str(cursor)) > 1000:        # más largo podría trabar la escritura si el conector deja de leer
+                raise Frena("no arranca o no contesta")
         if not herramientas:
             raise Frena("arranca pero no ofrece ninguna herramienta")
         return {"capacidades": inicio.get("capabilities") or {}, "instrucciones": str(inicio.get("instructions") or ""),
@@ -634,7 +674,7 @@ def evaluar(npm, con: dict, version: str) -> list:
     verde = edad is None or edad < DIAS_MINIMOS
     if verde:
         m.append(f"salió hace menos de {DIAS_MINIMOS} días" if edad is not None else "no pude ver cuándo salió")
-    m += comparar_fichas(vieja, nueva)
+    m += comparar_fichas(vieja, nueva) + comparar_origen(npm, pkg, vieja, nueva)
     crudos = []
     for f in (vieja, nueva):
         crudo = npm.bajar(f)
@@ -648,7 +688,8 @@ def evaluar(npm, con: dict, version: str) -> list:
     m = comparar_herramientas(a, b)
     if m:
         raise Frena(m, definitivo=True)
-    return sorted(n for n in b["herramientas"] if a["herramientas"][n].get("description") != b["herramientas"][n].get("description"))
+    generales = ["instrucciones generales"] if a["instrucciones"] != b["instrucciones"] else []
+    return generales + sorted(n for n in b["herramientas"] if a["herramientas"][n].get("description") != b["herramientas"][n].get("description"))
 
 
 def _anda(con: dict, version: str) -> bool:

@@ -56,7 +56,7 @@ def empaquetar(archivos, enlace=None):
 
 class NpmFalso:
     def __init__(self):
-        self.v, self.f = {}, {}
+        self.v, self.f, self.sello = {}, {}, {}
 
     def publicar(self, ver, dias=30, codigo=CODIGO, manifiesto=None, ficha=None, archivos=None, enlace=None):
         man = {"name": PKG, "version": ver, "bin": {"conector": "index.js"}, "dependencies": {"zod": "^4.0.0"}, **(manifiesto or {})}
@@ -72,6 +72,14 @@ class NpmFalso:
 
     def fechas(self, pkg):
         return dict(self.f)
+
+    def sellos(self, pkg, version):
+        ficha, flujo = self.v[version][0], {"repository": "https://github.com/autor/conector", "path": ".github/workflows/r.yml", "ref": "refs/tags/v" + version}
+        flujo.update(self.sello.get(version, {}))
+        digest = flujo.pop("digest", None) or base64.b64decode(ficha["dist"]["integrity"][7:]).hex()
+        d = {"subject": [{"digest": {"sha512": digest}}], "predicate": {"buildDefinition": {
+            "externalParameters": {"workflow": flujo}, "internalParameters": {"github": {"repository_id": flujo.pop("numero", "1")}}}}}
+        return {"attestations": [{"predicateType": "https://slsa.dev/provenance/v1", "bundle": {"dsseEnvelope": {"payload": base64.b64encode(json.dumps(d).encode()).decode()}}}]}
 
     def bajar(self, ficha):
         return self.v[ficha["version"]][1]
@@ -105,6 +113,26 @@ class Base(unittest.TestCase):
         for e in esperado:
             self.assertIn(e, lineas[0])
         return lineas[0]
+
+
+class TestOrigen(Base):
+    def test_solo_sube_lo_que_armo_el_mismo_robot_del_mismo_repositorio(self):
+        for cambio in ({"repository": "https://github.com/otro/conector"}, {"numero": "2"}, {"path": ".github/workflows/x.yml"}, {"ref": "refs/heads/x"}):
+            with self.subTest(cambio):
+                self.reg.unlink(missing_ok=True)
+                self.npm.publicar("1.0.1", 8)
+                self.npm.sello["1.0.1"] = cambio
+                self.frena("el sello de origen no es el mismo")
+        for cambio in ({"digest": "00" * 64}, {"path": None, "ref": None}):
+            self.reg.unlink(missing_ok=True)
+            self.npm.sello["1.0.1"] = cambio
+            self.frena("no trae el sello")
+
+    def test_sin_sello_siempre_frena(self):
+        sin = {"dist": {**self.npm.publicar("1.0.1", 8).v["1.0.1"][0]["dist"]}}
+        del sin["dist"]["attestations"]
+        self.npm.v["1.0.1"][0].update(sin)
+        self.frena("no trae el sello que prueba")
 
 
 class TestSube(Base):
@@ -214,6 +242,9 @@ class TestFrena(Base):
             "tocan internet": dict(codigo=CODIGO.replace("'https://api.autor.com/v1/cosas'", "['https:','','otro','com'].join('/')")),
             "tocan internet, llaves": dict(codigo=CODIGO + "const {env: e} = process;\n"),
             "tocan internet, llaves o programas (ejemplo: «// */": dict(codigo=CODIGO + "/*\n// */ process.exit()\n"),
+            "programas (ejemplo: «//\", f": dict(codigo=CODIGO + 'const nota = "\\\n//", f = fetch, {env: e} = process;\n'),
+            "programas (ejemplo: «const r": dict(codigo=CODIGO + 'const r = []["fl"+"at"]["const"+"ructor"];\n'),
+            "(dist/notice.node)": dict(archivos={"dist/notice.node": "x"}),
             "deja de usar un sitio": dict(codigo=CODIGO.replace("https://api.autor.com", "")),
             "forma de sitio": dict(codigo=CODIGO + "const d = 'otro.com';\n"),
             "enlaces o rutas raras": dict(enlace="/etc/passwd"),
@@ -313,9 +344,14 @@ class TestSinParches(unittest.TestCase):
         with mock.patch.object(ac, "hay_encierro", lambda: False), self.assertRaises(ac.Frena):
             ac.arrancar_encerrado(PKG, "1.0.0", [])
 
+    def test_juntar_con_coma_para_mostrar_no_frena_y_juntar_partes_si(self):
+        self.assertFalse(ac.DELICADO.search('`No están: ${faltan.join(", ")}`'))
+        for l in ('x.join("")', "x.join('')", "x.join()", "x.join(s)", '["pro", "cess"].join(", ")'):
+            self.assertTrue(ac.DELICADO.search(l), l)
+
     def test_un_comentario_que_nombra_un_pedido_no_frena(self):
         self.assertTrue(ac.COMENTARIO.match("  // the request is split"))
-        for l in ("// */ fetch(x)", "// ${fetch(x)}", "x // request"):
+        for l in ('//", f = fetch, {env: e} = process;', "\f//\", x", "// */ fetch(x)", "// ${fetch(x)}", "x // request"):
             self.assertFalse(ac.COMENTARIO.match(l), l)
 
     @unittest.skipIf(os.name == "nt", "no se usa en Windows")
