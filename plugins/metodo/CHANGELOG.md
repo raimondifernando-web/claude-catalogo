@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.94.1 — 2026-12-24
+**La vigilancia de guías solo la prendés vos.** Llega solo con el paquete.
+- **Qué cambia:** esa vigilancia gasta plata de tu cuenta. Si Claude intenta prenderla, un freno lo corta y te muestra el costo para que decidas vos.
+- **Es un guardarraíl, no un muro:** un comando disfrazado a propósito puede pasar.
+- **Si ya la tenías prendida,** queda apagada hasta que la vuelvas a aceptar vos.
+
 ## 0.94.0 — 2026-12-23
 **El freno de contraseñas también mira lo que una skill ejecuta al cargarse.** Llega solo con el paquete.
 - **Qué faltaba:** algunas skills corren comandos en el momento en que se abren, antes de que Claude haga nada. El freno que evita mostrar claves no los veía. Ahora sí: ese comando no corre, la skill se abre igual y dice por qué.
@@ -8,7 +14,6 @@
 - **Es un guardarraíl, no un muro:** mira el comando, no los programas que la skill trae adentro, y hay formas rebuscadas de leer un archivo que no reconoce. Una skill de afuera se sigue revisando antes de instalarla.
 - **En Windows hace falta Git Bash** (viene con Git). Sin él, los comandos que las skills ejecutan al cargarse no corren.
 - **Delegar en Codex:** queda fijado que Codex no pida permisos. Desde su versión 0.180.0, si no se fija, otra IA podría aprobar sola comandos fuera de la carpeta o con internet.
-- **Lista de herramientas ya evaluadas:** se suma Arq (copias de seguridad).
 
 ## 0.93.0 — 2026-12-23
 **Arreglos de seguridad y guías de Gemini al día.** Llega solo con el paquete.
