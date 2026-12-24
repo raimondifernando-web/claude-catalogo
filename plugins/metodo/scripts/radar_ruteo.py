@@ -14,6 +14,8 @@ import os
 import time
 from pathlib import Path
 
+import radar_medidas as RMED
+
 NIVEL_NUM = {"N1": 1, "N2": 2, "N3": 3}
 NUM_NIVEL = {1: "N1", 2: "N2", 3: "N3"}
 ESFUERZO_NIVEL = {"N1": "low", "N2": "medium", "N3": "high"}
@@ -353,8 +355,29 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     cupos = {p["herramienta"]: cupo_ritmo(CLAVE_CUPO.get(p["herramienta"], ""), sesion) if p["herramienta"] in CLAVE_CUPO
              else {"estado": "sin_dato"} for p in cands}
     cands = [p for p in cands if cupos[p["herramienta"]]["estado"] != "agotada"]
-    elegida = None
-    if cands:
+    elegida = medida = None
+    m = None
+    if cands and e.get("medida"):
+        try:
+            m = RMED.medidas_para(R, radar, e, base)
+        except Exception:
+            m = None   # un archivo de medidas roto nunca frena el ruteo
+        if m is None:
+            avisos.append("sin medidas por esfuerzo: orden del radar")
+        else:
+            avisos += m["avisos"]
+            todas = {p["herramienta"] for p in cands}   # lo delicado (N3) no mira el cupo, salvo que esté agotado
+            con_cupo = todas if nivel == "N3" else {x for x in todas if cupos[x]["estado"] != "escasea"}
+            medida = RMED.elegir(m, nivel, con_cupo or todas)
+            if medida is None:
+                avisos.append("sin medida que alcance entre las IA con cupo: orden del radar")
+    if medida is not None:
+        elegida = next(p for p in cands if p["herramienta"] == medida["ia"])
+        if cupos[medida["ia"]]["estado"] == "escasea":
+            avisos.append("cupo escaso")
+        if cupos[medida["ia"]]["estado"] == "sin_dato":
+            avisos.append("cupo sin dato")
+    elif cands:
         est = lambda p: cupos[p["herramienta"]]["estado"]
         # «sin dato» no es «libre»: con otra IA apta que sí tiene dato, esa va primero (la de sin dato queda de reserva)
         no_escasea = [p for p in cands if est(p) not in ("escasea", "sin_dato")] + [p for p in cands if est(p) == "sin_dato"]
@@ -378,9 +401,12 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     else:
         ia = elegida["herramienta"]
         motivo = "%s es la primera de «%s» en el radar que cumple privacidad y cupo" % (ia, cat.get("id", e["id"]))
+        if medida is not None:
+            motivo = "es lo que más rinde por su costo a ese esfuerzo entre las IA con cupo, según %s del %s" % (m["fuente"], m["fecha"])
     if _viejo(R, radar):
         avisos.append("provisorio")
-    r = {"fila": e["id"], "nivel": nivel, "ia": ia, "modelo": modelo_de(radar, ia, nivel), "esfuerzo": ESFUERZO_NIVEL[nivel],
+    r = {"fila": e["id"], "nivel": nivel, "ia": ia, "modelo": medida["pedir"] if medida else modelo_de(radar, ia, nivel),
+         "esfuerzo": medida["esfuerzo"] if medida else ESFUERZO_NIVEL[nivel],
          "como": "", "motivo": "%s: %s (%s)" % (e["id"], motivo, nivel), "avisos": avisos}
     r["linea"] = _linea(r)
     return r

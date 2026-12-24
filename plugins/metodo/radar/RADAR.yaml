@@ -289,6 +289,7 @@ ruteo_claude:
       nombre: "Implementar (código acotado, arreglos, scripts)"
       fila: implementar_acotado
       categoria: desarrollo
+      medida: code
       nivel_base: N2
       delegable: true
       motivo: "tarea acotada con criterio claro; Codex o Gemini con cupo primero, Claude si toca datos o configuración propia"
@@ -385,6 +386,23 @@ ruteo_claude:
         - cerrar
         - handoff
         - traspaso
+  medidas_nota: "Etapa con `medida` (2026-12-24): el modelo y el esfuerzo NO salen del orden escrito a mano sino de una cuenta diaria (`radar_medidas.py`) sobre mediciones hechas al esfuerzo que se va a usar, con la misma regla para todas las marcas. `medida` = tipo de trabajo en Arena (code o work). `topes` = US$ que se aceptan pagar por cada punto extra de ese índice, por nivel; `relevo` = cuántas veces más caro puede salir el reemplazo cuando la IA ganadora no tiene cupo. Los dos son una decisión de la persona, no un dato. `a_pedido` = lo que solo se usa si la persona lo nombra. `radar.py medidas` muestra la cuenta de hoy."
+  medidas:
+    topes:
+      N1: 0.0015
+      N2: 0.006
+      N3: 0.03
+    relevo: 2.5
+    a_pedido:
+      - max
+      - claude-fable
+    programas:
+      - empieza: "claude-"
+        ia: Claude Code
+      - empieza: "gpt-"
+        ia: Codex
+      - empieza: "gemini-"
+        ia: Antigravity
   niveles_nota: "Modelo por nivel y por IA (2026-11-05). N1/N2/N3 → esfuerzo low/medium/high. Claude: alias. Codex y Antigravity son una PROPUESTA (verificado: false) a confirmar con el radar de modelos; `tope` solo si la persona lo nombra."
   niveles:
     Claude Code:

@@ -23,7 +23,7 @@ Opciones:
                   Se confirma contra la lista real de la herramienta (Codex: ~/.codex/models_cache.json; Antigravity:
                   `agy models`): si no existe, no se lanza y se muestran los que hay. Con Claude Code no se usa.
     --esfuerzo N  Esfuerzo de razonamiento: low, medium, high, xhigh, max o ultra (cuanto más alto, más cupo gasta).
-                  Codex: se pasa como model_reasoning_effort, solo si ese modelo lo admite. Antigravity: se suma al
+                  Codex: se pasa como model_reasoning_effort, solo si ese modelo lo admite; sin --esfuerzo va en high. Antigravity: se suma al
                   nombre del modelo (gemini-4-argon + medium = gemini-4-argon-medium).
     --revisar     Modo solo lectura: análisis y revisión sin modificar archivos. Permite árbol de trabajo sucio.
     --sensible    Excluye planes que no admiten datos privados.
@@ -595,24 +595,18 @@ NIVELES_ESFUERZO = ("low", "medium", "high", "xhigh", "max", "ultra")
 
 
 def modelos_codex():
-    """{id: [niveles de esfuerzo]} que Codex dejó en ~/.codex/models_cache.json (solo lectura, nunca la red), o None si
-    no se puede leer. Sirve para no pasarle a `codex exec` un modelo o esfuerzo que no existe."""
-    home = os.environ.get("CODEX_HOME", "").strip()
-    base = Path(home) if home and os.path.isabs(home) else Path.home() / ".codex"
-    try:
-        ruta = base / "models_cache.json"
-        if not ruta.is_file() or ruta.stat().st_size > 4_000_000:
-            return None
-        datos = json.loads(ruta.read_text(encoding="utf-8"))
-        res = {}
-        for m in datos.get("models", []):
-            slug = m.get("slug") if isinstance(m, dict) else None
-            if isinstance(slug, str) and MODELO_VALIDO.match(slug):
-                res[slug] = [x.get("effort") for x in m.get("supported_reasoning_levels") or []
-                             if isinstance(x, dict) and isinstance(x.get("effort"), str)]
-        return res or None
-    except (OSError, ValueError, AttributeError):
-        return None
+    """{id: [niveles de esfuerzo]} que ofrece Codex en esta computadora, o None. Lo lee `radar_medidas` (una sola pieza)."""
+    return radar.RMED.modelos_codex()
+
+
+def esfuerzo_codex_por_defecto(modelo):
+    """Esfuerzo cuando nadie lo pidió: alto. Sin esto Codex usa el de fábrica, que en algunos modelos es el más bajo, y el radar
+    los compara a otro. None si ese modelo no lo admite. Se cambia con METODO_CODEX_ESFUERZO."""
+    e = os.environ.get("METODO_CODEX_ESFUERZO", "").strip().lower() or "high"
+    if e not in NIVELES_ESFUERZO:
+        e = "high"
+    niveles = (modelos_codex() or {}).get(modelo) if modelo else None
+    return None if niveles and e not in niveles else e
 
 
 def args_codex_modelo(modelo, esfuerzo):
@@ -1315,7 +1309,7 @@ def main(argv=None):
             sys.stderr.write("La CLI de Codex («codex») no está instalada, no se encuentra o está dentro del repo.\n")
             return 67
         try:
-            extra_codex = args_codex_modelo(args.modelo, args.esfuerzo)
+            extra_codex = args_codex_modelo(args.modelo, args.esfuerzo or esfuerzo_codex_por_defecto(args.modelo))
         except ValueError as e:
             sys.stderr.write("No se ejecuta: %s.\n" % e)
             return 64

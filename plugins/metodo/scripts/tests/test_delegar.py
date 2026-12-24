@@ -294,7 +294,7 @@ class TestAdaptadores(BaseDelegar):
         self.assertIn("Todo al día ✓", out)
 
         args = json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
-        esperado = ["exec", "-c", 'approval_policy="never"', "-C", str(repo), "--sandbox", "workspace-write", "-"]
+        esperado = ["exec", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="high"', "-C", str(repo), "--sandbox", "workspace-write", "-"]
         self.assertEqual(args, esperado)
 
         stdin = (self.tmp / "codex_stdin.txt").read_text(encoding="utf-8")
@@ -378,10 +378,18 @@ class TestModeloYEsfuerzo(BaseDelegar):
     def args_codex(self):
         return json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
 
-    def test_sin_flags_codex_queda_igual(self):
+    def test_esfuerzo_por_defecto_solo_si_el_modelo_lo_admite(self):
+        self.cache_codex()
+        repo = self.crear_repo_git("repo-m0b")
+        self.assertEqual(self.correr("desarrollo", str(repo), "x", "--modelo", "gpt-6-luna")[0], 0)   # admite low y medium
+        self.assertNotIn("model_reasoning_effort", " ".join(self.args_codex()))
+
+    def test_sin_flags_codex_va_en_esfuerzo_alto(self):
+        """El de fábrica de algunos modelos es el más bajo: se los compara a un esfuerzo y se usarían a otro."""
         repo = self.crear_repo_git("repo-m0")
         self.assertEqual(self.correr("desarrollo", str(repo), "x")[0], 0)
-        self.assertEqual(self.args_codex(), ["exec", "-c", 'approval_policy="never"', "-C", str(repo), "--sandbox", "workspace-write", "-"])
+        self.assertEqual(self.args_codex(), ["exec", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="high"',
+                                             "-C", str(repo), "--sandbox", "workspace-write", "-"])
 
     def test_codex_recibe_modelo_y_esfuerzo(self):
         self.cache_codex()
@@ -455,7 +463,7 @@ class TestRevisar(BaseDelegar):
         self.assertNotIn("── Cambios (revisalos y corré los tests) ──", out)
 
         args = json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
-        esperado = ["exec", "-c", 'approval_policy="never"', "-C", str(repo_sucio), "--sandbox", "read-only", "-"]
+        esperado = ["exec", "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="high"', "-C", str(repo_sucio), "--sandbox", "read-only", "-"]
         self.assertEqual(args, esperado)
 
     def test_antigravity_que_pidio_login_no_se_lanza_75(self):
