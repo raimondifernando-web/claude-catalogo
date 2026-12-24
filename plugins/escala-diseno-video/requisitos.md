@@ -24,7 +24,7 @@ en un HTML que abrís en el navegador). Funcionan con Claude Code solo.
 
 ## En orden, para arrancar
 1. Node.js LTS (nodejs.org) y `brew install ffmpeg`.
-2. Si vas a hacer video con HyperFrames: las dos variables de telemetría en `~/.claude/settings.json`.
+2. Si vas a hacer video con HyperFrames: la variable que apaga la telemetría (`HYPERFRAMES_NO_TELEMETRY`) en `~/.claude/settings.json`.
 3. Lo demás, cuando Claude lo pida la primera vez.
 
 ## En Windows

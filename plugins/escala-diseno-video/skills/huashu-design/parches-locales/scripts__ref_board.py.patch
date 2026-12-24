@@ -1,0 +1,54 @@
+--- a/scripts/ref_board.py
++++ b/scripts/ref_board.py
+@@ -18,13 +18,40 @@
+ 
+ import argparse
+ import html
++import ipaddress
++import re
+ import sys
+ from pathlib import Path
++from urllib.parse import urlsplit
+ 
+ IMG_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.gif')
+ 
+ 
++def permitido(src):
++    """[parche local 2026-12-23] Solo páginas públicas http(s) o imágenes locales: nunca otros archivos ni direcciones internas."""
++    if Path(src).exists():
++        return Path(src).resolve().suffix.lower() in IMG_EXT
++    if re.search(r'[\\@\s\x00-\x1f]', src):   # Python y Chrome no leen igual estas direcciones
++        return False
++    try:
++        u = urlsplit(src)
++        host = (u.hostname or '').rstrip('.').lower()
++    except ValueError:
++        return False
++    if u.scheme not in ('http', 'https') or '.' not in host and ':' not in host:
++        return False
++    if host.endswith(('.localhost', '.local', '.internal', '.lan', '.home.arpa')):
++        return False
++    try:
++        return ipaddress.ip_address(host).is_global
++    except ValueError:
++        # nombre común: sin %, y la última parte empieza con letra (127.1 y 0x7f.0.0.0x1 no pasan)
++        return bool(re.fullmatch(r'([a-z0-9_-]+\.)+[a-z][a-z0-9-]*', host))
++
++
+ def shoot(page, src, out, full):
++    if not permitido(src):
++        raise RuntimeError('只允许公开的 http(s) 网址或本地图片')
+     if Path(src).exists():
+         src = Path(src).resolve().as_uri()
+     if src.lower().split('?')[0].endswith(IMG_EXT):
+@@ -128,8 +155,8 @@
+         if shots:
+             board(page, shots, out)
+             print('参考板 →', out)
+-        elif out.exists():
+-            out.unlink()   # 上一次的旧板，留着会被当成这次的
++        elif out.exists():   # [parche local 2026-12-23] el original borraba el archivo, aunque no fuera suyo
++            print('注意：', out, '是之前留下的文件，不是这次的参考板')
+         browser.close()
+     if unchecked:
+         print('\n没装 Pillow（pip install pillow），没法自动判断截图是不是一片纯色：逐张打开看一眼再用。')

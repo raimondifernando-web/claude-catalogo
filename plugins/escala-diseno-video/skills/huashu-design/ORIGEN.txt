@@ -1,10 +1,13 @@
-origen: github:alchaincyf/huashu-design@0830494 (MIT, LICENSE)
-auditoría: 2026-09-27 (ver docs/SECURITY-CHECKS.md).
+origen: github:alchaincyf/huashu-design@798c423 (v3.0.0, MIT, LICENSE)
+auditoría: 2026-09-27 y 2026-12-23 (ver docs/SECURITY-CHECKS.md).
+actualizado: 2026-12-23 0830494 -> 798c423 (v3.0.0). Quedaron afuera las posteriores (hasta 7dbb879, v3.6.0): suman claves, red y descargas nuevas.
 modificado:
-- scripts/cloud/ai-review-video.py lee HUASHU_ARK_URL y HUASHU_ARK_MODEL. El original fija el servidor de Beijing (Volcano Ark), que exige identidad china; con esto se puede usar BytePlus ModelArk (Singapur).
+- scripts/cloud/ai-review-video.py lee HUASHU_ARK_URL y HUASHU_ARK_MODEL. El original fija el servidor de Beijing (Volcano Ark), que exige identidad china; con esto se puede usar BytePlus ModelArk (Singapur). Parche: parches-locales/scripts__cloud__ai-review-video.py.patch.
 - demos/voiceover-demo/: el demo se renombró a que-es-un-token.html (el nombre original usa caracteres chinos, que el verificador del catálogo no admite en rutas). Nada lo referencia.
 quitado:
 - el archivo local de claves de la instalación original (queda solo el ejemplo, sin valores).
 medios: la música (assets/bgm-*.mp3) y los efectos (assets/sfx/) van tal cual los publica el autor, bajo la MIT del repo.
 nube: la revisión de video con IA y el TTS (scripts/cloud/) no funcionan hasta que cargues una clave propia del servicio. Además piden confirmación (--yes o HUASHU_CLOUD_OK=1). Suben el video o el texto a un tercero: no usar con material confidencial.
 parche local 2026-12-15 (Windows): scripts/html2pptx.js, scripts/verify-video.sh, scripts/sfx-cues.sh, scripts/design-gate-hook.sh — re-aplicar desde parches-locales/ al actualizar
+NOTA-LOCAL.md: reglas propias, insertadas al tope de SKILL.md entre marcas. El programa `skill-externa` no sirve acá (el origen es la raíz del repo): se actualiza copiando el sha nuevo, renombrando la demo y aplicando los 6 parches.
+parche local 2026-12-23: scripts/ref_board.py (solo páginas públicas o imágenes; no borra archivos ajenos) y scripts/cloud/ai-review-video.py (solo https al servicio oficial) — re-aplicar desde parches-locales/

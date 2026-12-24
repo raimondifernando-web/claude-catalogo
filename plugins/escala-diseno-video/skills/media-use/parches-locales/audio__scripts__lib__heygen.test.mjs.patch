@@ -1,0 +1,20 @@
+--- a/audio/scripts/lib/heygen.test.mjs
++++ b/audio/scripts/lib/heygen.test.mjs
+@@ -135,14 +135,15 @@
+   });
+ });
+ 
+-test("loadEnvFromDir skips a .env folder and loads the .env file above it", () => {
++// PARCHE LOCAL: el original esperaba que se leyera el archivo de la carpeta de arriba (ver heygen.mjs).
++test("loadEnvFromDir skips a .env folder and never loads the .env file above it", () => {
+   const root = mkdtempSync(join(tmpdir(), "heygen-env-"));
+   const project = join(root, "project");
+   mkdirSync(join(project, ".env"), { recursive: true });
+   writeFileSync(join(root, ".env"), "MEDIA_USE_ENV_DIR_TEST=from-parent\n");
+   try {
+     loadEnvFromDir(project);
+-    assert.equal(process.env.MEDIA_USE_ENV_DIR_TEST, "from-parent");
++    assert.equal(process.env.MEDIA_USE_ENV_DIR_TEST, undefined);
+   } finally {
+     delete process.env.MEDIA_USE_ENV_DIR_TEST;
+     rmSync(root, { recursive: true, force: true });
