@@ -9,5 +9,6 @@ quitado:
 medios: la música (assets/bgm-*.mp3) y los efectos (assets/sfx/) van tal cual los publica el autor, bajo la MIT del repo.
 nube: la revisión de video con IA y el TTS (scripts/cloud/) no funcionan hasta que cargues una clave propia del servicio. Además piden confirmación (--yes o HUASHU_CLOUD_OK=1). Suben el video o el texto a un tercero: no usar con material confidencial.
 parche local 2026-12-15 (Windows): scripts/html2pptx.js, scripts/verify-video.sh, scripts/sfx-cues.sh, scripts/design-gate-hook.sh — re-aplicar desde parches-locales/ al actualizar
-NOTA-LOCAL.md: reglas propias, insertadas al tope de SKILL.md entre marcas. El programa `skill-externa` no sirve acá (el origen es la raíz del repo): se actualiza copiando el sha nuevo, renombrando la demo y aplicando los 6 parches.
-parche local 2026-12-23: scripts/ref_board.py (solo páginas públicas o imágenes; no borra archivos ajenos) y scripts/cloud/ai-review-video.py (solo https al servicio oficial) — re-aplicar desde parches-locales/
+NOTA-LOCAL.md: reglas propias, insertadas al tope de SKILL.md entre marcas. El programa `skill-externa` no sirve acá (el origen es la raíz del repo): se actualiza copiando el sha nuevo, renombrando la demo y aplicando los parches de parches-locales/.
+parche local 2026-12-23: scripts/cloud/ai-review-video.py (solo https al servicio oficial) — re-aplicar desde parches-locales/
+parche local 2026-12-24: scripts/ref_board.py arma el tablero solo con imágenes locales, sin navegador ni red (el original abre cualquier dirección); SKILL.md, SECURITY.md y references/directions.md lo dicen igual — re-aplicar desde parches-locales/

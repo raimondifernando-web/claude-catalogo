@@ -2,6 +2,7 @@
 Disparador: encadenado — lo corre scripts/controles.sh y el workflow controles.yml (Linux, Mac y Windows).
 """
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import types
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -52,38 +53,107 @@ class ArchivoDelProyecto(unittest.TestCase):
 
 
 class TableroDeReferencias(unittest.TestCase):
+    """ref_board.py arma el tablero solo con imágenes de la computadora: ninguna dirección, ningún navegador, nada de red."""
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location("ref_board_prueba", REF_BOARD)
         cls.m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.m)
 
-    def test_deja_paginas_publicas(self):
-        for u in ("https://example.com/a", "http://sub.example.com.ar", "https://93.184.216.34/x.png"):
-            self.assertTrue(self.m.permitido(u), u)
+    def correr(self, *args):
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            codigo = self.m.main([str(a) for a in args])
+        return codigo, salida.getvalue()
 
-    def test_frena_lo_interno_y_los_archivos(self):
-        for u in ("http://localhost:3000", "http://127.0.0.1", "http://127.1", "http://10.0.0.5", "http://192.168.1.1/a.png",
-                  "http://169.254.169.254/x", "http://[::1]/", "http://router.local", "file:///etc/hosts", "ftp://example.com", "no-existe.html",
-                  "http://127.0.0.1\\@example.com/", "http://127.0.0.%31/", "http://0x7f.0.0.0x1/", "http://a@127.0.0.1/", "http://2130706433/"):
-            self.assertFalse(self.m.permitido(u), u)
+    def test_ninguna_direccion_pasa(self):
+        for u in ("https://example.com/a.png", "http://127.0.0.1/a.png", "HTTP://127.0.0.1.nip.io/", "https://medium.com/@autor/nota",
+                  "https://diseño.com/", "file:///etc/hosts", "ftp://example.com/a.png", "data:image/png;base64,AAAA", "javascript:alert(1)",
+                  " https://example.com/a.png", "\\\\servidor\\carpeta\\a.png", "//servidor/carpeta/a.png", "\\/servidor/a.png", "\\\\?\\UNC\\servidor\\a.png"):
+            with self.subTest(u), mock.patch.object(Path, "resolve", side_effect=AssertionError("miró el disco o la red")):
+                with self.assertRaisesRegex(ValueError, "no abre direcciones web"):
+                    self.m.imagen_local(u)
 
-    def test_archivos_locales_solo_imagenes(self):
+    def test_rutas_raras_no_revientan(self):
+        for u in ("a" * 5000 + ".png", "https:/" + "a" * 5000, "a\0b.png", "no-existe.png", "", "."):
+            with self.subTest(u[:20]), self.assertRaises(ValueError):
+                self.m.imagen_local(u)
+
+    def test_solo_imagenes(self):
         with tempfile.TemporaryDirectory() as d:
-            for nombre, esperado in (("foto.png", True), ("FOTO.JPG", True), ("notas.txt", False), ("pagina.html", False)):
+            for nombre, esperado in (("foto.png", True), ("FOTO 2.JPG", True), ("año.webp", True), ("notas.txt", False), ("pagina.html", False), ("dibujo.svg", False)):
                 p = Path(d) / nombre
                 p.write_bytes(b"x")
-                self.assertIs(self.m.permitido(str(p)), esperado, nombre)
+                with self.subTest(nombre):
+                    if esperado:
+                        self.assertEqual(self.m.imagen_local(str(p)), p.resolve())
+                    else:
+                        self.assertRaises(ValueError, self.m.imagen_local, str(p))
 
-    def test_no_borra_un_archivo_que_ya_estaba(self):
-        falso = types.ModuleType("playwright.sync_api")   # navegador de mentira: no abre nada
-        falso.sync_playwright = mock.MagicMock()
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(sys.modules, {"playwright": types.ModuleType("playwright"), "playwright.sync_api": falso}):
+    def test_un_enlace_se_mira_por_lo_que_apunta(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "secreto.html").write_text("x", encoding="utf-8")
+            try:
+                (Path(d) / "foto.png").symlink_to(Path(d) / "secreto.html")
+            except OSError:
+                self.skipTest("esta Windows no deja crear enlaces")
+            self.assertRaises(ValueError, self.m.imagen_local, str(Path(d) / "foto.png"))
+
+    def test_no_carga_navegador_ni_red(self):
+        import ast
+        usa = set()
+        for n in ast.walk(ast.parse(REF_BOARD.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.Import):
+                usa |= {a.name.split(".")[0] for a in n.names}
+            elif isinstance(n, ast.ImportFrom):
+                usa.add(n.module.split(".")[0])
+        self.assertEqual(usa, {"argparse", "re", "sys", "pathlib", "collections", "PIL"})
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "hace falta Pillow")
+    def test_arma_el_tablero_y_no_pisa_nada_de_la_persona(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for n, tam in (("b-1.jpg", (800, 500)), ("b-2.png", (300, 2000)), ("tres.webp", (900, 900))):
+                im = Image.new("RGB", tam, "white")
+                im.paste("red", (20, 20, tam[0] // 2, tam[1] // 2))
+                im.save(d / n)
+            (d / "trampa.png").write_text("<script>location='http://127.0.0.1'</script>", encoding="utf-8")
+            Image.new("RGB", (400, 400), "black").save(d / "negra.png")
+            antes = {p.name: p.read_bytes() for p in d.iterdir()}
+            codigo, salida = self.correr(d / "b-1.jpg", d / "b-2.png", d / "tres.webp", d / "trampa.png", d / "negra.png", "https://example.com/x.png", "--out", d / "b.jpg")
+            self.assertEqual(codigo, 0, salida)
+            self.assertEqual({n: (d / n).read_bytes() for n in antes}, antes)
+            with Image.open(d / "b.jpg") as hoja:
+                self.assertEqual(hoja.width, 1500)
+                self.assertEqual(hoja.height, 20 + (1100 + 56) + (720 + 56))
+            for texto in ("no abre direcciones web", "no es una imagen que se pueda leer", "casi un solo color"):
+                self.assertIn(texto, salida)
+            self.assertEqual(self.correr(d / "b-1.jpg", "--out", d / "b-1.jpg")[0], 2)   # la salida no puede ser una de las entradas
+            self.assertEqual((d / "b-1.jpg").read_bytes(), antes["b-1.jpg"])
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "hace falta Pillow")
+    def test_una_direccion_no_llega_a_la_red_interna(self):
+        golpes = []
+
+        class Interno(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                golpes.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        s = http.server.HTTPServer(("127.0.0.1", 0), Interno)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        with tempfile.TemporaryDirectory() as d:
             previo = Path(d) / "tablero.jpg"
             previo.write_bytes(b"de otra persona")
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(self.m.main(["http://127.0.0.1/", "--out", str(previo)]), 1)
+            self.assertEqual(self.correr("http://127.0.0.1:%d/a.png" % s.server_port, "--out", previo)[0], 1)
             self.assertEqual(previo.read_bytes(), b"de otra persona")
+        self.assertEqual(golpes, [])
 
 
 class RevisionEnLaNube(unittest.TestCase):
