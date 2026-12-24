@@ -14,6 +14,8 @@
 #      que nadie avisaba, y el radar se pudrió 16 días). Lo que pide trabajo humano (rehacer un resumen de consejos, una fila
 #      de FUNCIONES.md, el orden A/B/C) no frena los datos: queda marcado en RADAR.yaml (`cambio:`) y `radar.py hoy` lo avisa en
 #      cada sesión hasta que se haga. El catálogo de modelos se arma sin reglas por modelo (`radar_modelos.py`).
+# OJO: no pausar la protección de `main` con un PR del robot encolado: GitHub lo une en el acto aunque tenga controles en rojo
+# (visto en la prueba privada del 2026-12-24). Antes: `gh pr merge <número> --disable-auto`.
 # El orden A/B/C de cada categoría NO lo toca este robot: se escribe a mano (spec §7).
 # Tampoco toca `ruteo_claude` (topes de gasto por nivel): los decide una persona. Para programar, el modelo lo elige cada
 # computadora con las medidas del día (`radar_medidas.py`); un vigente que publica este robot no se usa ahí si no está medido.
