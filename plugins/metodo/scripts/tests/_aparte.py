@@ -138,12 +138,13 @@ def repartidor(carpeta):
         with turnos:
             t0 = time.monotonic()
             try:
-                with open(carpeta / f"{n}.pantalla", "wb") as pantalla:
+                (carpeta / f"{n}.entrada").touch()   # un archivo vacío y no DEVNULL: Windows dice que DEVNULL es una terminal
+                with open(carpeta / f"{n}.pantalla", "wb") as pantalla, open(carpeta / f"{n}.entrada", "rb") as entrada:
                     with candado:
                         if cerrando.is_set():
                             return
                         p = subprocess.Popen([sys.executable, str(AQUI / "_aparte.py"), "hija", archivo, str(carpeta / f"{n}.resultado")],
-                                             stdin=subprocess.DEVNULL, stdout=pantalla, stderr=subprocess.STDOUT,
+                                             stdin=entrada, stdout=pantalla, stderr=subprocess.STDOUT,
                                              env={**os.environ, EN_LA_HIJA: "1"}, start_new_session=True)
                         vivos.add(p)
                     try:
@@ -165,14 +166,18 @@ def repartidor(carpeta):
             if not cerrando.is_set():   # sin dónde dejar el final, el paquete esperaría para siempre: cortado, da falla
                 os._exit(1)
 
+    hilos = []
     for renglon in sys.stdin:
-        threading.Thread(target=correr, args=json.loads(renglon), daemon=True).start()
+        hilos.append(threading.Thread(target=correr, args=json.loads(renglon), daemon=True))
+        hilos[-1].start()
     with candado:
         cerrando.set()
         quedan = list(vivos)
     for p in quedan:
         _matar(p)
         p.wait()
+    for h in hilos:   # que suelten sus archivos: Windows no deja borrar uno abierto
+        h.join(5)
     shutil.rmtree(carpeta, ignore_errors=True)
     sys.stdout.flush()
     os._exit(0)
@@ -306,8 +311,8 @@ _reparto = None
 def aparte(archivo):
     def load_tests(loader, tests, pattern):
         global _reparto
-        # Solo cuando corre el paquete entero: con un archivo elegido a mano, o ya adentro de la hija, las pruebas van como siempre.
-        if os.environ.get(EN_LA_HIJA) or pattern != "test*.py":
+        # Solo cuando corre el paquete entero: con archivos o pruebas elegidos a mano, o ya adentro de la hija, van como siempre.
+        if os.environ.get(EN_LA_HIJA) or pattern != "test*.py" or loader.testNamePatterns:
             return tests
         if _reparto is None:
             _reparto = Reparto()
