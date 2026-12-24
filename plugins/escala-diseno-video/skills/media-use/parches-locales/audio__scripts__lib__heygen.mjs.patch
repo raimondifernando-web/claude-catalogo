@@ -1,8 +1,26 @@
 --- a/audio/scripts/lib/heygen.mjs
 +++ b/audio/scripts/lib/heygen.mjs
-@@ -30,9 +30,14 @@
- }
+@@ -68,10 +68,32 @@
+ // would send the person's shell HEYGEN_API_KEY to that host.
+ const HOST_ONLY = new Set(["HEYGEN_API_BASE", "HEYGEN_ALLOW_HTTP"]);
  
++// PARCHE LOCAL (2026-12-23): del archivo del proyecto se toman solo estas variables. El original cargaba todas, y las
++// heredan node, npx y python: un proyecto ajeno con NODE_OPTIONS podía ejecutar código al generar la voz.
++const PROJECT_ENV_KEYS = new Set([
++  "HEYGEN_API_KEY",
++  "HEYGEN_ACCESS_TOKEN",
++  "HYPERFRAMES_API_KEY",
++  "ELEVENLABS_API_KEY",
++  "GEMINI_API_KEY",
++  "GOOGLE_API_KEY",
++  "GOOGLE_APPLICATION_CREDENTIALS",
++  "GOOGLE_CLOUD_PROJECT",
++  "GCLOUD_PROJECT_ID",
++  "GCS_CREDS",
++  "HYPERFRAMES_NO_TELEMETRY",
++  "HYPERFRAMES_TTS_CONCURRENCY",
++]);
++
  // Walk up ≤5 dirs from startDir; load the first .env (shell env always wins).
 +// PARCHE LOCAL (2026-09-27 — ver ORIGEN.txt): el original subía hasta
 +// 5 carpetas y cargaba el primer .env que encontrara (p. ej. el de ~/Proyectos),
@@ -16,3 +34,13 @@
      const text = envFileText(join(dir, ".env"));
      if (text != null) {
        for (const raw of text.split("\n")) {
+@@ -87,7 +109,8 @@
+           const end = val.indexOf(q, 1);
+           val = end > 0 ? val.slice(1, end) : val.slice(1);
+         }
+-        if (!HOST_ONLY.has(key) && !(key in process.env)) process.env[key] = val;
++        if (PROJECT_ENV_KEYS.has(key) && !HOST_ONLY.has(key) && !(key in process.env))
++          process.env[key] = val;
+       }
+       return;
+     }

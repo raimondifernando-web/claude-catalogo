@@ -1,5 +1,3 @@
-diff --git a/scripts/verify-video.sh b/scripts/verify-video.sh
-index e3541df..7d5733f 100755
 --- a/scripts/verify-video.sh
 +++ b/scripts/verify-video.sh
 @@ -10,6 +10,8 @@

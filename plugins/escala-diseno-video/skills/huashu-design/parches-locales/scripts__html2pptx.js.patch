@@ -1,5 +1,3 @@
-diff --git a/scripts/html2pptx.js b/scripts/html2pptx.js
-index f794cf1..adbec79 100644
 --- a/scripts/html2pptx.js
 +++ b/scripts/html2pptx.js
 @@ -10,6 +10,7 @@
@@ -10,7 +8,7 @@ index f794cf1..adbec79 100644
  const { chromium } = require('playwright');
  
  // ---- 单位换算常量 ----
-@@ -804,7 +805,8 @@ function extractPageDataInBrowser() {
+@@ -804,7 +805,8 @@
  // ============================================================================
  
  function stripFileProtocol(p) {
@@ -20,7 +18,7 @@ index f794cf1..adbec79 100644
  }
  
  function previewTextOf(el) {
-@@ -933,7 +935,7 @@ module.exports = async function html2pptx(htmlFile, pres, options) {
+@@ -933,7 +935,7 @@
      if (process.platform === 'darwin') launchOptions.channel = 'chrome';
      browser = await chromium.launch(launchOptions);
      const page = await browser.newPage();

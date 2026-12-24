@@ -1,5 +1,3 @@
-diff --git a/scripts/design-gate-hook.sh b/scripts/design-gate-hook.sh
-index 0925cfd..42a380e 100755
 --- a/scripts/design-gate-hook.sh
 +++ b/scripts/design-gate-hook.sh
 @@ -16,6 +16,8 @@
