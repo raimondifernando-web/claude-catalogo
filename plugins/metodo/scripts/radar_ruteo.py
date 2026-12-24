@@ -11,6 +11,7 @@ verificó»), herramientas.txt («nombre | tipo | filas», nombre tal cual el ra
 """
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -219,7 +220,8 @@ def nivel_de(base, si, subir=False):
 def modelo_de(radar, ia, nivel):
     """Modelo de la IA para ese nivel según `ruteo_claude.niveles`; '—' si no hay dato."""
     tabla = (_conf(radar).get("niveles") or {}).get(ia) or {}
-    return str(tabla.get(nivel) or "—")
+    m = str(tabla.get(nivel) or "—")
+    return m if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:-]{0,80}", m) else "—"     # el radar se baja de internet
 
 
 # --------------------------------------------------------------------------- #
@@ -358,20 +360,17 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     elegida = medida = None
     m = None
     if cands and e.get("medida"):
+        todas = {p["herramienta"] for p in cands}   # lo delicado (N3) no mira el cupo, salvo que esté agotado
+        sin_escasez = {x for x in todas if cupos[x]["estado"] != "escasea"}
+        confirmadas = {x for x in sin_escasez if cupos[x]["estado"] != "sin_dato"}   # «sin dato» queda de reserva
         try:
             m = RMED.medidas_para(R, radar, e, base)
+            medida = RMED.elegir(m, nivel, todas if nivel == "N3" else (confirmadas or sin_escasez or todas)) if m else None
         except Exception:
-            m = None   # un archivo de medidas roto nunca frena el ruteo
-        if m is None:
-            avisos.append("sin medidas por esfuerzo: orden del radar")
-        else:
-            avisos += m["avisos"]
-            todas = {p["herramienta"] for p in cands}   # lo delicado (N3) no mira el cupo, salvo que esté agotado
-            sin_escasez = {x for x in todas if cupos[x]["estado"] != "escasea"}
-            confirmadas = {x for x in sin_escasez if cupos[x]["estado"] != "sin_dato"}   # «sin dato» queda de reserva
-            medida = RMED.elegir(m, nivel, todas if nivel == "N3" else (confirmadas or sin_escasez or todas))
-            if medida is None:
-                avisos.append("sin medida que alcance entre las IA con cupo: orden del radar")
+            m = medida = None   # un archivo de medidas roto nunca frena el ruteo
+        avisos += m["avisos"] if m else ["sin medidas por esfuerzo: orden del radar"]
+        if m and medida is None:
+            avisos.append("sin medida que alcance entre las IA con cupo: orden del radar")
     if medida is not None:
         elegida = next(p for p in cands if p["herramienta"] == medida["ia"])
         if cupos[medida["ia"]]["estado"] == "escasea":

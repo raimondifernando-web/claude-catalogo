@@ -105,6 +105,15 @@ class Regla(unittest.TestCase):
         self.assertEqual(gana, {"claude", "gpt"})
 
 
+    def test_una_fuente_rara_no_traba_ni_pisa_lo_bueno(self):
+        self.assertIsNone(M.partir_nombre("GPT" + " " * 300000 + "x"))
+        self.assertIsNone(M._num(10 ** 400))
+        muchas = [fila("x-%d" % i, i, i + 1) for i in range(2000)] + [fila("x-1", 1, 2)] * 2000
+        self.assertEqual(len(M._filas_sanas(muchas)), M.MAX_FILAS)
+        with self.assertRaises(ValueError):
+            M._tabla(lambda url: {"rows": [{"row": {}}] * 101}, "agent")
+
+
 class Ruteo(Base):
     def setUp(self):
         super().setUp()
@@ -169,6 +178,21 @@ class Ruteo(Base):
         d = json.loads((self.m / "radar" / "medidas.json").read_text(encoding="utf-8"))["filas"]["code"]
         self.assertFalse([f for f in M.usables(R, self.radar, d) if "opus" in f["modelo"]])
         self.assertIsNone(M.ID_OK.fullmatch("gpt-6\n"))
+
+    def test_una_fecha_futura_no_reemplaza_a_la_medida_buena(self):
+        antes = (self.m / "radar" / "medidas.json").read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            M.actualizar(R, self.radar, fuente(fecha="2099-01-01"), self.m)
+        self.assertEqual((self.m / "radar" / "medidas.json").read_text(encoding="utf-8"), antes)
+
+    def test_una_lista_rara_de_codex_es_como_no_tenerla(self):
+        (self.conf / "codex").mkdir()
+        (self.conf / "codex" / "models_cache.json").write_text('{"models": null}', encoding="utf-8")
+        self.assertIsNone(M.modelos_codex())
+
+    def test_una_lectura_rota_avisa(self):
+        (self.m / "radar" / "lecturas.json").write_text("{rota", encoding="utf-8")
+        self.assertIn("lecturas.json no se puede leer", self.correr("implementar", "--si", "1")["avisos"])
 
     def test_privacidad_manda_sobre_la_medida(self):
         self.escribir("no-entrena.txt", "Claude Code | 2026-12-01 | cuenta\n")
