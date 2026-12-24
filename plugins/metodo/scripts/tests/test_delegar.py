@@ -294,7 +294,7 @@ class TestAdaptadores(BaseDelegar):
         self.assertIn("Todo al día ✓", out)
 
         args = json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
-        esperado = ["exec", "-C", str(repo), "--sandbox", "workspace-write", "-"]
+        esperado = ["exec", "-c", 'approval_policy="never"', "-C", str(repo), "--sandbox", "workspace-write", "-"]
         self.assertEqual(args, esperado)
 
         stdin = (self.tmp / "codex_stdin.txt").read_text(encoding="utf-8")
@@ -381,14 +381,14 @@ class TestModeloYEsfuerzo(BaseDelegar):
     def test_sin_flags_codex_queda_igual(self):
         repo = self.crear_repo_git("repo-m0")
         self.assertEqual(self.correr("desarrollo", str(repo), "x")[0], 0)
-        self.assertEqual(self.args_codex(), ["exec", "-C", str(repo), "--sandbox", "workspace-write", "-"])
+        self.assertEqual(self.args_codex(), ["exec", "-c", 'approval_policy="never"', "-C", str(repo), "--sandbox", "workspace-write", "-"])
 
     def test_codex_recibe_modelo_y_esfuerzo(self):
         self.cache_codex()
         repo = self.crear_repo_git("repo-m1")
         cod, out, err = self.correr("desarrollo", str(repo), "x", "--modelo", "gpt-6-sol", "--esfuerzo", "high")
         self.assertEqual(cod, 0, err)
-        self.assertEqual(self.args_codex(), ["exec", "-m", "gpt-6-sol", "-c", 'model_reasoning_effort="high"',
+        self.assertEqual(self.args_codex(), ["exec", "-c", 'approval_policy="never"', "-m", "gpt-6-sol", "-c", 'model_reasoning_effort="high"',
                                              "-C", str(repo), "--sandbox", "workspace-write", "-"])
 
     def test_codex_modelo_inexistente_no_se_lanza_y_lista_los_que_hay(self):
@@ -455,7 +455,7 @@ class TestRevisar(BaseDelegar):
         self.assertNotIn("── Cambios (revisalos y corré los tests) ──", out)
 
         args = json.loads((self.tmp / "codex_args.json").read_text(encoding="utf-8"))
-        esperado = ["exec", "-C", str(repo_sucio), "--sandbox", "read-only", "-"]
+        esperado = ["exec", "-c", 'approval_policy="never"', "-C", str(repo_sucio), "--sandbox", "read-only", "-"]
         self.assertEqual(args, esperado)
 
     def test_antigravity_que_pidio_login_no_se_lanza_75(self):

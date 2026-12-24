@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bloquear-secretos.py — freno PreToolUse de Bash, Read y Grep: frena lo que MUESTRA el valor de un secreto
+"""bloquear-secretos.py — freno PreToolUse de Bash, Read y Grep, y PreSkillShellCommand (lo que una skill ejecuta al cargarse): frena lo que MUESTRA el valor de un secreto
 (contraseña, llave, token) en pantalla, donde quedaría guardado en el historial de la sesión, y los comandos que
 MANDAN un archivo de secretos a otra máquina (curl -d @.env).
 
@@ -1282,6 +1282,7 @@ def preguntar(ti, motivos):
 
 
 def main():
+    data = None
     try:
         data = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()))
         herramienta = data.get("tool_name")
@@ -1306,6 +1307,10 @@ def main():
         else:
             return 0
     except Exception:
+        # Lo que una skill ejecuta al cargarse nadie lo vio antes: si el freno se rompe, ese comando no corre.
+        if isinstance(data, dict) and data.get("hook_event_name") == "PreSkillShellCommand":
+            sys.stderr.write("El freno de contraseñas falló al revisar este comando de la skill, así que no se ejecutó.\n")
+            return 2
         return 0
     if not razones:
         return 0

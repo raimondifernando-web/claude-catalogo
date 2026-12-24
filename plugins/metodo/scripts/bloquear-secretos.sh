@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bloquear-secretos.sh — lanza el freno anti-secretos (hook PreToolUse de Bash, Read y Grep).
+# bloquear-secretos.sh — lanza el freno anti-secretos (hook PreToolUse de Bash, Read y Grep, y PreSkillShellCommand).
 # Busca python3 de forma robusta y pasa la entrada, la salida y el código de salida tal cual (el 2 es el que frena).
 # Si no hay python o falta el programa, deja pasar (no rompe nada y nunca devuelve un 2 por error) y AVISA UNA VEZ por
 # sesión con JSON por la salida estándar: «systemMessage» lo ve la persona y «additionalContext», Claude.
