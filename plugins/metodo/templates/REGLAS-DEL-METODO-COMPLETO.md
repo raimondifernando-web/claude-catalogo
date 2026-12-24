@@ -135,7 +135,7 @@ Es conducta general, como las 1-10; va numerada al final para no cambiarles el n
     y las tres preguntas, y el tema suma un control; (8) si falla la IA (cupo, límite), repetí el ruteo con `--sin
     <IA>`: otra IA, mismo nivel; si falla el resultado, repetilo con `--subir` y el error a la vista; máximo 2
     subidas, después parás e informás. Para mandar trabajo a otra IA usá `delegar.py <categoría del radar>
-    <carpeta-del-repo> <pedido.txt> --archivo` (`--revisar` solo lee): se niega en carpetas sensibles y avisa si hay
+    <carpeta-del-repo> <pedido.txt> --archivo --modelo <el del Ruteo> --esfuerzo <el del Ruteo>` (`--revisar` solo lee): se niega en carpetas sensibles y avisa si hay
     planillas con datos de personas; la primera vez pide `delegar.py --aceptar`, que corre la persona: el código del
     repo viaja a otra empresa y los planes gratuitos pueden entrenar con lo enviado, así que nunca con claves ni datos
     de personas sin «no entrenar» registrado. Un cupo sin usar es plata tirada.

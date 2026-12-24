@@ -676,5 +676,24 @@ class TestRevisionSeguridad2(Base):
         mod.normalizar_citas("[a](https://x.com/" + "a" * 50000, {})
         self.assertLess(time.time() - t0, 5)
 
+
+@unittest.skipIf(os.name == "nt", "usa un uname falso de bash")
+class AvisoFueraDeMac(unittest.TestCase):
+    def test_se_dice_una_sola_vez_y_no_en_cada_apertura(self):
+        with tempfile.TemporaryDirectory() as d:
+            u = os.path.join(d, "uname")
+            with open(u, "w") as f:
+                f.write("#!/bin/sh\necho MINGW64_NT\n")
+            os.chmod(u, 0o755)
+            env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], CLAUDE_CONFIG_DIR=os.path.join(d, "cfg"))
+            clave = os.path.join(AQUI, "..", "perplexity-clave")
+            sal = [subprocess.run(["bash", clave, "--aviso"], env=env, capture_output=True, text=True, encoding="utf-8") for _ in range(2)]
+            self.assertIn("Falta: una Mac", sal[0].stdout)
+            self.assertEqual([sal[1].stdout, sal[0].returncode, sal[1].returncode], ["", 0, 0])
+            a_mano = subprocess.run(["bash", clave], env=env, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(a_mano.returncode, 1)
+            self.assertIn("Falta: una Mac", a_mano.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

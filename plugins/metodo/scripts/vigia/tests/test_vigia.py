@@ -319,6 +319,41 @@ class TestDetector(ConHomeTemporal):
         # Un host caído no se vuelve a probar en la misma corrida.
         self.assertLessEqual(len(opener.urls), 2)
 
+    def test_sin_github_no_cuenta_aunque_otro_sitio_responda(self):
+        # 2026-12-21: npm respondió, GitHub no, y la semana quedó como hecha sin mirar ninguna copia.
+        self.fixtures_completas()
+        respuestas = {u: (urllib.error.URLError("sin conexión") if u.startswith(GH) else v) for u, v in respuestas_completas().items()}
+        self.correr(opener=OpenerFalso(respuestas))
+        e = self.estado()
+        self.assertEqual(e["estado"], "degradado")
+        self.assertTrue(any("GitHub no respondió" in d for d in e["degradado"]), e["degradado"])
+        self.assertIsNone(e["ultima_corrida"])
+        self.assertIsNotNone(e["ultimo_intento"])
+
+    def test_github_que_contesta_sin_servir_tampoco_cuenta(self):
+        self.fixtures_completas()
+        for cod in (503, 429):
+            r = {u: (urllib.error.HTTPError(u, cod, "x", {}, None) if u.startswith(GH) else v) for u, v in respuestas_completas().items()}
+            self.correr(opener=OpenerFalso(r))
+            self.assertIsNone(self.estado()["ultima_corrida"], cod)
+
+    def test_un_5xx_suelto_de_github_si_cuenta(self):
+        self.fixtures_completas()
+        r = respuestas_completas()
+        u = next(x for x in r if x.startswith(GH))
+        r[u] = urllib.error.HTTPError(u, 502, "x", {}, None)
+        self.correr(opener=OpenerFalso(r))
+        self.assertIsNotNone(self.estado()["ultima_corrida"])
+
+    def test_gh_con_corte_o_5xx(self):
+        for err, caido, fallo in (("net/http: TLS handshake timeout", True, False), ("gh: Bad Gateway (HTTP 502)", False, True),
+                                  ("API rate limit exceeded", False, True), ("gh: Not Found (HTTP 404)", False, False)):
+            red = vigia.Red()
+            with mock.patch.object(vigia, "_run", return_value=subprocess.CompletedProcess([], 1, "", err)):
+                with self.assertRaises(Exception):
+                    vigia.ClienteGitHub(red, "gh").api("repos/a/b")
+            self.assertEqual((red.github_caido, red.github_fallo), (caido, fallo), err)
+
     def test_red_parcial_si_cuenta(self):
         self.fixtures_completas()
         respuestas = respuestas_completas()
@@ -1245,10 +1280,17 @@ class TestCatalogoCompartido(unittest.TestCase):
         self.assertEqual(self.degradado, [])
 
     def test_fijada_en_el_head_esta_al_dia_sin_mas_pedidos(self):
-        self.correr_fuente([self.linea("todo", f"github:{REPO}@{SHA_F[:7]}"), self.linea("s1", f"github:{REPO}//skills/s1@{SHA_F}")],
-                           self.head())
+        self.correr_fuente([self.linea("todo", f"github:{REPO}@{SHA_F[:7]}")], self.head())
         self.assertEqual(self.novedades, {})
         self.assertEqual(self.opener.urls, [GH + f"repos/{REPO}/commits/HEAD"])
+
+    def test_fijada_en_el_head_con_ruta_se_comprueba_que_exista(self):
+        r = {**self.head(), **self.arbol(SHA_F, {"skills/s1": T1})}
+        self.correr_fuente([self.linea("s1", f"github:{REPO}//skills/s1@{SHA_F[:7]}"), self.linea("mal", f"github:{REPO}//skills/mal@{SHA_F}")], r)
+        self.assertEqual(self.tipos(), {f"origen-perdido:pieza:mal@{SHA_F}": "origen-perdido"})
+        self.assertEqual(self.base["pieza:s1"]["resultado"], "al-dia")
+        self.assertEqual(self.degradado, [])
+        self.assertEqual(len(self.opener.urls), 2)  # HEAD + un solo árbol para las dos
 
     def test_lo_guardado_con_el_esquema_viejo_se_recalcula(self):
         # la versión anterior guardaba como sha del ref el sha del COMMIT (el `.sha` de git/trees)

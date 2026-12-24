@@ -4,6 +4,7 @@ description: "Especialista en automatizar los procesos de tu empresa o estudio. 
 model: sonnet
 skills:
   - n8n-workflow-patterns
+disallowedTools: Agent, Task
 ---
 
 # Automation Architect
