@@ -1,6 +1,6 @@
 # Radar de modelos
 
-> Generado desde `RADAR.yaml` (`radar.py md`). No se edita a mano. Última actualización: **2026-12-22**.
+> Generado desde `RADAR.yaml` (`radar.py md`). No se edita a mano. Última actualización: **2026-12-24**.
 > `[a verificar]` = dato de la investigación que todavía no se leyó de primera mano.
 
 Para elegir: `radar.py elegir <categoría>`; si falta el plan A te devuelve el B o el C.
@@ -152,7 +152,7 @@ Orden PROVISORIO: hay 2 fuentes independientes, pero no todos los planes se apoy
 | B | Codex (OpenAI, GPT-6.1 Sol) [a verificar] | A VERIFICAR. GPT-6.1 Sol saca 86,0% en MMMU-Pro, casi igual que Gemini 3.8 Flash (85,6%), pero es 29.º en Arena visión (1288). | sí |  |
 | C | Antigravity (Google, Gemini 3.8 Flash) [a verificar] | A VERIFICAR. Arena visión lo pone 7.º (1315), 22 puestos sobre Codex, mientras MMMU-Pro los muestra empatados. Si una segunda fuente lo confirma, pasa a plan B. Gratis, como alternativa. | no | En el plan gratis Google usa lo que mandás para mejorar sus productos: sin código privado ni datos de clientes. |
 
-Ranking (Arena (dataset en Hugging Face), 2026-10-29): 1. Claude Fable 5 (High); 2. Claude Opus 5.5 (High); 3. Claude Opus 5 (High); 4. Claude Fable 5.1 (Max); 5. Claude Opus 4.7
+Ranking (Arena (dataset en Hugging Face), 2026-12-24): 1. GPT-6.3 Astra (Max); 2. Claude Fable 5 (High); 3. Claude Fable 5.1 (Max); 4. Claude Opus 5.5 (High); 5. Muse Wonder (Max)
 
 ## Video
 
