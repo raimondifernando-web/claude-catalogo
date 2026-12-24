@@ -13,7 +13,7 @@
 #     puede apagar su propio control, y el secreto nunca está donde corre código del PR;
 #   - el código del PR se TRAE para leerlo (git diff / git show / git cat-file), nunca se ejecuta ni se instala nada;
 #   - número de PR, commits, título, descripción y etiquetas entran por variables de entorno, jamás en el código;
-#   - permisos: solo leer el repositorio;
+#   - permisos: solo leer el repositorio (salvo `anotar-resultado`, que solo escribe el resultado y no trae código);
 #   - `workflow_dispatch` existe para el robot del radar (sus PR no disparan eventos); sin PR no hay etiqueta: si
 #     toca la zona sensible, falla.
 name: zona-sensible

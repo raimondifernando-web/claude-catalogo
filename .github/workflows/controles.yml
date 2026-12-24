@@ -2,7 +2,8 @@
 # Decisión del dueño (2026-10-14): «reemplazá mi OK para unir a main por controles automáticos». Toda unión a `main`
 # va por PR; este check corre las pruebas (scripts/controles.sh) y la sesión une con `gh pr merge --auto`: GitHub
 # espera a que pasen este check y `zona-sensible` y recién ahí une. Lo que entra a `main` llega a los clientes
-# 48 h después por la rama `estable` (estable.yml), así que un error tiene tiempo de verse y revertirse.
+# 48 h después por la rama `estable` (estable.yml), así que un error tiene tiempo de verse y revertirse. Excepción: los datos
+# del radar (RADAR.yaml, MODELOS.json) se bajan de `main` en el día.
 #
 # Desde 2026-11-10 (C271b; análisis en Tech/docs/2026-11-10-pruebas-obligatorias-catalogo.md) `controles` es el JOB
 # RESUMEN, el único nombre que exige el ruleset. Siempre corre (no depende de `paths:`: un check obligatorio de un

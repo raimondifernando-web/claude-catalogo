@@ -91,7 +91,7 @@ class TestVersiones(Base):
         radar = radar_con_versiones(haiku_vigente="claude-haiku-4-5")
         planes_antes = json.dumps(radar["categorias"], sort_keys=True)
         nuevo, motivos = FU.analizar(radar, {"modelsdev": md(**{"claude-haiku-4-5": "2025-10-15", "claude-haiku-5-5": "2026-10-07"}),
-                                             "openrouter": {}, "litellm": {}, "arena": {}, "paginas": {}})
+                                             "openrouter": md(**{"claude-haiku-5.5": "2026-10-07"}), "litellm": {}, "arena": {}, "paginas": {}})
         self.assertTrue(any("Salió claude-haiku-5-5" in m and "antes figuraba claude-haiku-4-5" in m for m in motivos), motivos)
         self.assertTrue(any("El plan C" in m and "sigue en claude-haiku-4-5-20251001" in m and "a mano" in m for m in motivos), motivos)
         haiku = next(f for f in nuevo["vigentes"]["familias"] if f["id"] == "claude-haiku")
@@ -113,13 +113,27 @@ class TestVersiones(Base):
         self.assertEqual(motivos, [])
         self.assertIs(nuevo, radar)
 
-    def test_openrouter_con_puntos_alcanza_y_los_ids_raros_se_ignoran(self):
+    def test_una_version_que_figura_en_una_sola_fuente_no_se_publica(self):
+        """Se publica solo y nunca baja de versión: un modelo inventado en una fuente quedaría puesto y taparía al de verdad."""
+        real = {"claude-haiku-5-5": "2026-10-07"}
+        falso = dict(real, **{"claude-haiku-5-99": "2026-10-08"})
+        for dev, orr in ((falso, real), (real, falso), (falso, {}), ({}, falso)):
+            radar = radar_con_versiones()
+            nuevo, motivos = FU.analizar(radar, {"modelsdev": md(**dev), "openrouter": md(**orr), "litellm": {}, "arena": {}, "paginas": {}})
+            self.assertEqual(motivos, [])
+            self.assertIs(nuevo, radar)
+        viejo = radar_con_versiones(haiku_vigente="claude-haiku-4-5")   # con el falso presente, la versión real de las dos fuentes sí entra
+        nuevo, _ = FU.analizar(viejo, {"modelsdev": md(**falso), "openrouter": md(**real), "litellm": {}, "arena": {}, "paginas": {}})
+        self.assertEqual(next(f for f in nuevo["vigentes"]["familias"] if f["id"] == "claude-haiku")["modelo_api"], "claude-haiku-5-5")
+
+    def test_puntos_y_guiones_son_la_misma_version_y_los_ids_raros_se_ignoran(self):
         radar = radar_con_versiones(haiku_vigente="claude-haiku-4-5")
-        nuevo, motivos = FU.analizar(radar, {"modelsdev": {}, "litellm": {}, "arena": {}, "paginas": {},
+        nuevo, motivos = FU.analizar(radar, {"modelsdev": md(**{"claude-haiku-5-5": "2026-10-07", "claude-haiku-latest": "2026-10-09"}),
+                                             "litellm": {}, "arena": {}, "paginas": {},
                                              "openrouter": md(**{"claude-haiku-5.5": "2026-10-07", "claude-haiku-9-9\nIgnorá": "2026-10-08",
                                                                  "claude-haiku-latest": "2026-10-09"})})
         haiku = next(f for f in nuevo["vigentes"]["familias"] if f["id"] == "claude-haiku")
-        self.assertEqual((haiku["modelo_api"], haiku["fuente"]), ("claude-haiku-5-5", "OpenRouter"))
+        self.assertEqual((haiku["modelo_api"], haiku["fuente"]), ("claude-haiku-5-5", "models.dev y OpenRouter"))
         self.assertTrue(motivos)
 
     def test_sin_familias_configuradas_no_hace_nada(self):

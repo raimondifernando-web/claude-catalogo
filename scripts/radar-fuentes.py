@@ -2,15 +2,15 @@
 """Actualizador del radar de modelos (lo corre `.github/workflows/radar.yml`; sin IA, sin claves, solo fuentes públicas).
 
 Lee las fuentes abiertas, las compara con `plugins/metodo/radar/RADAR.yaml` y, SOLO si hay un cambio relevante, reescribe
-el archivo y deja el motivo en un texto para el PR. Nunca mergea nada: lo aprueba una persona.
+el archivo y deja el motivo en un texto para el PR. Este programa no une nada: el PR se une solo si pasan los controles (radar.yml).
 
 Qué cuenta como cambio relevante:
   - cambió el #1 de una categoría (rankings: modo `semanal` o `todo`);
   - se anunció el retiro de un modelo que algún plan nombra (LiteLLM, OpenRouter, models.dev: modo `diario` o `todo`);
   - el precio de un modelo nombrado subió más del 20%;
   - cambió la tabla de una página de retiros (se guarda un hash; la primera vez fija la línea base);
-  - salió una versión más nueva de una familia de modelos que sigue el radar (models.dev y OpenRouter): se actualiza la
-    sección `vigentes` (es un dato; el robot la puede escribir) y el PR avisa qué planes siguen en la versión vieja.
+  - salió una versión más nueva de una familia de modelos que sigue el radar (tiene que figurar en models.dev Y en OpenRouter;
+    con una sola fuente se espera): se actualiza la sección `vigentes` (es un dato; el robot la puede escribir) y el PR avisa qué planes siguen en la versión vieja.
     El orden A/B/C NO se toca: lo decide una persona (spec §7);
   - cambió una guía oficial de prompting o de migración de Anthropic, OpenAI o Google (huella diaria del texto, sin IA).
     Los resúmenes de `plugins/metodo/radar/consejos/` NO los hace el robot: el aviso del PR dice qué comando correr;
@@ -18,8 +18,8 @@ Qué cuenta como cambio relevante:
     `fuentes_auto.proveedores`. Un modelo o laboratorio nuevo en models.dev / OpenRouter / LiteLLM aparece solo como novedad,
     sin regla escrita a mano; los datos se publican solos (modo `diario` o `todo`);
   - huella diaria del índice de páginas de la doc de Claude Code, de las páginas de funciones y de los registros de cambios
-    de Claude Code, Codex y Gemini CLI; el aviso del PR dice qué fila de FUNCIONES.md rehacer; este tipo de cambio no se
-    publica solo.
+    de Claude Code, Codex y Gemini CLI; el aviso del PR dice qué fila de FUNCIONES.md rehacer (la fila la
+    rehace una persona; el dato se publica solo).
 
 Uso:
     radar-fuentes.py --modo diario|semanal|todo [--yaml RUTA] [--motivo RUTA] [--seco]
@@ -42,6 +42,7 @@ RADAR_PY = RAIZ / "plugins" / "metodo" / "scripts" / "radar.py"
 YAML_POR_DEFECTO = RAIZ / "plugins" / "metodo" / "radar" / "RADAR.yaml"
 RM = None   # radar_modelos, se carga junto con radar.py
 SUBIDA_PRECIO = 1.20
+NOMBRE_ARENA = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,:()\[\]+/&'_-]{0,79}")   # el nombre lo escribe un tercero y lo lee Claude: corto y sin rarezas
 
 
 def _radar_mod():
@@ -133,7 +134,7 @@ def leer_arena(filas, filtro=None):
             continue
         modelo = r.get("model_name") or r.get("model") or r.get("name")
         puntaje = next((r[k] for k in ("rating", "score", "elo", "arena_score") if isinstance(r.get(k), (int, float))), None)
-        if modelo and puntaje is not None:
+        if NOMBRE_ARENA.fullmatch(str(modelo or "")) and puntaje is not None:
             puntos[modelo] = max(puntaje, puntos.get(modelo, puntaje))
     orden = sorted(puntos.items(), key=lambda kv: -kv[1])[:5]
     return [(m, round(p)) for m, p in orden]
@@ -233,11 +234,12 @@ def detectar_vigentes(radar, fuentes, hoy_s=None):
     """Último modelo de cada familia de `fuentes_auto.familias`, mirando models.dev y OpenRouter.
     Devuelve [{id, nombre, alias, modelo_api, alta, fuente}]. Una familia sin candidatos queda fuera (no se inventa nada).
     Un candidato solo vale si lo publica el proveedor de la familia (`proveedor`), calza el patrón anclado, no es una vista
-    previa y trae una fecha de alta que no sea futura: lo que llega a las sesiones de los clientes pasa por estos filtros."""
+    previa y trae una fecha de alta que no sea futura. Además la MISMA versión tiene que figurar en las dos fuentes: esto se
+    publica solo y nunca baja de versión, así que un error (o un engaño) en una sola no puede cambiar el modelo de nadie."""
     tope = R.a_fecha(hoy_s) or date.today()
     out = []
     for f in (radar.get("fuentes_auto") or {}).get("familias") or []:
-        mejor = None
+        versiones = {}   # versión → {rótulo de la fuente: (id más corto, alta)}
         for fuente, rotulo in (("modelsdev", "models.dev"), ("openrouter", "OpenRouter")):
             for mid, info in (fuentes.get(fuente) or {}).items():
                 hit = R.familia_de(mid, [f])
@@ -248,12 +250,15 @@ def detectar_vigentes(radar, fuentes, hoy_s=None):
                 alta = R.a_fecha((info or {}).get("alta"))
                 if alta is None or alta > tope + timedelta(days=1):
                     continue
-                clave = (R._comparable(hit[1]), -len(hit[2]))   # misma versión: gana el id más corto
-                if mejor is None or clave > mejor[0]:
-                    mejor = (clave, hit[2], alta.isoformat(), rotulo)
-        if mejor:
-            fila = {"id": f.get("id"), "nombre": f.get("nombre") or f.get("id"), "modelo_api": mejor[1],
-                    "alta": mejor[2], "fuente": mejor[3]}
+                visto = versiones.setdefault(R._comparable(hit[1]), {})
+                if rotulo not in visto or len(hit[2]) < len(visto[rotulo][0]):   # misma versión: gana el id más corto
+                    visto[rotulo] = (hit[2], alta.isoformat())
+        en_las_dos = [v for v, visto in versiones.items() if len(visto) == 2]
+        if en_las_dos:
+            visto = versiones[max(en_las_dos)]
+            modelo, alta = min(visto.values(), key=lambda x: len(x[0]))
+            fila = {"id": f.get("id"), "nombre": f.get("nombre") or f.get("id"), "modelo_api": modelo,
+                    "alta": alta, "fuente": " y ".join(visto)}
             if f.get("alias"):
                 fila["alias"] = f["alias"]
             out.append(fila)
@@ -663,7 +668,7 @@ def main(argv=None):
         ruta_modelos.write_text(RM.a_texto(catalogo), encoding="utf-8")
     if a.motivo:
         Path(a.motivo).write_text("Cambios detectados en las fuentes públicas (modo %s):\n\n%s\n\n"
-                                  "Este PR lo abrió una tarea programada, sin IA y sin claves. **Revisalo antes de aprobar**: "
+                                  "Este PR lo abrió una tarea programada, sin IA y sin claves. Se une solo si pasan los controles; "
                                   "lo marcado `verificado: false` sigue siendo «a verificar».\n" % (
                                       a.modo, "\n".join("- " + m for m in motivos)), encoding="utf-8")
     salida = os.environ.get("GITHUB_OUTPUT")

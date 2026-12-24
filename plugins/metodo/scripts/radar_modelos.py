@@ -97,6 +97,14 @@ def _texto(v, largo=240):
     return re.sub(r"\s+", " ", s).strip()[:largo] or None
 
 
+ID_SANO = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .:@+/()_-]{0,99}")
+
+
+def _id_sano(v):
+    """El id lo escribe un tercero y termina en lo que lee Claude: uno con saltos de línea, símbolos raros o larguísimo no entra."""
+    return bool(ID_SANO.fullmatch(str(v or "")))
+
+
 def _lista_a_texto(v):
     if isinstance(v, (list, tuple)):
         v = ",".join(str(x) for x in v)
@@ -124,7 +132,7 @@ def desde_modelsdev(datos, prov):
         entrada = (datos or {}).get(pid)
         modelos = entrada.get("models") if isinstance(entrada, dict) else None
         for mid, m in (modelos or {}).items():
-            if not isinstance(m, dict):
+            if not isinstance(m, dict) or not _id_sano(mid):
                 continue
             if "/" in str(mid) and str(mid).split("/")[0] not in ids:
                 continue   # modelos de otro laboratorio que este proveedor solo revende: viven en el catálogo de su dueño
@@ -156,7 +164,7 @@ def desde_openrouter(datos, prov):
     for m in (datos or {}).get("data", []) if isinstance(datos, dict) else []:
         mid = str(m.get("id", ""))
         pref, _, resto = mid.partition("/")
-        if pref.lower() not in prefijos or not resto or ":" in resto:
+        if pref.lower() not in prefijos or not _id_sano(resto) or ":" in resto:
             continue   # «:batch», «:free», «:thinking» son variantes de venta del mismo modelo, no modelos
         pr = m.get("pricing") or {}
         arq = m.get("architecture") or {}
@@ -182,6 +190,8 @@ def desde_litellm(datos, prov):
         if not isinstance(v, dict) or not any(str(nombre).lower().startswith(p) for p in prefijos):
             continue
         mid = str(nombre).split("/", 1)[1]
+        if not _id_sano(mid):
+            continue
         modo = str(v.get("mode") or "")
         r = {"id": mid, "nombre": _texto(mid, 80), "tipo": _tipo(modo or None), "retiro": _fecha(v.get("deprecation_date")),
              "contexto": _num(v.get("max_input_tokens")), "salida_max": _num(v.get("max_output_tokens")),
@@ -210,7 +220,7 @@ def nombres_de_doc(texto, patron):
     vistos, out = set(), []
     for n in rx.findall(texto or ""):
         n = _texto(n, 80)
-        if n and _clave(n) not in vistos:
+        if _id_sano(n) and _clave(n) not in vistos:
             vistos.add(_clave(n))
             out.append(n)
     return out
