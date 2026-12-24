@@ -1,6 +1,6 @@
 # RADAR.yaml — qué IA usar para cada cosa, con plan A, B y C. Lo lee `scripts/radar.py`.
 # Lo mantiene un PR automático (.github/workflows/radar.yml) que una persona aprueba; el RADAR.md se genera con `radar.py md`.
-actualizado: 2026-12-22
+actualizado: 2026-12-24
 nota: "Datos iniciales de docs/specs/INVESTIGACION-radar-de-modelos.md. Lo marcado verificado: false es «a verificar»: abrí la fuente antes de usar una cifra textual. Orden A/B/C revisado a mano el 2026-12-22 contra Arena, Artificial Analysis y otras fuentes independientes; cada plan trae su evidencia."
 vigentes:
   actualizado: 2026-12-22
@@ -397,11 +397,11 @@ ruteo_claude:
       - max
       - claude-fable
     programas:
-      - empieza: "claude-"
+      - empieza: claude-
         ia: Claude Code
-      - empieza: "gpt-"
+      - empieza: gpt-
         ia: Codex
-      - empieza: "gemini-"
+      - empieza: gemini-
         ia: Antigravity
   niveles_nota: "Modelo por nivel y por IA (2026-11-05). N1/N2/N3 → esfuerzo low/medium/high. Claude: alias. Codex y Antigravity son una PROPUESTA (verificado: false) a confirmar con el radar de modelos; `tope` solo si la persona lo nombra."
   niveles:
@@ -483,7 +483,7 @@ categorias:
       - plan: A
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Opus 5.6"
+        modelo: Opus 5.6
         modelo_api: claude-opus-5-6
         por_que: "1.º en el índice de agentes de programación de Artificial Analysis (Claude Code con Opus 5.6: 60; Sonnet 5.6, 57: para lo rutinario). A VERIFICAR: Terminal-Bench y Arena WebDev todavía no miden Opus 5.6, y en las dos GPT-6.3 Astra (plan B) supera a Opus 5.5 (68,2% contra 65,8% y 1939 contra 1820). Las fuentes no coinciden: no se cambia el orden."
         fuente: "evidencia de la categoría"
@@ -501,7 +501,7 @@ categorias:
       - plan: B
         herramienta: Codex
         proveedor: OpenAI
-        modelo: "GPT-6.3 Astra"
+        modelo: GPT-6.3 Astra
         modelo_api: gpt-6.3-astra
         por_que: "El modelo de Codex mejor medido: 1.º en Terminal-Bench 4.1 (68,2%) y en Arena WebDev (1939), 55 en el índice de Artificial Analysis. Si el cupo aprieta, GPT-6.2 Sol: 61,5% por menos de una quinta parte del costo en esa tabla, pero 50 en el índice. En ChatGPT Plus, Astra solo trae esfuerzo Light y Medium, menor que el de las mediciones. Otro modelo encuentra otros errores."
         fuente: "evidencia de la categoría"
@@ -519,7 +519,7 @@ categorias:
       - plan: C
         herramienta: Antigravity
         proveedor: Google
-        modelo: "Gemini 4 Neon"
+        modelo: Gemini 4 Neon
         modelo_api: gemini-4-neon
         por_que: "2.º en el índice de Artificial Analysis (59, sobre Codex), 61,2% en Terminal-Bench 4.1 y 1761 en Arena WebDev, detrás de GPT-6.3 Astra en esas dos. Gemini 4 Carbon (55, 64,5% y 1759) es la alternativa y cuesta más. Reemplaza a Gemini 4 Argon, que Google dio de baja el 2026-12-15."
         fuente: "https://antigravity.google/docs/models"
@@ -531,9 +531,9 @@ categorias:
         via: comando
         verificado: true
         respaldo:
-          - "Artificial Analysis Coding Agent Index v2.1"
+          - Artificial Analysis Coding Agent Index v2.1
           - "Terminal-Bench 4.1 (tabla de Snorkel AI)"
-          - "Arena WebDev"
+          - Arena WebDev
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
       fecha: 2026-12-21
@@ -564,7 +564,7 @@ categorias:
       - plan: A
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Opus 5.6"
+        modelo: Opus 5.6
         modelo_api: claude-opus-5-6
         por_que: "Sucesor vigente de Opus 5.5, mismo precio; todavía sin medición de terceros en revisión. Las cifras son de Opus 5.5: mejor revisor en Qodo (F1 56,8%), en el grupo de arriba en ironbee (55,1) y, en cross-review, la mitad de falsas alarmas que Codex y la corrida más rápida. `/code-review` y `/security-review`."
         fuente: "https://www.qodo.ai/blog/which-llm-should-review-your-code/"
@@ -582,7 +582,7 @@ categorias:
       - plan: B
         herramienta: Codex
         proveedor: OpenAI
-        modelo: "GPT-6.2 Sol"
+        modelo: GPT-6.2 Sol
         modelo_api: gpt-6.2-sol
         por_que: "Sucesor vigente de GPT-6.1 Sol, mismo precio; todavía sin medición de terceros en revisión. Lo medido de Codex: con GPT-6 Astra encuentra casi todo (92% en cross-review) pero marca de más (48% de falsas alarmas), y GPT-6.1 Sol queda en el grupo 4 de ironbee (F1 43,7). Usalo cuando importa no dejar pasar nada, siempre por `delegar.py revision <repo> <pedido> --revisar` (respeta tu aceptación y tus carpetas sensibles)."
         fuente: "https://github.com/ironbee-ai/code-review-benchmarks"
@@ -600,7 +600,7 @@ categorias:
       - plan: C
         herramienta: Antigravity
         proveedor: Google
-        modelo: "Gemini 4 Neon"
+        modelo: Gemini 4 Neon
         modelo_api: gemini-4-neon
         por_que: "Sucesor de Gemini 4 Argon, que Google dio de baja el 2026-12-15; todavía sin medición de terceros en revisión. Argon era el más preciso en cross-review (87% de aciertos, 5% de falsas alarmas): ese puntaje no se le hereda. Como segunda opinión, sin ejecutar nada: `delegar.py revision <repo> <pedido> --revisar`."
         fuente: "https://ai.google.dev/gemini-api/docs/deprecations"
@@ -672,7 +672,7 @@ categorias:
       - plan: A
         herramienta: Codex
         proveedor: OpenAI
-        modelo: "GPT-6.3 Astra"
+        modelo: GPT-6.3 Astra
         modelo_api: gpt-6.3-astra
         por_que: "1.º en las dos fuentes: Arena WebDev (1939 contra 1820 de Claude Opus 5.5) y sitios web de Design Arena (1373 contra 1345 de Claude Fable 5.2). En ChatGPT Plus solo trae esfuerzo Light y Medium, menor que el medido."
         fuente: "https://intelligence.ai/leaderboard/code/website"
@@ -684,12 +684,12 @@ categorias:
         via: comando
         verificado: true
         respaldo:
-          - "Arena WebDev"
-          - "Design Arena"
+          - Arena WebDev
+          - Design Arena
       - plan: B
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Opus 5.6"
+        modelo: Opus 5.6
         modelo_api: claude-opus-5-6
         por_que: "Todavía sin medición de terceros; su antecesor Opus 5.5 es 2.º en Arena WebDev (1820). Con la skill de diseño del plugin que corresponda, dentro de Claude Code."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -706,7 +706,7 @@ categorias:
       - plan: C
         herramienta: Antigravity
         proveedor: Google
-        modelo: "Gemini 4 Neon"
+        modelo: Gemini 4 Neon
         modelo_api: gemini-4-neon
         por_que: "Arena WebDev 8.º (1761) y Design Arena 9.º (1329). Reemplaza a Gemini 4 Argon, dado de baja. Para bocetos; no para material de clientes."
         fuente: "https://antigravity.google/docs/models"
@@ -718,8 +718,8 @@ categorias:
         via: comando
         verificado: true
         respaldo:
-          - "Arena WebDev"
-          - "Design Arena"
+          - Arena WebDev
+          - Design Arena
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
       fecha: 2026-12-21
@@ -763,7 +763,7 @@ categorias:
       - plan: A
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Opus 5.6"
+        modelo: Opus 5.6
         modelo_api: claude-opus-5-6
         por_que: "Sucesor vigente de Opus 5.5, mismo precio; todavía sin medición de terceros en escritura. Claude sigue arriba en las dos fuentes (Opus 5.5: 6.º en español de Arena y 9.º en EQ-Bench; Fable 5.1 y Opus 5, del 2.º al 4.º). Sonnet 5.5 queda bastante abajo en español (34.º): para castellano usá Opus."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -780,7 +780,7 @@ categorias:
       - plan: B
         herramienta: Codex
         proveedor: OpenAI
-        modelo: "GPT-6.3 Astra"
+        modelo: GPT-6.3 Astra
         modelo_api: gpt-6.3-astra
         por_que: "A VERIFICAR. 1.º en Arena texto general (1547) y 2.º en creativa (1544), pero no figura en español y EQ-Bench todavía no lo mide (mide GPT-6 Astra, 1.º, en inglés)."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -794,7 +794,7 @@ categorias:
       - plan: C
         herramienta: app web de Gemini
         proveedor: Google
-        modelo: "Gemini 4 Carbon"
+        modelo: Gemini 4 Carbon
         modelo_api: gemini-4-carbon
         por_que: "A VERIFICAR: las fuentes se contradicen. Arena (voto humano) lo pone 1.º en español (1556) y en escritura creativa (1561); EQ-Bench, en inglés y con un juez de Claude, fuera de los 30 primeros (1799). Según tu plan de Google AI puede no aparecer en la app."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -860,7 +860,7 @@ categorias:
       - plan: A
         herramienta: "app web (ChatGPT deep research)"
         proveedor: OpenAI
-        modelo: "GPT-6.3 Astra"
+        modelo: GPT-6.3 Astra
         modelo_api: gpt-6.3-astra
         por_que: "Modelo tope vigente de OpenAI; todavía sin medición de búsqueda, y no está confirmado qué modelo usa hoy el deep research de ChatGPT. Lo medido: GPT-5.6 Sol 3.º y GPT-6 Astra 8.º en Arena búsqueda. En BrowseComp, GPT-5.6 Sol con 4 agentes 92,2% (cifra de OpenAI), Gemini 3.1 Pro 85,9% (cifra de Google) y Perplexity (alto) 86% en la prueba de Parallel: elegir por el cupo que quede."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -877,7 +877,7 @@ categorias:
       - plan: B
         herramienta: Codex
         proveedor: OpenAI
-        modelo: "GPT-6.2 Sol"
+        modelo: GPT-6.2 Sol
         modelo_api: gpt-6.2-sol
         por_que: "Por consola: `codex --search exec --sandbox read-only`. Es lo que se puede automatizar desde una sesión. Sucesor vigente de GPT-6.1 Sol (10.º en Arena búsqueda); GPT-6.2 Sol mide menos por ahora (28.º, con pocos votos)."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -980,7 +980,7 @@ categorias:
       - plan: A
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Opus 5.6"
+        modelo: Opus 5.6
         modelo_api: claude-opus-5-6
         por_que: "Opus 5.6 es el sucesor vigente de Opus 5.5 (mismo precio), todavía sin medición de terceros acá; las cifras son de Opus 5.5. 85% en AA-LCR (el más alto de nuestros planes) y Claude llena el top de Arena documentos; Opus 5.5 lee hasta 1M de tokens."
         fuente: "https://platform.claude.com/docs/en/about-claude/models/overview"
@@ -1141,7 +1141,7 @@ categorias:
       - plan: A
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Opus 5.6"
+        modelo: Opus 5.6
         modelo_api: claude-opus-5-6
         por_que: "Opus 5.6 es el sucesor vigente de Opus 5.5 (mismo precio), todavía sin medición de terceros acá; las cifras son de Opus 5.5. Primero en MMMU-Pro (87,7%) y 2.º en Arena visión (1321; el 1.º es Fable 5 con 1325, de pago aparte): entiende imágenes dentro de Claude Code."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -1185,24 +1185,24 @@ categorias:
         verificado: false
     ranking:
       fuente: "Arena (dataset en Hugging Face)"
-      fecha: 2026-10-29
+      fecha: 2026-12-24
       verificado: false
       items:
         - puesto: 1
-          modelo: "Claude Fable 5 (High)"
-          puntaje: 1325
+          modelo: "GPT-6.3 Astra (Max)"
+          puntaje: 1380
         - puesto: 2
-          modelo: "Claude Opus 5.5 (High)"
-          puntaje: 1321
+          modelo: "Claude Fable 5 (High)"
+          puntaje: 1326
         - puesto: 3
-          modelo: "Claude Opus 5 (High)"
-          puntaje: 1320
-        - puesto: 4
           modelo: "Claude Fable 5.1 (Max)"
-          puntaje: 1319
+          puntaje: 1322
+        - puesto: 4
+          modelo: "Claude Opus 5.5 (High)"
+          puntaje: 1320
         - puesto: 5
-          modelo: Claude Opus 4.7
-          puntaje: 1317
+          modelo: "Muse Wonder (Max)"
+          puntaje: 1320
     arena:
       config: vision
       split: latest
@@ -1226,7 +1226,7 @@ categorias:
       - plan: A
         herramienta: app web de Gemini
         proveedor: Google
-        modelo: "Gemini Omni 1.2 Flash"
+        modelo: Gemini Omni 1.2 Flash
         modelo_api: null
         por_que: "A VERIFICAR el lugar. 2.º en Arena texto a video (1539) e imagen a video (1511), detrás de Muse Video 2 (Meta); Artificial Analysis todavía no lo mide (la 1.1 quedaba entre las diez primeras). Confirmar en la app que tu plan ofrece la 1.2."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -1480,7 +1480,7 @@ categorias:
       - plan: A
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Sonnet 5.6"
+        modelo: Sonnet 5.6
         modelo_api: claude-sonnet-5-6
         por_que: "Sonnet 5.6 es el sucesor vigente de Sonnet 5.5 (mismo precio), todavía sin medición de terceros acá; las cifras son de Sonnet 5.5. Lidera el Vals Index v2.2 (70,85%) y es 3.º en modelado de Excel (75,9%, a 0,8 del 1.º); 2.º en AnalystAgent de Artificial Analysis. Opus 5.5 si el cálculo es del negocio."
         fuente: docs/specs/INVESTIGACION-radar-de-modelos.md
@@ -1661,7 +1661,7 @@ categorias:
       - plan: A
         herramienta: Claude Code
         proveedor: Anthropic
-        modelo: "Opus 5.6"
+        modelo: Opus 5.6
         modelo_api: claude-opus-5-6
         por_que: "Opus 5.6 es el sucesor vigente de Opus 5.5 (mismo precio), todavía sin medición de terceros acá; las cifras son de Opus 5.5. Opus 5.5 era 1.º en Arena Agent (20,9, lectura del 2026-10-29) y en Terminal-Bench 4.1 marca 65,8%, detrás de GPT-6.3 Astra (68,2%)."
         fuente: "evidencia de la categoría"
@@ -1678,7 +1678,7 @@ categorias:
       - plan: B
         herramienta: Antigravity
         proveedor: Google
-        modelo: "Gemini 4 Carbon"
+        modelo: Gemini 4 Carbon
         modelo_api: gemini-4-carbon
         por_que: "2.º en Arena Agent (16,0, lectura del 2026-10-29) y 64,5% en Terminal-Bench 4.1, sobre GPT-6.1 Sol en las dos. Ya se puede usar. Reemplaza a Gemini 4 Argon, dado de baja."
         fuente: "https://antigravity.google/docs/models"
@@ -1884,8 +1884,8 @@ fuentes_auto:
       proveedor: OpenAI
       titulo: Prompt engineering
       url: "https://developers.openai.com/api/docs/guides/prompt-engineering.md"
-      hash: 2c6d15dfdc493657
-      cambio: 2026-12-22
+      hash: 2b8bf75e9ce666bd
+      cambio: 2026-12-24
     google_ultimo_modelo:
       proveedor: Google
       titulo: "Novedades y migración del último Gemini"
@@ -1902,14 +1902,14 @@ fuentes_auto:
       proveedor: Claude Code
       titulo: "Claude Code — memory (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/memory.md"
-      hash: 0575c833b515bcd8
-      cambio: 2026-12-22
+      hash: d6a3403e12dd4ce2
+      cambio: 2026-12-24
     claude_code_settings:
       proveedor: Claude Code
       titulo: "Claude Code — settings (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/settings.md"
-      hash: dcc7114a530fc73b
-      cambio: 2026-12-22
+      hash: ad814f48189537a0
+      cambio: 2026-12-24
     claude_code_skills:
       proveedor: Claude Code
       titulo: "Claude Code — skills (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
@@ -2401,8 +2401,8 @@ fuentes_auto:
       rutinas:
         titulo: Rutinas
         url: "https://code.claude.com/docs/en/routines.md"
-        hash: c883e9a401b2e7ea
-        cambio: 2026-12-22
+        hash: bf529ea47c781648
+        cambio: 2026-12-24
       worktrees:
         titulo: Worktrees
         url: "https://code.claude.com/docs/en/worktrees.md"
@@ -2426,8 +2426,8 @@ fuentes_auto:
       plugins:
         titulo: Plugins
         url: "https://code.claude.com/docs/en/plugins/overview.md"
-        hash: a7008ff269da78a9
-        cambio: 2026-12-22
+        hash: 1db4f1f77b922e06
+        cambio: 2026-12-24
       loop:
         titulo: /loop y tareas programadas
         url: "https://code.claude.com/docs/en/scheduled-tasks.md"
