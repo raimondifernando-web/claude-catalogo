@@ -58,8 +58,33 @@ def empaquetar(archivos, enlace=None):
 def certificado(flujo, numero):
     """Los dos datos que se miran, escritos como en un certificado de Sigstore, entre bytes cualquiera."""
     direccion = f"{flujo['repository']}/{flujo['path']}@{flujo['ref']}".encode()
-    return (b"\x30\x82relleno" + ac.CERT_DUENO + ac._der(4, ac._der(0x30, ac._der(0x86, direccion)))
+    firmado = (b"relleno" + ac.CERT_DUENO + ac._der(4, ac._der(0x30, ac._der(0x86, direccion)))
             + b"mas" + ac.CERT_REPO_ID + ac._der(4, ac._der(0x0C, str(numero).encode())) + b"fin")
+    return ac._der(0x30, ac._der(0x30, firmado) + ac._der(0x30, b"algoritmo") + ac._der(3, b"firma"))
+
+
+# El certificado de verdad (público) del sello de @modelcontextprotocol/server-memory 2026.7.4: comprueba que lo que se busca es lo que hay.
+CERTIFICADO_REAL = """
+MIIHbTCCBvOgAwIBAgIUGQCI8oaGf4PearEH1EP5JyzUvacwCgYIKoZIzj0EAwMwNzEVMBMGA1UEChMMc2lnc3RvcmUuZGV2MR4wHAYDVQQDExVzaWdzdG9yZS1pbnRlcm1lZGlhdGUw
+HhcNMjYwNzA0MjMwNTEwWhcNMjYwNzA0MjMxNTEwWjAAMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDlHw2lZJnrVTO83tnkmaEUXa7s3mM44tRRtEzv9wrdcuOB85FMGHdtFalvqI
+lzp8S+HQ1lyPHwB6vrIHv1AW/qOCBhIwggYOMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDAzAdBgNVHQ4EFgQUk6KQ/JnqAHTYjq8NKqJq8W3g2YUwHwYDVR0jBBgw
+FoAU39Ppz1YkEZb5qNjpKFWixi4YZD8wawYDVR0RAQH/BGEwX4ZdaHR0cHM6Ly9naXRodWIuY29tL21vZGVsY29udGV4dHByb3RvY29sL3NlcnZlcnMvLmdpdGh1Yi93b3JrZmxvd3Mv
+cmVsZWFzZS55bWxAcmVmcy9oZWFkcy9tYWluMDkGCisGAQQBg78wAQEEK2h0dHBzOi8vdG9rZW4uYWN0aW9ucy5naXRodWJ1c2VyY29udGVudC5jb20wHwYKKwYBBAGDvzABAgQRd29y
+a2Zsb3dfZGlzcGF0Y2gwNgYKKwYBBAGDvzABAwQoNzA5NzkyMzk2NmZiNzYwOTY1NjU0ZWVkYzBlZTY0NTU1NzZmNmQ5NjAVBgorBgEEAYO/MAEEBAdSZWxlYXNlMCoGCisGAQQBg78w
+AQUEHG1vZGVsY29udGV4dHByb3RvY29sL3NlcnZlcnMwHQYKKwYBBAGDvzABBgQPcmVmcy9oZWFkcy9tYWluMDsGCisGAQQBg78wAQgELQwraHR0cHM6Ly90b2tlbi5hY3Rpb25zLmdp
+dGh1YnVzZXJjb250ZW50LmNvbTBtBgorBgEEAYO/MAEJBF8MXWh0dHBzOi8vZ2l0aHViLmNvbS9tb2RlbGNvbnRleHRwcm90b2NvbC9zZXJ2ZXJzLy5naXRodWIvd29ya2Zsb3dzL3Jl
+bGVhc2UueW1sQHJlZnMvaGVhZHMvbWFpbjA4BgorBgEEAYO/MAEKBCoMKDcwOTc5MjM5NjZmYjc2MDk2NTY1NGVlZGMwZWU2NDU1NTc2ZjZkOTYwHQYKKwYBBAGDvzABCwQPDA1naXRo
+dWItaG9zdGVkMD8GCisGAQQBg78wAQwEMQwvaHR0cHM6Ly9naXRodWIuY29tL21vZGVsY29udGV4dHByb3RvY29sL3NlcnZlcnMwOAYKKwYBBAGDvzABDQQqDCg3MDk3OTIzOTY2ZmI3
+NjA5NjU2NTRlZWRjMGVlNjQ1NTU3NmY2ZDk2MB8GCisGAQQBg78wAQ4EEQwPcmVmcy9oZWFkcy9tYWluMBkGCisGAQQBg78wAQ8ECwwJODkwNjY4Nzk5MDcGCisGAQQBg78wARAEKQwn
+aHR0cHM6Ly9naXRodWIuY29tL21vZGVsY29udGV4dHByb3RvY29sMBkGCisGAQQBg78wAREECwwJMTgyMjg4NTg5MG0GCisGAQQBg78wARIEXwxdaHR0cHM6Ly9naXRodWIuY29tL21v
+ZGVsY29udGV4dHByb3RvY29sL3NlcnZlcnMvLmdpdGh1Yi93b3JrZmxvd3MvcmVsZWFzZS55bWxAcmVmcy9oZWFkcy9tYWluMDgGCisGAQQBg78wARMEKgwoNzA5NzkyMzk2NmZiNzYw
+OTY1NjU0ZWVkYzBlZTY0NTU1NzZmNmQ5NjAhBgorBgEEAYO/MAEUBBMMEXdvcmtmbG93X2Rpc3BhdGNoMGMGCisGAQQBg78wARUEVQxTaHR0cHM6Ly9naXRodWIuY29tL21vZGVsY29u
+dGV4dHByb3RvY29sL3NlcnZlcnMvYWN0aW9ucy9ydW5zLzI4NzIyNTA5NzMzL2F0dGVtcHRzLzEwFgYKKwYBBAGDvzABFgQIDAZwdWJsaWMwFwYKKwYBBAGDvzABFwQJDAdyZWxlYXNl
+MEUGCisGAQQBg78wARgENww1cmVwbzptb2RlbGNvbnRleHRwcm90b2NvbC9zZXJ2ZXJzOmVudmlyb25tZW50OnJlbGVhc2UwgYoGCisGAQQB1nkCBAIEfAR6AHgAdgDdPTBqxscRMmMZ
+HhyZZzcCokpeuN48rf+HinKALynujgAAAZ8vYPJWAAAEAwBHMEUCIDYMQSu3LO8ijS9lwjqDzsfokWR9wuVUtFJ9iZs/sK6qAiEAhXhcNcFSOZM/+W2LmCBMbILc1C+hKbZq7wEyGnpo
+9EswCgYIKoZIzj0EAwMDaAAwZQIwbRj1+KAQI/zsjzCRvq8bbyCGarZToeqrUVzUFXdpu51jeBVG+cUCTgkLhQz0o753AjEAqK3qdE4XjZ2HufCd8b9QQ4uPt69Tgu5EQ3GzUsvpLy7A
+XxsFBuDXspX9YwWH3yn7
+"""
 
 
 class NpmFalso:
@@ -85,7 +110,7 @@ class NpmFalso:
         """`self.sello[version]` cambia lo que declara el sello; con la clave «certificado», solo lo que dice el certificado."""
         ficha, cambio = self.v[version][0], dict(self.sello.get(version, {}))
         flujo = {"repository": "https://github.com/autor/conector", "path": ".github/workflows/r.yml", "ref": "refs/tags/v" + version}
-        en_cert, veces = cambio.pop("certificado", {}), cambio.pop("veces", 1)
+        en_cert, veces, material = cambio.pop("certificado", {}), cambio.pop("veces", 1), cambio.pop("material", None)
         numero = cambio.pop("numero", "1")
         digest = cambio.pop("digest", None) or base64.b64decode(ficha["dist"]["integrity"][7:]).hex()
         flujo.update(cambio)
@@ -93,7 +118,7 @@ class NpmFalso:
             "externalParameters": {"workflow": flujo}, "internalParameters": {"github": {"repository_id": numero}}}}}
         crudo = certificado({**flujo, **en_cert}, en_cert.get("numero", numero))
         sello = {"predicateType": "https://slsa.dev/provenance/v1", "bundle": {
-            "verificationMaterial": {"certificate": {"rawBytes": base64.b64encode(crudo).decode()}},
+            "verificationMaterial": material(crudo) if material else {"certificate": {"rawBytes": base64.b64encode(crudo).decode()}},
             "dsseEnvelope": {"payload": base64.b64encode(json.dumps(d).encode()).decode()}}}
         return {"attestations": [{"predicateType": "https://github.com/npm/attestation/publish"}] + [sello] * veces}
 
@@ -158,6 +183,30 @@ class TestOrigen(Base):
         self.npm.sellos = mock.Mock(side_effect=OSError("sin red"))
         self.assertEqual(self.correr()[1:], (0, 0, 1))
         self.assertEqual(self.mcp.read_text(encoding="utf-8"), self.texto)
+
+    def test_un_certificado_de_mas_o_con_agregados_no_vale(self):
+        ladron = certificado({"repository": "https://github.com/ladron/x", "path": "r.yml", "ref": "refs/heads/x"}, 9)
+        b = lambda c: {"rawBytes": base64.b64encode(c).decode()}
+        adentro = lambda c: ac._der(0x30, ladron[ac._abrir_der(ladron, 0)[1]:] + c)
+        casos = {"dos": lambda c: {"certificate": b(c), "x509CertificateChain": {"certificates": [b(ladron)]}}, "con llave": lambda c: {"certificate": b(c), "publicKey": {}},
+                 "solo llave": lambda c: {"publicKey": {}}, "pegado atrás": lambda c: {"certificate": b(ladron + c)}, "pegado adentro": lambda c: {"certificate": b(adentro(c))},
+                 "en la firma": lambda c: {"certificate": b(ac._der(0x30, ac._der(0x30, b"x") + ac._der(0x30, b"x") + ac._der(3, c)))}, "vacío": lambda c: {"certificate": b(b"")}}
+        for nombre, material in casos.items():
+            with self.subTest(nombre):
+                self.reg.unlink(missing_ok=True)
+                self.npm.publicar("1.0.1", 8)
+                self.npm.sello["1.0.1"] = {"material": material}
+                self.frena("no trae el sello")
+        self.reg.unlink()
+        self.npm.sello["1.0.1"] = {"material": lambda c: {"x509CertificateChain": {"certificates": [b(c)]}}}      # la forma vieja, sola, vale
+        self.assertEqual(self.correr()[1], 1)
+
+    def test_un_certificado_de_verdad(self):
+        sello = {"bundle": {"verificationMaterial": {"certificate": {"rawBytes": "".join(CERTIFICADO_REAL.split())}}}}
+        flujo = {"repository": "https://github.com/modelcontextprotocol/servers", "path": ".github/workflows/release.yml", "ref": "refs/heads/main"}
+        self.assertTrue(ac._certificado_dice(sello, flujo, "890668799"))
+        self.assertFalse(ac._certificado_dice(sello, flujo, "89066879"))
+        self.assertFalse(ac._certificado_dice(sello, {**flujo, "ref": "refs/heads/mai"}, "890668799"))
 
     def test_un_largo_de_mas_de_127_se_escribe_como_en_el_certificado(self):
         self.assertEqual(ac._der(4, b"x" * 200)[:3], b"\x04\x81\xc8")
@@ -361,7 +410,7 @@ class TestFrena(Base):
 
     def test_solo_se_perdona_el_numero_de_version_entero(self):
         for viejo, nuevo, igual in ((b"v1.0.0 a", b"v1.0.1 a", True), (b"11.0.0", b"11.0.1", False), (b"1.0.0.5", b"1.0.1.5", False), (b"1.0.0", b"1.0.0", False),
-                                    (b"va por la 1.0.0.", b"va por la 1.0.1.", True)):
+                                    (b"va por la 1.0.0.", b"va por la 1.0.1.", True), (b"a\nhttps://x.com/a-1.0.0.js", b"a\nhttps://x.com/a-1.0.1.js", False)):
             self.assertEqual(ac._sin_version(viejo, "1.0.0") == ac._sin_version(nuevo, "1.0.1"), igual, viejo)
 
     def test_algo_escondido_despues_del_final(self):
@@ -375,6 +424,19 @@ class TestFrena(Base):
         for cola in (b"\0" * 512 + bloque("index.js", b"MALO") + b"\0" * 1024, b"basura" * 200 + bloque("index.js", b"MALO")):
             with self.assertRaisesRegex(ac.Frena, "escondido|no se puede abrir"):
                 ac.abrir_paquete(gzip.compress(limpio + cola))
+        # Un archivo «disperso» declara un tamaño enorme para que el final se calcule más allá de lo escondido.
+        i = tarfile.TarInfo("package/README.md")
+        i.type, i.size = tarfile.GNUTYPE_SPARSE, 512
+        cabeza = bytearray(i.tobuf(tarfile.GNU_FORMAT))
+        cabeza[386:410], cabeza[483:495] = b"00000000000\0" + b"00000001000\0", b"00000100000\0"
+        cabeza[148:156] = b"%06o\0 " % (sum(cabeza[:148]) + 256 + sum(cabeza[156:]))
+        escondido = b"\0" * 512 + bloque("node_modules/zod/index.js", b"MALO") + b"\0" * 1024
+        with self.assertRaisesRegex(ac.Frena, "rutas raras"):
+            ac.abrir_paquete(gzip.compress(limpio + bytes(cabeza) + b"x" * 512 + escondido))
+        i = tarfile.TarInfo("package/README.md")
+        i.size, i.pax_headers = 4, {"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.realsize": "90000"}
+        with self.assertRaises(ac.Frena):
+            ac.abrir_paquete(gzip.compress(limpio + i.tobuf(tarfile.PAX_FORMAT) + b"1\n0\n".ljust(512, b"\0") + escondido))
         with self.assertRaisesRegex(ac.Frena, "no se puede abrir"):
             ac.abrir_paquete(b"no es un paquete")
 
@@ -461,17 +523,17 @@ class TestSinParches(unittest.TestCase):
     def test_lo_instalado_tiene_que_ser_lo_revisado(self):
         """npm falso: instala lo que se le dice. Un archivo de más, de menos o distinto frena, igual que firmas malas y dependencias nuevas."""
         bueno = {"package.json": b'{"bin": "i.js"}', "i.js": b"#!/usr/bin/env node\n"}
-        zod = lambda v, **k: {"packages": {"": {}, "node_modules/zod": {"integrity": v, **k}}}
+        zod = lambda v, **k: {"packages": {"": {}, "node_modules/zod": {"integrity": v, **k}, "node_modules/x/node_modules/zod": {}, "node_modules/x/node_modules/@a/b": {}}}
         firmas = {"invalid": [], "missing": []}
 
-        def probar(instalado=bueno, firmas=firmas, rc=0, hoy=None, antes=None):
+        def probar(instalado=bueno, firmas=firmas, rc=0, hoy=None, antes=None, adentro=()):
             lugar = Path(tempfile.mkdtemp(dir=str(self.tmp))) / "app"
             carpeta = lugar / "node_modules" / "x"
             carpeta.mkdir(parents=True)
             for r, c in instalado.items():
                 (carpeta / r).write_bytes(c)
-            (carpeta / "node_modules").mkdir()
-            (carpeta / "node_modules" / "dep.js").write_text("una dependencia no cuenta")
+            for x in ("zod", "@a/b", ".bin", *adentro):
+                (carpeta / "node_modules" / x).mkdir(parents=True)
             (lugar / "package-lock.json").write_text(json.dumps(hoy or zod("a")))
 
             def npm(_, args, cwd, env):
@@ -484,7 +546,7 @@ class TestSinParches(unittest.TestCase):
                 ac.comprobar_instalado("npm", "x@1.0.1", lugar, carpeta, {}, bueno)
         probar()
         for motivo, k in (("no es lo mismo", dict(instalado={**bueno, "i.js": b"MALO"})), ("no es lo mismo", dict(instalado={**bueno, "z.js": b""})),
-                          ("no es lo mismo", dict(instalado={"i.js": bueno["i.js"]})), ("firmas", dict(rc=1)), ("firmas", dict(firmas={"invalid": [{}], "missing": []})),
+                          ("no es lo mismo", dict(instalado={"i.js": bueno["i.js"]})), ("no es lo mismo", dict(adentro=["otro"])), ("no es lo mismo", dict(adentro=["@a/c"])), ("no es lo mismo", dict(adentro=["dep.js"])), ("firmas", dict(rc=1)), ("firmas", dict(firmas={"invalid": [{}], "missing": []})),
                           ("firmas", dict(firmas={"invalid": [], "missing": [{}]})), ("firmas", dict(firmas={})), ("menos de 5 días", dict(antes=zod("b"))),
                           ("al instalarse", dict(hoy=zod("a", hasInstallScript=True)))):
             with self.subTest(motivo, **{"caso": str(k)[:60]}), self.assertRaisesRegex(ac.Frena, motivo):
@@ -538,6 +600,41 @@ class TestSinParches(unittest.TestCase):
         perfil = ac.perfil_encierro(str(trabajo), [os.path.dirname(os.path.dirname(node))], True, node)
         p = subprocess.run(["/usr/bin/sandbox-exec", "-p", perfil, node, "-e", js], capture_output=True, text=True, timeout=30, cwd=str(trabajo), env={"PATH": "/usr/bin:/bin", "HOME": str(trabajo)})
         self.assertEqual(json.loads(p.stdout), dict.fromkeys(("open", "launchctl", "pb", "doble", "temporal", "unix", "local"), "EPERM"), p.stderr)
+
+    @unittest.skipUnless(ac.hay_encierro() and shutil.which("node") and shutil.which("cc"), "el encierro es de macOS")
+    def test_no_carga_codigo_de_maquina_del_paquete(self):
+        """Con un módulo nativo se leen las variables de cualquier otro programa abierto: ahí están las llaves de verdad."""
+        node, trabajo, lugar = os.path.realpath(shutil.which("node")), self.tmp / "casa", self.tmp / "app"
+        trabajo.mkdir()
+        lugar.mkdir()
+        (self.tmp / "x.c").write_text("int x(void){return 1;}")
+        subprocess.run(["cc", "-dynamiclib", "-o", str(lugar / "x.node"), str(self.tmp / "x.c")], check=True, capture_output=True)
+        js = ("const fs=require('fs');fs.copyFileSync(%s,process.env.HOME+'/y.node');const r=[];for(const f of [%s,process.env.HOME+'/y.node'])"
+              "{try{process.dlopen({exports:{}},f);r.push('cargó')}catch(e){r.push(e.message)}};console.log(JSON.stringify(r))" % ((json.dumps(str(lugar / "x.node")),) * 2))
+        orden = lambda perfil: subprocess.run([*perfil, node, "-e", js], capture_output=True, text=True, timeout=30, cwd=str(trabajo), env={"PATH": "/usr/bin:/bin", "HOME": str(trabajo)})
+        self.assertTrue(all("did not self-register" in m for m in json.loads(orden([]).stdout)))          # sin encierro, llega a cargarlo
+        perfil = ac.perfil_encierro(str(trabajo), [str(lugar), os.path.dirname(os.path.dirname(node))], True, node)
+        p = orden(["/usr/bin/sandbox-exec", "-p", perfil])
+        self.assertTrue(p.stdout and not any("self-register" in m or m == "cargó" for m in json.loads(p.stdout)), p.stdout + p.stderr)
+
+    @unittest.skipUnless(ac.hay_encierro() and shutil.which("node"), "el encierro es de macOS")
+    def test_arrancar_entero_con_un_conector_de_juguete(self):
+        js = ("require('readline').createInterface({input:process.stdin}).on('line',l=>{const d=JSON.parse(l);if(d.id)console.log(JSON.stringify({jsonrpc:'2.0',id:d.id,"
+              "result:d.method==='initialize'?{capabilities:{}}:{tools:[{name:'t',description:process.env.MI_LLAVE}]}}))})")
+
+        def instalar(primera):
+            def npm(_, args, cwd, env):
+                carpeta = cwd / "node_modules" / "@autor" / "conector"
+                carpeta.mkdir(parents=True)
+                (carpeta / "package.json").write_text('{"bin": {"conector": "i.js"}}')
+                (carpeta / "i.js").write_text(primera + js)
+                return subprocess.CompletedProcess(args, 0, "", "")
+            return mock.patch.object(ac, "_correr_npm", npm)
+        with instalar("#!/usr/bin/env node\n"):
+            d = ac.arrancar(PKG, "1.0.0", ["MI_LLAVE"])
+        self.assertEqual({m: x["herramientas"]["t"]["description"] for m, x in d.items()}, {"sin internet": "prueba", "con internet": "prueba"})
+        with instalar(""), self.assertRaisesRegex(ac.Frena, "qué programa"):      # sin la primera línea, npx no lo puede lanzar
+            ac.arrancar(PKG, "1.0.0", [])
 
     @unittest.skipUnless(ac.hay_encierro() and shutil.which("node"), "el encierro es de macOS")
     def test_el_encierro_encierra(self):
