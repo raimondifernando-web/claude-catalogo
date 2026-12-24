@@ -113,6 +113,17 @@ def disponibles(R):
     return out
 
 
+EXTERNAS_DE_CODIGO = ("Codex", "Antigravity")
+
+
+def acepto_enviar(base):
+    """¿La persona aceptó (una vez, en su terminal: `delegar.py --aceptar`) que su código viaje a otra IA? Tenerla instalada no alcanza."""
+    try:
+        return json.loads((Path(base) / "delegar-aceptado.json").read_text(encoding="utf-8")).get("aceptado") is True
+    except Exception:
+        return False
+
+
 def _cache_cupo(clave):
     cerebro = os.environ.get("CEREBRO_HOME", "").strip()
     base = Path(cerebro) if cerebro else Path.home() / ".cerebro"
@@ -342,6 +353,11 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     privado = bool(personas or sens)
     cat = R.buscar_categoria(radar, e.get("categoria") or "") or {}
     disp = disponibles(R)
+    if not acepto_enviar(base):
+        sin_ok = {x for x in EXTERNAS_DE_CODIGO if x in disp and norm(x) != norm(ses)}
+        disp -= sin_ok
+        if sin_ok:
+            avisos.append("sin usar %s: falta que la persona acepte enviarles código (delegar.py --aceptar)" % " y ".join(sorted(sin_ok)))
     quitar = {norm(x) for x in sin.split(",") if x.strip()}
     cands = [p for p in (cat.get("planes") or []) if p.get("herramienta") in disp and norm(p["herramienta"]) not in quitar]
     sacadas_por_registro = False

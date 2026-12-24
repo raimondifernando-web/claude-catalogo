@@ -1293,6 +1293,12 @@ def hoy_lineas(radar, cupos=None, catalogo=None):
     login = agy_aviso_login_una_vez()
     if login:
         avisos.append(login)
+    try:
+        medicion = RMED.aviso_apertura(sys.modules[__name__], radar, carpeta_metodo())
+    except Exception:
+        medicion = ""
+    if medicion:
+        avisos.insert(0, _limpio(medicion, 300))
     base = _limpio(aviso_linea(radar), 300)
     if base:
         avisos.append(base[len("Radar: "):] if base.startswith("Radar: ") else base)

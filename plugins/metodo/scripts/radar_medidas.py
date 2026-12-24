@@ -297,6 +297,21 @@ def medidas_para(R, radar, etapa, base):
     return {"filas": diarias, "topes": topes, "empate": 0.0, "relevo": relevo, "fuente": "Arena", "fecha": d["fecha"][:10], "avisos": avisos}
 
 
+def aviso_apertura(R, radar, base):
+    """Lo que la persona tiene que saber al abrir Claude: su lectura venció (o está por quedar atrás) o la medida diaria no llega.
+    '' si está todo al día. Es la única vía por la que se entera: la línea «Ruteo:» la lee Claude, no ella."""
+    for e in _etapas(radar):
+        if not e.get("medida"):
+            continue
+        m = medidas_para(R, radar, e, base)
+        if m is None:
+            hay = (Path(base) / "radar" / "medidas.json").exists() or (Path(base) / "radar" / "lecturas.json").exists()
+            return "para «%s» no hay mediciones al día: el ruteo usa el orden escrito a mano. Contáselo a la persona en una línea" % e["id"] if hay else ""
+        if m["avisos"]:
+            return "para «%s», %s. Hoy decide %s del %s. Contáselo a la persona en una línea" % (e["id"], "; ".join(m["avisos"]), m["fuente"], m["fecha"])
+    return ""
+
+
 def _topes(t):
     t = t if isinstance(t, dict) else {}
     out = {n: _num(t.get(n)) for n in ("N1", "N2", "N3")}

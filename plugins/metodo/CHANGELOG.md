@@ -5,9 +5,13 @@
 - **Qué faltaba:** el orden de las IA se escribía a mano y comparaba puntajes a esfuerzo máximo, aunque después se trabaja a esfuerzo medio o alto.
 - **Qué cambia:** una vez por día, al abrir Claude, baja las mediciones públicas de Arena y calcula qué modelo y con cuánto esfuerzo rinde más por lo que cuesta. La cuenta es la misma para todas las marcas.
 - **Un modelo recién salido entra solo** cuando ya fue medido: en Codex, si tu programa lo ofrece; en Claude, si es la versión nueva de Haiku, Sonnet u Opus. En Gemini espera a que se actualice la lista del radar. No hereda el puntaje del anterior.
-- **Puede elegir otra IA más seguido:** si tenés Codex o Gemini, parte de la programación que hacía Claude va a ir ahí. La privacidad y el cupo siguen mandando.
+- **Puede elegir otra IA más seguido:** si ya aceptaste usar Codex o Gemini, parte de la programación que hacía Claude va a ir ahí. La privacidad y el cupo siguen mandando.
 - **Si no hay una medición que sirva,** queda como estaba y lo dice.
 - **Codex:** si nadie indica el esfuerzo y no lo fijaste en su configuración, va en alto. Antes usaba el de fábrica, que en algunos modelos es el más bajo. Rinde más y gasta más cupo.
+- **El trabajo va a la IA que se eligió.** Antes, al mandarlo, el programa volvía a elegir por su cuenta y podía terminar en otra. Ahora usa la IA, el modelo y el esfuerzo decididos; si no puede, dice por qué y no lo manda a nadie.
+- **Tener Codex o Gemini instalado no alcanza:** mientras no aceptes en tu terminal que tu código viaje a esas empresas, ni se proponen ni reciben nada.
+- **Datos de personas o clientes:** con la marca de sensible, solo van a una IA que registraste como «no entrena».
+- **Si las mediciones quedan viejas,** Claude te avisa al abrir.
 - **Para ver la cuenta:** pedile a Claude «mostrame las medidas del radar».
 - **Las demás tareas** (planear, revisar, escribir) siguen con el orden de antes.
 

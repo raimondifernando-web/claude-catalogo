@@ -33,6 +33,7 @@ class Base(unittest.TestCase):
         self._viejo = {k: os.environ.get(k) for k in self.env}
         os.environ.update(self.env)
         self.m = self.conf / "metodo"
+        self.escribir("delegar-aceptado.json", '{"aceptado": true}')
 
     def tearDown(self):
         for k, v in self._viejo.items():

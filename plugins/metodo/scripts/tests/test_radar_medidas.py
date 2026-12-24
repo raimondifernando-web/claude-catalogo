@@ -194,6 +194,26 @@ class Ruteo(Base):
         (self.m / "radar" / "lecturas.json").write_text("{rota", encoding="utf-8")
         self.assertIn("lecturas.json no se puede leer", self.correr("implementar", "--si", "1")["avisos"])
 
+    def test_tener_codex_instalado_no_alcanza_para_mandarle_codigo(self):
+        (self.m / "delegar-aceptado.json").unlink()
+        for si in (0, 1, 2, 3):
+            r = self.correr("implementar", "--si", str(si))
+            self.assertEqual(r["ia"], "Claude Code")
+            self.assertTrue(any("falta que la persona acepte" in a for a in r["avisos"]))
+
+    def test_al_abrir_se_avisa_que_la_lectura_vencio(self):
+        ver = lambda: M.aviso_apertura(R, self.radar, self.m)
+        self.assertEqual(ver(), "")                                  # al día: ni una palabra
+        self.lectura(self.LECTURA)
+        self.assertEqual(ver(), "")
+        os.environ["RADAR_HOY"] = "2027-01-07"                       # día 14: todavía vale
+        self.guardar(fecha="2027-01-07")                             # la medida diaria siguió llegando
+        self.assertEqual(ver(), "")
+        os.environ["RADAR_HOY"] = "2027-01-08"
+        self.assertIn("la lectura del 2026-12-24 venció: conviene releerla. Hoy decide Arena del 2027-01-07", ver())
+        self.assertIn("venció", "\n".join(R.hoy_lineas(self.radar)))
+        self.assertEqual(self.quien(1), ("Codex", "gpt-6.3-astra", "medium"))   # y sigue eligiendo, sin frenar
+
     def test_privacidad_manda_sobre_la_medida(self):
         self.escribir("no-entrena.txt", "Claude Code | 2026-12-01 | cuenta\n")
         self.assertEqual(self.quien(1, "--personas")[0], "Claude Code")

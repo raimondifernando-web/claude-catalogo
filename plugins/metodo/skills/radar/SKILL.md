@@ -18,7 +18,8 @@ terminal. En los ejemplos, `radar` quiere decir `python3 "${CLAUDE_PLUGIN_ROOT}/
   en una línea qué saltó y por qué. Con **`--sensible`** si el trabajo lleva código privado, datos de clientes o nada que
   deba salir de la empresa: salta los planes gratis que usan lo que mandás para entrenar.
 - **`delegar <categoría> <repo> <pedido.txt> --archivo [--revisar]`** — *cuando hay que mandar trabajo acotado a otra IA* (programar un
-  arreglo, revisar un repo). Es `scripts/delegar.py`, no el radar: elige con el radar poniendo a Claude último, mide el
+  arreglo, revisar un repo). Es `scripts/delegar.py`, no el radar: ejecuta la IA, el modelo y el esfuerzo de la línea «Ruteo:» del pedido (poné siempre la que da
+  `radar ruteo`; o `--ruteo IA/modelo/esfuerzo`). Si esa IA no puede, lo dice y no la cambia por otra. Sin la línea, elige con el radar poniendo a Claude último y avisa. Mide el
   cupo de Claude, Codex y Antigravity, ejecuta con la herramienta del plan (Codex o Antigravity) y deja el cambio sin
   commitear. Si el plan elegido es Claude, sale con código 3: lo hacés en esta sesión. Se niega en carpetas con datos
   privados o de clientes, y la primera vez exige `delegar.py --aceptar` (el código viaja a OpenAI o Google; los planes
