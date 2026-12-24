@@ -1322,6 +1322,10 @@ def main(argv=None):
         cmd = [
             bin_cli,
             "exec",
+            # Nunca pedir permiso: desde Codex 0.180.0, si no se fija, un revisor automático (otra IA) puede aprobar
+            # comandos fuera de la caja o con red. Con «never», lo que la caja no permite, falla y listo.
+            "-c",
+            'approval_policy="never"',
             *extra_codex,
             "-C",
             str(repo_path),
