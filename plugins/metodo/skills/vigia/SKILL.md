@@ -5,6 +5,8 @@ description: "Revisa con criterio lo que detectó el vigía de actualizaciones: 
 
 # /metodo:vigia — Revisar lo que encontró el vigía
 
+Disparador: automático para enterarse (el aviso al abrir la sesión muestra las novedades) y por intención para revisarlas y aplicarlas, con las frases de la descripción.
+
 El vigía tiene dos mitades:
 - **Detector** (`scripts/vigia/vigia.py` del plugin): no usa IA ni gasta tokens (salvo las guías de modelos, que vienen apagadas; ver abajo). Lo lanza el hook de inicio de sesión,
   en segundo plano y **como mucho una vez por semana**. Compara cada pieza externa con su origen y escribe

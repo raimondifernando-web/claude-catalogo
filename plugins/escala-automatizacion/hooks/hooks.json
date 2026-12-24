@@ -1,0 +1,17 @@
+{
+  "description": "Freno de los agentes data-engineer y automation-architect: pide tu sí antes de cambiar anuncios, comprar, mandar mensajes, publicar, compartir, borrar, tocar servidores o activar flujos con un conector. No actúa fuera de esos dos agentes. Sin red.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/freno-externo.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

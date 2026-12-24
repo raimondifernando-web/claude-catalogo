@@ -547,9 +547,11 @@ def heredar(carpeta=None):
     if carpeta is not None:
         if time.time() - _fecha(turno) > MINUTOS_HEREDAR * 60:
             _escribir(turno, b"")
-            aparte = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+            # parado fuera de la carpeta de Claude: Windows no deja borrar, mover ni renombrar una carpeta donde está parado un proceso
+            aparte = ({"creationflags": 0x00000008 | 0x00000200, "cwd": os.environ.get("SystemRoot") or "C:\\"} if os.name == "nt"
+                      else {"start_new_session": True, "cwd": "/"})
             subprocess.Popen([sys.executable, os.path.abspath(__file__), "heredar"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, cwd=config(), **aparte)
+                             stderr=subprocess.DEVNULL, **aparte)
         for r in RELATIVAS:
             ruta = os.path.join(carpeta, r)
             if os.path.isfile(ruta):

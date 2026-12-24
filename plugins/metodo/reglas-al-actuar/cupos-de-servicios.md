@@ -1,6 +1,7 @@
 ---
 herramientas: Bash|PowerShell|Write|Edit|MultiEdit
 patron: (wrangler|vercel|netlify|supabase|firebase|fly|railway)(\.exe)?\s+(\S+\s+)*(deploy|publish|up)\b|wrangler\.(toml|jsonc?)$|vercel\.json$|netlify\.toml$|firebase\.json$|fly\.toml$|railway\.(json|toml)$
+lecturas: pasan
 ---
 # Antes de publicar en la nube: hacé la cuenta de pedidos contra el límite
 
