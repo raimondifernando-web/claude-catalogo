@@ -178,6 +178,15 @@ class EnUnProcesoAparte(unittest.TestCase):
             """)
         self.assertEqual(s, {})
 
+    def test_no_creen_que_hay_una_persona_en_la_terminal(self):
+        s, _ = self.correr("""
+            class C(unittest.TestCase):
+                def test_1(self):
+                    self.assertFalse(sys.stdin.isatty())
+                    self.assertEqual(sys.stdin.read(), "")
+        """)
+        self.assertEqual(s, {})
+
     def test_si_el_archivo_no_arranca_todas_fallan(self):
         s, _ = self.correr("""
             if os.environ.get("METODO_PRUEBAS_APARTE"): raise RuntimeError("solo se rompe en la hija")
