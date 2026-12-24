@@ -29,7 +29,9 @@ class ReglasCortas(unittest.TestCase):
             m = re.match(r"---\nherramientas: (.+)\npatron: (.+)\n(lecturas: pasan\n)?---\n", t)
             self.assertTrue(m, a)
             if m.group(3):   # dejar pasar lecturas se decide regla por regla: sumar una acá es a propósito
-                self.assertIn(a, ("ajustes-de-claude.md", "unir-a-main.md"))
+                self.assertIn(a, ("ajustes-de-claude.md", "unir-a-main.md", "cupos-de-servicios.md", "elegir-ia.md",
+                                  "historia-y-borrados.md", "instalar-en-la-compu.md", "repo-nuevo.md",
+                                  "whatsapp-aceptacion.md"))
             re.compile(m.group(1))
             re.compile(m.group(2))
             self.assertNotRegex(t.lower(), "eb" + "ras|\\b" + "da" + "ni\\b", a)

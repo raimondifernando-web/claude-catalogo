@@ -1,5 +1,10 @@
 # escala-automatizacion
 
+## 0.2.5 — 2026-12-23
+- **El freno de esos dos agentes ahora actúa solo**, no depende de que se acuerden: antes de comprar, publicar, compartir, mandar, borrar, tocar servidores o cambiar anuncios con un conector, te aparece la pregunta. Leer, dejar un borrador y crear un flujo apagado no preguntan.
+- Ya no abren ayudantes por su cuenta: uno de esos podía saltarse la pregunta.
+- Límite: solo ve conectores. Lo hecho desde la terminal o el navegador sigue los permisos normales de Claude.
+
 ## 0.2.4 — 2026-12-23
 - `data-engineer` y `automation-architect` proponen y esperan tu sí antes de gastar en publicidad, mandar mensajes, borrar o tocar servidores.
 

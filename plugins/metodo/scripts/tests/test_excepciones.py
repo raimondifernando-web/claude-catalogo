@@ -309,6 +309,7 @@ class TodosDicenLoMismo(Base):
         self.assertIn(TEXTO_18, guia.texto_actual())
         self.assertIn(TEXTO_18, radar.excepcion_18())
 
+    @mock.patch.dict(os.environ, {"FORMA_RESPUESTA": "1"})   # quien lo tenga apagado en su computadora también puede correr la prueba
     def test_recordatorio_de_forma(self):
         self.assertNotIn("Salvo", correr("forma-respuesta.py").stdout)
         self.guardar(26, "terminá con un resumen de tres líneas")
@@ -1014,6 +1015,11 @@ class Deteccion(unittest.TestCase):
     def test_esperar_a_las_hijas_ya_es_de_todos(self):
         self.assertTrue(re.search("con una hija trabajando.*no se cierra", exc.reglas_generales()[7][1]))
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _aparte import aparte  # noqa: E402
+
+load_tests = aparte(__file__)   # archivo pesado: en el paquete entero corre en su propio proceso, a la par del resto
 
 if __name__ == "__main__":
     unittest.main()

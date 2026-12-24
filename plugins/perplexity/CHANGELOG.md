@@ -1,5 +1,8 @@
 # Changelog — perplexity
 
+## 0.4.1 (2026-12-23)
+- Fuera de Mac, el aviso de que este paquete todavía no funciona ahí sale una sola vez, no en cada sesión.
+
 ## 0.4.0 (2026-12-04)
 - **Verificar fuentes** (`--verificar-fuentes`): la puerta revisa cada frase de la investigación contra la fuente que cita, con la API Decisions de Perplexity (receta oficial «Judge Citation Accuracy»). Las frases flojas, sin cita o contradichas se buscan de nuevo y se reemplazan solo si la nueva fuente las respalda; lo que no se confirma queda marcado con ⚠ y al final hay un resumen. Cuesta centavos (tope propio US$0,05 por corrida, dentro de los topes de siempre). Probado en una consulta real: con la verificación incluida costó menos de 1 centavo de dólar.
 - **Informe como archivo** (`--office xlsx|pdf|docx|pptx`): Perplexity arma el Excel, PDF, Word o PowerPoint con las fuentes adentro, en segundo plano. El archivo se baja a tu carpeta al traer el resultado, sin pisar nada. Mismos topes de gasto.

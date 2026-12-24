@@ -1,6 +1,7 @@
 ---
 herramientas: Bash|PowerShell
 patron: gh\s+repo\s+(create|fork)|git\s+remote\s+add
+lecturas: pasan
 ---
 Vas a crear o conectar un repo: antes de subir por primera vez uno que ve otra gente, instalá el control de nombres prohibidos (`scripts/nombres-prohibidos`) y preguntá qué clientes o personas no tienen que salir (regla 3).
 

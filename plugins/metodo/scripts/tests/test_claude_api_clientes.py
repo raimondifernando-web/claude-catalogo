@@ -103,7 +103,7 @@ class Servidor:
 
         self.http = HTTPServer(("127.0.0.1", 0), Manejador)
         self.url = "http://127.0.0.1:%d" % self.http.server_address[1]
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        threading.Thread(target=self.http.serve_forever, args=(0.01,), daemon=True).start()
 
     def cerrar(self):
         self.http.shutdown()
@@ -492,6 +492,12 @@ class Revisiones(Base):
         self.assertEqual(self.correr(str(self.pedido), "--modelo", "haiku", "--herramientas", "web,codigo", "--entrada",
                                      str(self._planilla("clientes.xlsx"))), 64)
         self.assertEqual(self.srv.pedidos, [])
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _aparte import aparte  # noqa: E402
+
+load_tests = aparte(__file__)   # archivo pesado: en el paquete entero corre en su propio proceso, a la par del resto
 
 if __name__ == "__main__":
     unittest.main()

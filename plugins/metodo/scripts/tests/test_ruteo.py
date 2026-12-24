@@ -619,10 +619,17 @@ class TestSegundaRevision(Base):
         hosts = [u.split("/")[2] for u, _ in out]
         self.assertEqual(hosts.count("developers.openai.com"), 1)             # la de OpenAI ya no queda afuera
         self.assertEqual(hosts.count("platform.claude.com"), R.MAX_GUIAS_POR_MODELO)
-        self.assertEqual(hosts.count("ai.google.dev"), R.MAX_GUIAS_POR_MODELO)
+        self.assertEqual(hosts.count("aistudio.google.com"), R.MAX_GUIAS_POR_MODELO)
         self.assertIn("https://platform.claude.com/docs/en/models/m-5-8/migration-guide.md", [u for u, _ in out])    # las más nuevas
-        self.assertNotIn("https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.1.md.txt", [u for u, _ in out])
+        self.assertNotIn("https://aistudio.google.com/docs/whats-new-gemini-3.1.md", [u for u, _ in out])
         self.assertTrue(all(R._url_de_guia_valida(u) for u, _ in out))
+
+    def test_guias_de_gemini_en_su_direccion_nueva(self):   # 2026-12: enlaces relativos y modelos con nombre
+        pagina = "[a](/docs/whats-new-gemini-3.6) (/docs/whats-new-gemini-4-neon) (/docs/whats-new-gemini-helium.md) (/docs/whats-new-gemini-4-carbon#x)"
+        self.assertEqual({u for u, _ in R.guias_por_modelo([pagina])},
+                         {"https://aistudio.google.com/docs/whats-new-gemini-%s.md" % m for m in ("3.6", "4-neon", "helium", "4-carbon")})
+        # el archivo nunca se llama como una guía general (google_prompting.md): la pisaría
+        self.assertEqual([n for _, n in R.guias_por_modelo(["(/docs/whats-new-gemini-prompting)"])], ["modelo_google_prompting.md"])
 
     def test_solo_se_baja_de_los_tres_proveedores_con_https(self):
         for malo in ("file:///etc/hosts", "http://platform.claude.com/x.md", "https://evil.example/x.md", "https://platform.claude.com.evil.com/x.md",
