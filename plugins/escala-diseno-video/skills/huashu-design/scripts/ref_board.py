@@ -11,38 +11,64 @@ navegador y no toca la red: una página ajena podía llevar al navegador a la re
   python3 scripts/ref_board.py <imagen> [<imagen> …] --out refs/board.jpg
 
   Cada imagen (.jpg/.png/.webp/.gif) se guarda aparte (board-1.jpg …) y después se arma un tablero con todas, numeradas.
-  Lo que no se puede usar o es casi un solo color se lista y no corta el resto.
+  Lo que no se puede usar o es casi un solo color se lista y no corta el resto. Nunca pisa un archivo: si board.jpg ya existe,
+  escribe board-v2.jpg y lo dice.
 
 拿到图后用你的看图能力打开总板，把「借的是什么」写成具体规则（网格几栏、标题和正文字号比、
 主色占比、图文关系），而不是「参考了它的风格」。
 """
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
 
 IMG_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.gif')
 FORMATOS = ('JPEG', 'PNG', 'WEBP', 'GIF')
+PILLOW_MINIMO = 13   # hasta 12.3.0, un JPEG armado a propósito puede escribir fuera de la memoria (CVE-2026-112403, crítica)
+MAXIMO = 40
 SIN_WEB = ('esta copia no abre direcciones web: pedile a la persona una captura, guardala en refs/ y pasá ese archivo. '
            'No la reemplaces con otro programa que abra la página')
 
 
+def sin_red(ruta):
+    """ValueError si es una dirección web o una ruta de red. Va ANTES de mirar el disco: en Windows, solo preguntar si
+    `\\\\servidor\\…` existe (o la misma ruta escrita `\\??\\UNC\\…`) ya se conecta a ese servidor."""
+    s = ruta.strip().replace('\\', '/')
+    if s.startswith('//') or s.startswith('/?') or re.match(r'[a-z][a-z0-9+.-]+:', s, re.I):   # «C:/…» tiene una sola letra: pasa
+        raise ValueError(SIN_WEB)
+    return Path(ruta)
+
+
 def imagen_local(src):
     """La ruta, si es una imagen de esta computadora. Si no, ValueError con el motivo. No toca la red."""
-    # `\\servidor\…` va antes de mirar el disco: en Windows, solo preguntar si existe ya se conecta a ese servidor.
-    if re.match(r'\s*[\\/]{2}', src) or re.match(r'\s*[a-z][a-z0-9+.-]+:', src, re.I):   # «C:\…» tiene una sola letra: pasa
-        raise ValueError(SIN_WEB)
+    p = sin_red(src)
     try:
-        p = Path(src).resolve()
+        p = p.resolve()
         es_archivo = p.is_file()
     except (OSError, ValueError, RuntimeError):   # ruta larguísima, con caracteres nulos o enlaces en círculo
         raise ValueError('no es una ruta válida') from None
     if not es_archivo:
-        raise ValueError('no existe ese archivo (' + SIN_WEB + ')')
+        raise ValueError('no existe ese archivo')
     if p.suffix.lower() not in IMG_EXT:
         raise ValueError('solo imágenes ' + ' '.join(IMG_EXT))
     return p
+
+
+def nombres_libres(out, cuantas):
+    """(tablero, [una por imagen]) que todavía no existen: nunca se escribe sobre un archivo de la persona."""
+    for v in range(1, 1000):
+        base = out.stem if v == 1 else f'{out.stem}-v{v}'
+        todos = [out.with_name(base + '.jpg')] + [out.with_name(f'{base}-{i}.jpg') for i in range(1, cuantas + 1)]
+        if not any(os.path.lexists(p) for p in todos):
+            return todos[0], todos[1:]
+    raise ValueError('hay demasiados tableros con ese nombre')
+
+
+def guardar(im, ruta, calidad):
+    with open(ruta, 'xb') as f:   # «x»: si justo apareció un archivo con ese nombre, falla en vez de pisarlo
+        im.save(f, 'JPEG', quality=calidad)
 
 
 def abrir(ruta):
@@ -70,18 +96,16 @@ def mostly_blank(path):
     return sum(1 for v in px if abs(v - mode) > 24) / len(px) < 0.008
 
 
-def board(shots, out):
+def board(shots):
     """Tablero de dos columnas de 720 px; cada imagen lleva su número arriba a la izquierda."""
     from PIL import Image, ImageDraw, ImageFont
-    try:
-        letra = ImageFont.load_default(28)
-    except TypeError:   # Pillow anterior a 10.1
-        letra = ImageFont.load_default()
+    letra = ImageFont.load_default(28)
     celdas = []
     for ruta, _ in shots:
         with Image.open(ruta) as im:
-            im = im.resize((720, max(1, round(im.height * 720 / im.width))))
-            celdas.append(im.crop((0, 0, 720, min(im.height, 1100))))
+            # se recorta ANTES de agrandar: una tira de 1×65000 llevada a 720 de ancho pediría 100 GB
+            im = im.crop((0, 0, im.width, min(im.height, -(-1100 * im.width // 720))))
+            celdas.append(im.resize((720, min(1100, max(1, round(im.height * 720 / im.width))))))
     filas = [celdas[i:i + 2] for i in range(0, len(celdas), 2)]
     altos = [max(c.height for c in f) for f in filas]
     hoja = Image.new('RGB', (1500, 20 + sum(a + 56 for a in altos)), '#dddddd')
@@ -92,7 +116,7 @@ def board(shots, out):
             lapiz.text((x, y), str(n), fill='#333333', font=letra)
             hoja.paste(celda, (x, y + 36))
         y += alto + 56
-    hoja.save(out, 'JPEG', quality=80)
+    return hoja
 
 
 def main(argv):
@@ -113,23 +137,31 @@ def main(argv):
             failed.append(src)
             print('✗', src[:200], ':', e)
     try:
-        import PIL  # noqa: F401
+        import PIL
+        version = int(PIL.__version__.split('.')[0])
     except ImportError:
-        print('Falta Pillow (python3 -m pip install --user pillow). Sin eso no hay tablero: abrí las imágenes de a una con tu vista.')
+        version = 0
+    if version < PILLOW_MINIMO:
+        print(f'Falta Pillow {PILLOW_MINIMO} o más nuevo (Python 3.11+): python3 -m pip install --user --upgrade pillow. Los anteriores tienen '
+              'una falla grave al abrir JPEG. Sin eso no hay tablero: abrí las imágenes de a una con tu vista.')
         return 2
-    out = Path(a.out)
-    originales = {p for p, _ in fuentes}
-    if out.resolve() in originales or out.suffix.lower() not in ('.jpg', '.jpeg'):
-        print('✗ --out tiene que ser un .jpg nuevo, no una de las imágenes de entrada')
+    if len(fuentes) > MAXIMO:
+        print(f'✗ son {len(fuentes)} imágenes; el tablero admite hasta {MAXIMO}')
         return 2
-    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        out = sin_red(a.out)
+        if out.suffix.lower() not in ('.jpg', '.jpeg'):
+            raise ValueError('tiene que terminar en .jpg')
+        if fuentes:
+            out.parent.mkdir(parents=True, exist_ok=True)
+        out, sueltas = nombres_libres(out, len(fuentes))
+    except (OSError, ValueError) as e:
+        print('✗ --out:', type(e).__name__ if isinstance(e, OSError) else e)
+        return 2
     shots = []
-    for i, (ruta, src) in enumerate(fuentes, 1):
-        one = out.with_name(f'{out.stem}-{i}.jpg')
-        while one.resolve() in originales:   # nunca se pisa una imagen de la persona
-            one = one.with_name(one.stem + '-shot.jpg')
+    for (ruta, src), one in zip(fuentes, sueltas):
         try:
-            abrir(ruta).save(one, 'JPEG', quality=82)
+            guardar(abrir(ruta), one, 82)
             if mostly_blank(one):
                 failed.append(src)
                 print('✗', src, ': es casi un solo color, no sirve de referencia')
@@ -138,12 +170,14 @@ def main(argv):
             print('✓', len(shots), one, '←', src)
         except Exception as e:
             failed.append(src)
-            print('✗', src, ': no es una imagen que se pueda leer', f'({type(e).__name__})')
+            print('✗', src, ': no se pudo leer o guardar', f'({type(e).__name__})')
     if shots:
-        board(shots, out)
+        try:
+            guardar(board(shots), out, 80)
+        except (OSError, ValueError) as e:
+            print('✗ no pude guardar el tablero', f'({type(e).__name__})', '— las imágenes sueltas sí quedaron')
+            return 2
         print('参考板 →', out)
-    elif out.exists():
-        print('Ojo:', out, 'es de antes, no de esta corrida')
     if failed:
         print('\nLo que no se pudo usar: pedile a la persona una captura. No hagas de cuenta que lo viste.')
     return 0 if shots else 1

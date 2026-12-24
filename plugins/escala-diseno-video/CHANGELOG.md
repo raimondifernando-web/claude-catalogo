@@ -3,7 +3,7 @@
 ## 0.1.17 — 2026-12-23
 **Doce skills de diseño y video al día con sus autores.** Llega solo con el paquete; no hay nada que hacer.
 - `huashu-design` 3.0: te muestra seis bocetos y tres direcciones completas, trae un muestrario de estilos en imágenes, revisa sola letra chica y poco contraste, y al pasar a PowerPoint avisa si se perdió texto.
-- `huashu-design` no abre sitios web para armar el tablero de referencias: usa las capturas que vos le pases. Una página ajena podía meterse en la red de tu casa u oficina.
+- `huashu-design` no abre sitios web para armar el tablero de referencias: usa las capturas que vos le pases. Una página ajena podía meterse en la red de tu casa u oficina. También se actualizaron las librerías con fallas conocidas.
 - Set de video de HyperFrames (9 skills): tablero para revisar el guion antes de armar, tope de volumen más preciso y capturas de un tramo del video para revisarlo.
 - `media-use`: arreglos en voz y audio. Del archivo de claves de tu proyecto ahora toma solo las que usa, y si el proyecto lo hizo otra persona te avisa antes de correrlo.
 - `estilo-de-marca`: 10 marcas más. Otras 50 quedaron afuera: su licencia nueva no deja redistribuirlas.

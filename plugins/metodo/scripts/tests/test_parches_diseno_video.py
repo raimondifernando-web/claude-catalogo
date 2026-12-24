@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,6 +21,11 @@ SKILLS = Path(__file__).resolve().parents[4] / "plugins/escala-diseno-video/skil
 HEYGEN = SKILLS / "media-use/audio/scripts/lib/heygen.mjs"
 REF_BOARD = SKILLS / "huashu-design/scripts/ref_board.py"
 REVISION = SKILLS / "huashu-design/scripts/cloud/ai-review-video.py"
+try:
+    import PIL
+    PILLOW_13 = int(PIL.__version__.split(".")[0]) >= 13
+except ImportError:
+    PILLOW_13 = False
 JS = """
 import { loadEnvFromDir } from %s;
 loadEnvFromDir(process.argv[2]);
@@ -69,10 +75,13 @@ class TableroDeReferencias(unittest.TestCase):
     def test_ninguna_direccion_pasa(self):
         for u in ("https://example.com/a.png", "http://127.0.0.1/a.png", "HTTP://127.0.0.1.nip.io/", "https://medium.com/@autor/nota",
                   "https://diseño.com/", "file:///etc/hosts", "ftp://example.com/a.png", "data:image/png;base64,AAAA", "javascript:alert(1)",
-                  " https://example.com/a.png", "\\\\servidor\\carpeta\\a.png", "//servidor/carpeta/a.png", "\\/servidor/a.png", "\\\\?\\UNC\\servidor\\a.png"):
+                  " https://example.com/a.png", "\\\\servidor\\carpeta\\a.png", "//servidor/carpeta/a.png", "\\/servidor/a.png", "\\\\?\\UNC\\servidor\\a.png",
+                  "\\??\\UNC\\servidor\\c\\a.png", "/??/UNC/servidor/c/a.png", "\\\\.\\pipe\\a.png", " \\\\servidor\\a.png"):
             with self.subTest(u), mock.patch.object(Path, "resolve", side_effect=AssertionError("miró el disco o la red")):
                 with self.assertRaisesRegex(ValueError, "no abre direcciones web"):
                     self.m.imagen_local(u)
+                with self.assertRaisesRegex(ValueError, "no abre direcciones web"):
+                    self.m.sin_red(u)
 
     def test_rutas_raras_no_revientan(self):
         for u in ("a" * 5000 + ".png", "https:/" + "a" * 5000, "a\0b.png", "no-existe.png", "", "."):
@@ -107,33 +116,71 @@ class TableroDeReferencias(unittest.TestCase):
                 usa |= {a.name.split(".")[0] for a in n.names}
             elif isinstance(n, ast.ImportFrom):
                 usa.add(n.module.split(".")[0])
-        self.assertEqual(usa, {"argparse", "re", "sys", "pathlib", "collections", "PIL"})
+        self.assertEqual(usa, {"argparse", "os", "re", "sys", "pathlib", "collections", "PIL"})
 
-    @unittest.skipUnless(importlib.util.find_spec("PIL"), "hace falta Pillow")
-    def test_arma_el_tablero_y_no_pisa_nada_de_la_persona(self):
-        from PIL import Image
+    def con_pillow_de_mentira(self, version="13.0.0"):
+        """Todo main() sin Pillow: así el «no pisa nada» se controla también en GitHub, que no lo instala."""
+        class Imagen:
+            def save(self, f, formato, quality):
+                f.write(b"nueva")
+        pil = types.ModuleType("PIL")
+        pil.__version__ = version
+        for cambio in (mock.patch.dict(sys.modules, {"PIL": pil}), mock.patch.object(self.m, "abrir", lambda ruta: Imagen()),
+                       mock.patch.object(self.m, "mostly_blank", lambda ruta: False), mock.patch.object(self.m, "board", lambda shots: Imagen())):
+            cambio.start()
+            self.addCleanup(cambio.stop)
+
+    def test_nunca_pisa_un_archivo(self):
+        self.con_pillow_de_mentira()
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            for n, tam in (("b-1.jpg", (800, 500)), ("b-2.png", (300, 2000)), ("tres.webp", (900, 900))):
-                im = Image.new("RGB", tam, "white")
-                im.paste("red", (20, 20, tam[0] // 2, tam[1] // 2))
-                im.save(d / n)
-            (d / "trampa.png").write_text("<script>location='http://127.0.0.1'</script>", encoding="utf-8")
-            Image.new("RGB", (400, 400), "black").save(d / "negra.png")
-            antes = {p.name: p.read_bytes() for p in d.iterdir()}
-            codigo, salida = self.correr(d / "b-1.jpg", d / "b-2.png", d / "tres.webp", d / "trampa.png", d / "negra.png", "https://example.com/x.png", "--out", d / "b.jpg")
-            self.assertEqual(codigo, 0, salida)
-            self.assertEqual({n: (d / n).read_bytes() for n in antes}, antes)
-            with Image.open(d / "b.jpg") as hoja:
-                self.assertEqual(hoja.width, 1500)
-                self.assertEqual(hoja.height, 20 + (1100 + 56) + (720 + 56))
-            for texto in ("no abre direcciones web", "no es una imagen que se pueda leer", "casi un solo color"):
-                self.assertIn(texto, salida)
-            self.assertEqual(self.correr(d / "b-1.jpg", "--out", d / "b-1.jpg")[0], 2)   # la salida no puede ser una de las entradas
-            self.assertEqual((d / "b-1.jpg").read_bytes(), antes["b-1.jpg"])
+            for previos in (["board.jpg"], ["board-1.jpg"], ["Board-1.jpg"], ["board-2.jpg", "board-v2-1.jpg"]):
+                with self.subTest(previos):
+                    c = Path(tempfile.mkdtemp(dir=str(d)))
+                    for n in previos + ["una.png", "otra.png"]:
+                        (c / n).write_bytes(b"de la persona")
+                    codigo, salida = self.correr(c / "una.png", c / previos[0], "--out", c / "board.jpg")
+                    self.assertEqual(codigo, 0, salida)
+                    self.assertEqual({n: (c / n).read_bytes() for n in previos + ["una.png", "otra.png"]}, dict.fromkeys(previos + ["una.png", "otra.png"], b"de la persona"))
+                    self.assertEqual(sum(p.read_bytes() == b"nueva" for p in c.iterdir()), 3)   # dos sueltas y el tablero
 
-    @unittest.skipUnless(importlib.util.find_spec("PIL"), "hace falta Pillow")
+    def test_si_el_archivo_aparece_justo_antes_tampoco_lo_pisa(self):
+        self.con_pillow_de_mentira()
+        with tempfile.TemporaryDirectory() as d:
+            foto, tablero = Path(d) / "una.png", Path(d) / "board.jpg"
+            foto.write_bytes(b"x")
+            tablero.write_bytes(b"de la persona")
+            with mock.patch.object(self.m, "nombres_libres", lambda out, n: (tablero, [Path(d) / "board-1.jpg"])):
+                self.assertEqual(self.correr(foto, "--out", tablero)[0], 2)
+            self.assertEqual(tablero.read_bytes(), b"de la persona")
+
+    def test_la_salida_tampoco_va_a_la_red_ni_revienta(self):
+        self.con_pillow_de_mentira()
+        with tempfile.TemporaryDirectory() as d:
+            foto = Path(d) / "una.png"
+            foto.write_bytes(b"x")
+            for out in ("\\\\192.168.1.5\\x\\b.jpg", "//192.168.1.5/x/b.jpg", "\\??\\UNC\\s\\b.jpg", "https://example.com/b.jpg"):
+                with self.subTest(out), mock.patch.object(Path, "mkdir", side_effect=AssertionError("tocó el disco o la red")):
+                    codigo, salida = self.correr(foto, "--out", out)
+                    self.assertEqual(codigo, 2)
+                    self.assertIn("--out", salida)
+            for out in (Path(d) / ("a" * 5000 + ".jpg"), Path(d) / "tablero.png", foto / "b.jpg"):
+                with self.subTest(str(out)[-20:]):
+                    self.assertNotEqual(self.correr(foto, "--out", out)[0], 0)
+            self.assertEqual(self.correr(*[foto] * 41, "--out", Path(d) / "b.jpg")[0], 2)
+            self.assertEqual([p.name for p in Path(d).iterdir()], ["una.png"])
+
+    def test_no_usa_un_pillow_con_la_falla_de_jpeg(self):
+        self.con_pillow_de_mentira("12.3.0")
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "una.jpg").write_bytes(b"x")
+            with mock.patch.object(self.m, "abrir", side_effect=AssertionError("abrió la imagen")):
+                codigo, salida = self.correr(Path(d) / "una.jpg", "--out", Path(d) / "b.jpg")
+            self.assertEqual(codigo, 2)
+            self.assertIn("Falta Pillow 13", salida)
+
     def test_una_direccion_no_llega_a_la_red_interna(self):
+        self.con_pillow_de_mentira()
         golpes = []
 
         class Interno(http.server.BaseHTTPRequestHandler):
@@ -149,11 +196,29 @@ class TableroDeReferencias(unittest.TestCase):
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         with tempfile.TemporaryDirectory() as d:
-            previo = Path(d) / "tablero.jpg"
-            previo.write_bytes(b"de otra persona")
-            self.assertEqual(self.correr("http://127.0.0.1:%d/a.png" % s.server_port, "--out", previo)[0], 1)
-            self.assertEqual(previo.read_bytes(), b"de otra persona")
+            self.assertEqual(self.correr("http://127.0.0.1:%d/a.png" % s.server_port, "--out", Path(d) / "b.jpg")[0], 1)
+            self.assertEqual(list(Path(d).iterdir()), [])
         self.assertEqual(golpes, [])
+
+    @unittest.skipUnless(PILLOW_13, "hace falta Pillow 13 (en GitHub no está: lo que no depende de él se prueba arriba)")
+    def test_arma_el_tablero_de_verdad(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for n, tam in (("a.jpg", (800, 500)), ("b.png", (300, 2000)), ("c.webp", (900, 900)), ("tira.png", (1, 65000))):
+                im = Image.new("RGB", tam, "white")
+                im.paste("red", (0, 0, max(1, tam[0] // 2), max(1, tam[1] // 2)))
+                im.save(d / n)
+            (d / "trampa.png").write_text("<script>location='http://127.0.0.1'</script>", encoding="utf-8")
+            Image.new("RGB", (400, 400), "black").save(d / "negra.png")
+            antes = {p.name: p.read_bytes() for p in d.iterdir()}
+            codigo, salida = self.correr(*[d / n for n in ("a.jpg", "b.png", "c.webp", "tira.png", "trampa.png", "negra.png")], "https://example.com/x.png", "--out", d / "t.jpg")
+            self.assertEqual(codigo, 0, salida)
+            self.assertEqual({n: (d / n).read_bytes() for n in antes}, antes)
+            with Image.open(d / "t.jpg") as hoja:
+                self.assertEqual(hoja.size, (1500, 20 + (1100 + 56) * 2))
+            for texto in ("no abre direcciones web", "no se pudo leer o guardar (UnidentifiedImageError)", "casi un solo color"):
+                self.assertIn(texto, salida)
 
 
 class RevisionEnLaNube(unittest.TestCase):

@@ -202,7 +202,7 @@ Triggered when the brief is too vague to execute (rebuilt in 3.0):
 
 - One round of questions, asking for references up front (name / logo / brand colors / sites you like)
 - Fetch the real images the content needs (public domain / royalty-free) before designing
-- **Three logics, two candidates each — six in total**: ① Best designer (two designers of different temperament, thinking from scratch the way they would) ② Real-world reference (two award-winning works **in the same medium** — apps for an app, publications for a deck; `scripts/ref_board.py` screenshots them so the agent actually looks before extracting grid, type ratios and color proportions) ③ Seconds roulette (`date +%S` picks one style from the matching section and one from the Chinese & East Asian section; the agent opens its specimen first)
+- **Three logics, two candidates each — six in total**: ① Best designer (two designers of different temperament, thinking from scratch the way they would) ② Real-world reference (two award-winning works **in the same medium** — apps for an app, publications for a deck; `scripts/ref_board.py` lays out screenshots you provide so the agent actually looks before extracting grid, type ratios and color proportions) ③ Seconds roulette (`date +%S` picks one style from the matching section and one from the Chinese & East Asian section; the agent opens its specimen first)
 - **Six thumbnails → three full designs**: strong on its own, different from each other, not a repeat of your recent projects. The other three thumbnails come along as alternates
 - **You never pick a style from words alone** — it stops once the designs are on the table
 - Backed by an **84-style HTML-native library**, each with a specimen image and source (`assets/style-specimens/`) — ammunition, not dogma
@@ -311,7 +311,7 @@ huashu-design/
 │   ├── html2pptx.js
 │   ├── design_lint.py       # Design check, reskin/repeat detection, look ledger
 │   ├── learn.py             # Taste experience read/write
-│   ├── ref_board.py         # Screenshot reference works into a board
+│   ├── ref_board.py         # Lay out local reference images into a board
 │   ├── capabilities.py      # Detect local capabilities (image gen, sibling skills, Node, ffmpeg)
 │   └── verify.py
 └── demos/                   # Capability demos referenced by this README
