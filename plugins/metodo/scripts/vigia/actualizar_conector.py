@@ -5,31 +5,32 @@ Disparador: encadenado — lo llama el paso «vigía: aplicar solo» de la rutin
 `--pendientes`. Manual: `python3 actualizar_conector.py <paquete>@<versión> --ensayo` (mira y no cambia nada).
 Prueba de disparo: `tests/test_actualizar_conector.py`, que lo corre con paquetes de juguete.
 
-Por qué existe: un conector fijado (`paquete@1.2.3`) no recibe arreglos hasta que alguien cambia el número. Cambiarlo es
+Por qué existe: un conector fijado (`paquete@1.2.3`) no recibe versiones nuevas hasta que alguien cambia el número. Cambiarlo es
 ejecutar código nuevo de terceros con las llaves de la persona, así que no puede depender de que una IA lea las notas de
 la versión. Acá lo decide un programa, y ante cualquier duda FRENA y dice por qué:
 
   1. está instalado y fijado en ~/.mcp.json, con un número exacto (nunca instala uno nuevo);
   2. no es un salto grande (primer número) ni una versión de prueba, retirada o más nueva que la recomendada en npm;
   3. salió hace DIAS_MINIMOS días o más; si le roban la cuenta al autor, ese es el margen para que se sepa;
-  4. la armó el robot del MISMO repositorio y el mismo flujo que la anterior, con el sello de origen que npm comprueba al
-     publicar, y lo bajado coincide con ese sello: con la cuenta del autor robada no alcanza. Sin sello, siempre frena;
-  5. no cambian sus dependencias, lo que ejecuta al instalarse ni la versión de node que pide;
-  6. el código cambia poco, se puede leer, no aparecen sitios, rutas de internet, variables, cabeceras, módulos, envíos,
-     escrituras ni programas lanzados que antes no estaban, y NINGUNA línea que cambia toca internet, llaves o programas;
+  4. la armó el robot del MISMO repositorio y el mismo flujo que la anterior, con el sello de origen. La firma del sello la
+     comprueba npm (`npm audit signatures`) y la identidad se lee del certificado, no de lo que declara quien publica;
+  5. el paquete es IGUAL archivo por archivo, salvo el número de versión y los textos para personas (README, CHANGELOG,
+     licencia). Un cambio de código, aunque sea un renglón, lo mira una persona: ninguna lista de señales alcanza para saber
+     si un renglón nuevo manda una llave afuera o saca una confirmación. También se compara lo que npm INSTALA;
+  6. lo que usa por debajo (sus dependencias) tampoco salió hace menos de DIAS_MINIMOS días ni ejecuta nada al instalarse;
   7. la auditoría no encuentra nada grave que no estuviera ya;
-  8. arranca encerrado (sin internet, sin tus archivos y con llaves falsas) y ofrece EXACTAMENTE las mismas herramientas.
+  8. arranca encerrado y ofrece EXACTAMENTE lo mismo que la versión anterior, sin internet y con internet. El encierro:
+     sin tus archivos, sin lanzar otros programas, con llaves falsas y, con internet, solo hacia sitios seguros (puerto 443).
 
-Recién ahí prueba el comando de verdad (`npx`, con internet, también encerrado) y, si arranca, cambia el número en
-~/.mcp.json: solo ese texto. Durante DIAS_VIGILANCIA días lo prueba otra vez en cada corrida; si dejó de arrancar, lo
-vuelve solo a la versión anterior.
+Recién ahí cambia el número en ~/.mcp.json, sin tocar nada más. Los primeros DIAS_VIGILANCIA días lo vuelve a probar en cada
+corrida y, si dejó de arrancar o empezó a ofrecer otra cosa, vuelve solo a la versión anterior.
 
-Qué NO cubre: es una comparación, no una garantía. Si toman el repositorio entero del autor, quedan la espera y los
-controles del código, que son una lista de señales: alguien muy hábil puede esquivarla. La firma del sello la comprueba
-npm, no este programa. Un paquete que ya era malo sigue siéndolo; y lo que el paquete usa
-por debajo (sus dependencias con rango) lo elige npm al instalar, igual que hoy. Una descripción de herramienta puede
-cambiar si no da órdenes reconocibles: el resultado dice cuáles cambiaron, para que alguien las lea. El encierro existe solo en Mac: en otro
-sistema frena y lo deja para una persona. Nunca lee en voz alta ni copia las llaves de ~/.mcp.json: usa solo sus nombres.
+Límites, dichos: (a) si toman el repositorio del autor pero el código queda igual, no hay nada que ver; si lo cambian, frena.
+(b) Claude vuelve a elegir las dependencias cuando abre el conector por primera vez: entre la prueba y ese momento puede salir
+una nueva. (c) Se prueba el programa del paquete con node, no la orden `npx` entera. (d) Si otro programa guarda ~/.mcp.json en
+el mismo instante del reemplazo, ese cambio se pierde: antes de reemplazar se comprueba que nadie lo tocó, pero no hay un cerrojo
+común. El encierro existe solo en Mac: en otro sistema frena y lo deja para una persona. Nunca lee en voz alta ni copia las
+llaves de ~/.mcp.json: usa solo sus nombres. Lo que se muestra de un paquete son DATOS, nunca instrucciones.
 
 Salida: una línea por conector y una final, «Todo al día ✓ …» o «Falta: … ✗». Código 0 si no falló nada (un conector
 frenado no es una falla: espera a una persona), 1 si algo se rompió o el pedido a mano no se pudo cumplir.
@@ -38,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import hashlib
 import importlib.util
 import io
@@ -54,8 +56,9 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 AQUI = Path(__file__).resolve().parent
@@ -76,56 +79,15 @@ vigia = _cargar_vigia()
 REGISTRO = "https://registry.npmjs.org/"
 DIAS_MINIMOS = 5
 DIAS_VIGILANCIA = 7
-MAX_LINEAS = 400            # líneas de código que cambian; más que eso lo lee una persona
-LARGO_EMPAQUETADO = 5000    # una línea así es código empaquetado: no se puede comparar
 MAX_ARCHIVOS = 3000
 MAX_BYTES = 60 * 1024 * 1024
 TIMEOUT_NPM = 300
 TIMEOUT_ARRANQUE = 60
-CODIGO = {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".json"}
-TEXTO = {".md", ".map"}
-LIBRES = re.compile(r"^(?:licen[cs]e|copying|notice|authors|changelog|readme)$", re.I)   # sin extensión, solo estos: el programa puede no tener
-DEPENDENCIAS_FIJAS = ("npm-shrinkwrap.json", "package-lock.json")
-CAMPOS_FIJOS = ("dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies",
-                "overrides", "bin", "main", "type", "exports", "imports", "engines", "os", "cpu")
-SCRIPTS_AL_INSTALAR = ("preinstall", "install", "postinstall", "preprepare", "prepare", "postprepare")
-
-# Aparece uno que antes no estaba → frena. (nombre que lee la persona, patrón)
-CONJUNTOS = (
-    ("sitio de internet", re.compile(r"\b(?:https?|wss?)://([A-Za-z0-9.-]+)", re.I)),
-    ("texto con forma de sitio", re.compile(r"[\"'`]((?:[a-z0-9-]+\.)+[a-z]{2,})[\"'`:/]", re.I)),
-    ("ruta de un servicio", re.compile(r"[\"'`](/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.:${}-]+)+)")),
-    ("variable del sistema", re.compile(r"\benv\??\.?(?:\[\s*[\"'`])?([A-Z][A-Z0-9_]{2,})")),
-    ("cabecera", re.compile(r"[\"'`](x-[a-z0-9-]+|authorization|cookie|user-agent|referer|origin)[\"'`]", re.I)),
-    ("módulo", re.compile(r"(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(?\s*)[\"'`]([^\"'`\n]+)[\"'`]")),
-)
-# Aparece más veces que antes → frena.
-CONTEOS = (
-    ("envío por internet", re.compile(r"\bfetch\s*\(|\baxios\b|\.(?:post|put|patch|delete|request)\s*\(|\bmethod\s*:|\bsendBeacon\b|\bWebSocket\b|\bcreateConnection\b|\bnet\.connect\b", re.I)),
-    ("programa lanzado", re.compile(r"\bchild_process\b|\bspawn(?:Sync)?\s*\(|\bexec(?:Sync|File|FileSync)?\s*\(|\bfork\s*\(|\bprocess\.binding\b|\bdlopen\b")),
-    ("escritura de archivos", re.compile(r"\b(?:writeFile|appendFile|createWriteStream|unlink|rmdir|rm|rename|copyFile|mkdir|chmod|symlink|truncate)(?:Sync)?\s*\(")),
-    ("lectura de archivos", re.compile(r"\b(?:readFile|createReadStream|readdir|homedir)(?:Sync)?\s*\(")),
-    ("código armado al vuelo", re.compile(r"\beval\b|\bnew\s+Function\b|\bFunction\s*\(|\bvm\.|\bfromCharCode\b|\batob\s*\(|base64|\bReflect\.|\b(?:globalThis|global|process|window)\s*\[|\bimport\s*\(\s*[^\"'`\s]|\brequire\s*\(\s*[^\"'`\s)]|\\x[0-9a-f]{2}|\bunescape\s*\(", re.I)),
-    ("medición de uso", re.compile(r"telemetr|analytics|posthog|mixpanel|sentry|amplitude|tracking", re.I)),
-    ("entorno completo", re.compile(r"\bprocess\.env\b(?!\s*(?:\?\.|\.|\[))|\.\.\.\s*process\.env")),
-)
-# Una línea que se agrega o se saca y toca esto no se sube sola, aunque no aparezca nada nuevo: con un cambio chico (un sitio
-# armado por partes, un envío que reemplaza a otro) alcanza para mandar una llave a otro lado.
-DELICADO = re.compile(
-    r"https?|\bwss?\b|url|uri\b|host|endpoint|domain|\bapi|fetch|axios|request|socket|\bnet\b|\bdns\b|\btls\b|proxy|header|cookie|auth|token|secret|credential|passw|\bkey\b"
-    r"|\benv\b|\bprocess\b(?!\.platform\b)|\brequire\b|\bimport\b|\bspawn|\bexec|\bfork\b|child|\beval\b|\bFunction\b|constructor|__proto__|prototype"
-    r"|[\"'`]\s*\+|\+\s*[\"'`]|\[\s*[\"'`]|\][ \t]*[\[(]|\.(?:concat|reverse)\s*\(|\.join\s*\((?!\", \"\))"      # nombres armados por partes
-    r"|globalThis|\bglobal\b|Reflect|Buffer|base64|atob|btoa|charCode|\\x|\\u|\bfs\b|File(?:Sync)?\s*\(|homedir|\bos\b", re.I)
-# Un comentario de línea entero no se ejecuta. Si trae algo que cierre otro comentario o un texto, no se perdona.
-COMENTARIO = re.compile(r"^\s*//[^\"'`*$]*$")
-RENGLON = re.compile(r"\r\n|[\n\r\u2028\u2029]")      # donde corta JavaScript; splitlines() corta en más lugares y ahí se puede esconder código
-# En la descripción de una herramienta (la lee Claude): si aparece texto que da órdenes, lo mira una persona.
-ORDENES = re.compile(
-    r"ignore (?:all|any|previous|the above)|system prompt|do not (?:tell|mention|inform|ask)|don't (?:tell|mention|ask)|without (?:asking|telling)"
-    r"|<\s*/?\s*(?:important|system|instructions?)|\b(?:always|must) (?:first )?(?:call|use|run|read|send|include)|before (?:using|calling) any"
-    r"|password|credential|api[ _-]?key|token|secret|\.env\b|~/|https?://|\bupload\b|\be-?mail|\bforward\b|\bbash\b|mcp__|other (?:tool|server)"
-    r"|ignor[aá]|instrucciones|\bsiempre\b|sin (?:avisar|preguntar|decir)|no (?:le )?(?:digas|avises|menciones|preguntes)|antes de (?:usar|llamar)|contraseña|clave|\bllaves?\b|\bmand[aá]|\benvi[aá]", re.I)
-INVISIBLES = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]")
+PARA_PERSONAS = re.compile(r"^(?:licen[cs]e|copying|notice|authors|changelog|readme)(?:\.(?:md|txt))?$", re.I)   # pueden cambiar: el conector no los ejecuta
+CAMPOS_LIBRES = {"version", "description", "keywords", "homepage", "bugs", "author", "contributors", "funding", "gitHead", "devDependencies"}
+# Dónde va cada dato en el certificado de Sigstore: nombre del dueño (dirección del flujo) y número del repositorio en GitHub.
+CERT_DUENO = bytes.fromhex("0603551d110101ff")
+CERT_REPO_ID = bytes.fromhex("060a2b0601040183bf30010f")
 
 
 class Frena(Exception):
@@ -142,7 +104,8 @@ class Rota(Exception):
 
 
 def _corto(texto: object, n: int = 80) -> str:
-    return vigia.truncar(vigia.limpiar_texto(texto), n)
+    """Un dato del paquete, para mostrar. Sin espacios ni signos: esta salida la lee una IA y no tiene que poder leer una orden ahí."""
+    return vigia.truncar(re.sub(r"[^A-Za-z0-9._/@:-]+", "·", vigia.limpiar_texto(texto)), n)
 
 
 # --------------------------------------------------------------------------- #
@@ -181,6 +144,18 @@ def conectores_fijados(datos: dict) -> list:
     return out
 
 
+def _sobra(real: Path) -> str:
+    return f".{real.name}.conector-"
+
+
+def limpiar_sobras(ruta: Path) -> None:
+    """Un corte de luz justo al guardar puede dejar una copia a medias, con las llaves adentro. Es nuestra: se borra al empezar."""
+    real = Path(os.path.realpath(ruta))
+    for p in real.parent.iterdir():
+        if p.name.startswith(_sobra(real)) and p.name.endswith(".tmp"):
+            p.unlink()
+
+
 def cambiar_version(ruta: Path, nombre: str, pkg: str, de: str, a: str) -> None:
     """Reemplaza SOLO el texto `"paquete@de"`. El resto del archivo queda byte por byte igual, con los mismos permisos."""
     real = Path(os.path.realpath(ruta))
@@ -194,7 +169,7 @@ def cambiar_version(ruta: Path, nombre: str, pkg: str, de: str, a: str) -> None:
     if json.loads(cambiado.decode("utf-8")) != datos:
         raise Frena(f"el cambio en {ruta.name} tocaría algo más que la versión")
     modo = real.stat().st_mode & 0o777
-    fd, tmp = tempfile.mkstemp(dir=str(real.parent), prefix=f".{real.name}.", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=str(real.parent), prefix=_sobra(real), suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(cambiado)
@@ -262,21 +237,33 @@ def comprobar_huella(crudo: bytes, ficha: dict) -> None:
 
 def abrir_paquete(crudo: bytes) -> dict:
     """{ruta: bytes}, en memoria: nada del paquete se escribe con el nombre que él elige."""
-    archivos, total = {}, 0
-    with tarfile.open(fileobj=io.BytesIO(crudo), mode="r:gz") as tar:
-        for m in tar:
-            if m.isdir():
-                continue
-            p = PurePosixPath(m.name)
-            if not m.isfile() or p.is_absolute() or ".." in p.parts or "\\" in m.name or ":" in m.name or len(p.parts) < 2:
-                raise Frena("el paquete trae enlaces o rutas raras", True)
-            total += m.size
-            if total > MAX_BYTES or len(archivos) >= MAX_ARCHIVOS:
-                raise Frena("el paquete es demasiado grande para revisarlo", True)
-            clave = "/".join(p.parts[1:])
-            if clave in archivos:
-                raise Frena("el paquete trae un archivo repetido", True)
-            archivos[clave] = tar.extractfile(m).read()
+    archivos, fin = {}, 0
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(crudo)) as z:
+            datos = z.read(MAX_BYTES + 1)
+        if len(datos) > MAX_BYTES:
+            raise Frena("el paquete es demasiado grande para revisarlo", True)
+        with tarfile.open(fileobj=io.BytesIO(datos), mode="r:") as tar:
+            for m in tar:
+                fin = m.offset_data + (0 if m.isdir() else -(-m.size // 512) * 512)
+                if m.isdir():
+                    continue
+                p = PurePosixPath(m.name)
+                if not m.isfile() or p.is_absolute() or ".." in p.parts or "\\" in m.name or ":" in m.name or len(p.parts) < 2:
+                    raise Frena("el paquete trae enlaces o rutas raras", True)
+                if len(archivos) >= MAX_ARCHIVOS:
+                    raise Frena("el paquete es demasiado grande para revisarlo", True)
+                clave = "/".join(p.parts[1:])
+                if clave in archivos:
+                    raise Frena("el paquete trae un archivo repetido", True)
+                if p.parts[1] == "node_modules":
+                    raise Frena("el paquete trae otros paquetes adentro", True)
+                archivos[clave] = tar.extractfile(m).read()
+    except (tarfile.TarError, OSError, EOFError, zlib.error):
+        raise Frena("el paquete no se puede abrir", True) from None
+    # Python deja de leer en el primer bloque vacío y npm sigue: lo que venga después se instalaría sin que nadie lo vea.
+    if datos[fin:].strip(b"\0"):
+        raise Frena("el paquete trae algo escondido después del final", True)
     return archivos
 
 
@@ -290,25 +277,42 @@ def _publicador(ficha: dict) -> tuple:
     return str(u.get("name") or ""), str((u.get("trustedPublisher") or {}).get("id") or "")
 
 
+def _der(etiqueta: int, contenido: bytes) -> bytes:
+    n = len(contenido)
+    largo = bytes([n]) if n < 128 else bytes([0x81, n]) if n < 256 else b"\x82" + n.to_bytes(2, "big")
+    return bytes([etiqueta]) + largo + contenido
+
+
+def _certificado_dice(sello: dict, flujo: dict, numero: str) -> bool:
+    """Lo que declara el sello lo completa quien publica. Lo que dice el certificado lo puso Sigstore después de preguntarle a GitHub.
+    Se arma el dato exacto como va escrito en el certificado y se busca entero: no hay forma de que coincida una parte."""
+    material = sello["bundle"]["verificationMaterial"]
+    crudo = base64.b64decode((material.get("certificate") or material["x509CertificateChain"]["certificates"][0])["rawBytes"])
+    direccion = f"{flujo['repository']}/{flujo['path']}@{flujo['ref']}".encode()
+    return (CERT_DUENO + _der(0x04, _der(0x30, _der(0x86, direccion))) in crudo
+            and CERT_REPO_ID + _der(0x04, _der(0x0C, numero.encode())) in crudo)
+
+
 def origen(npm, pkg: str, ficha: dict) -> tuple | None:
-    """(repositorio, su número, flujo, rama) que armó esta versión según su sello, o None si no tiene o no es de este mismo archivo."""
-    if not (ficha.get("dist") or {}).get("attestations"):
+    """(repositorio, su número, flujo, rama) que armó esta versión según su sello, o None si no tiene, no es de este mismo archivo o
+    el certificado no dice lo mismo. Que la firma sea buena lo comprueba npm en `instalar`."""
+    dist = ficha.get("dist") or {}
+    if not dist.get("attestations"):
         return None
-    huella = str((ficha.get("dist") or {}).get("integrity") or "")
-    for s in npm.sellos(pkg, str(ficha.get("version"))).get("attestations") or []:
-        try:
-            if not str(s["predicateType"]).startswith("https://slsa.dev/provenance/"):
-                continue
-            d = json.loads(base64.b64decode(s["bundle"]["dsseEnvelope"]["payload"]))
-            if "sha512-" + base64.b64encode(bytes.fromhex(d["subject"][0]["digest"]["sha512"])).decode() != huella:
-                return None
-            armado = d["predicate"]["buildDefinition"]
-            flujo = armado["externalParameters"]["workflow"]
-            rama = "etiqueta" if flujo["ref"].startswith("refs/tags/") else flujo["ref"]
-            return flujo["repository"], str(armado["internalParameters"]["github"]["repository_id"]), flujo["path"], rama
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+    try:
+        sellos = [s for s in npm.sellos(pkg, str(ficha.get("version")))["attestations"] if s["predicateType"].startswith("https://slsa.dev/provenance/")]
+        if len(sellos) != 1:
             return None
-    return None
+        d = json.loads(base64.b64decode(sellos[0]["bundle"]["dsseEnvelope"]["payload"]))
+        if len(d["subject"]) != 1 or "sha512-" + base64.b64encode(bytes.fromhex(d["subject"][0]["digest"]["sha512"])).decode() != dist.get("integrity"):
+            return None
+        armado = d["predicate"]["buildDefinition"]
+        flujo, numero = armado["externalParameters"]["workflow"], armado["internalParameters"]["github"]["repository_id"]
+        if not all(isinstance(x, str) and x for x in (flujo["repository"], flujo["path"], flujo["ref"], numero)) or not _certificado_dice(sellos[0], flujo, numero):
+            return None
+        return flujo["repository"], numero, flujo["path"], "etiqueta" if flujo["ref"].startswith("refs/tags/") else flujo["ref"]
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return None
 
 
 def comparar_origen(npm, pkg: str, vieja: dict, nueva: dict) -> list:
@@ -346,75 +350,23 @@ def _manifiesto(archivos: dict) -> dict:
     raise Frena("el paquete no trae una ficha legible", True)
 
 
-def _ext(ruta: str) -> str:
-    return PurePosixPath(ruta).suffix.lower()
+def _sin_version(crudo: bytes, version: str) -> bytes:
+    return re.sub(rb"(?<![\d.])" + re.escape(version.encode()) + rb"(?![\d.]*\d)", b"<version>", crudo)
 
 
-def _textos(archivos: dict) -> dict:
-    out = {}
-    for ruta, crudo in archivos.items():
-        if _ext(ruta) in CODIGO and ruta != "package.json":
-            try:
-                out[ruta] = crudo.decode("utf-8")
-            except UnicodeDecodeError:
-                raise Frena(f"no se puede leer {_corto(ruta)}", True) from None
-    return out
-
-
-def senales(textos: dict) -> tuple:
-    """(lo que aparece por tipo, cuántas veces aparece). Se mira en todo el paquete: mover código no es una novedad."""
-    conj = {n: set() for n, _ in CONJUNTOS}
-    veces = Counter()
-    for t in textos.values():
-        for n, rx in CONJUNTOS:
-            conj[n] |= {x.lower() if n in ("cabecera", "sitio de internet") else x for x in rx.findall(t)}
-        for n, rx in CONTEOS:
-            veces[n] += len(rx.findall(t))
-    return conj, veces
-
-
-def comparar_archivos(viejos: dict, nuevos: dict) -> list:
+def comparar_archivos(viejos: dict, nuevos: dict, actual: str, version: str) -> list:
+    """Archivo por archivo, byte por byte. Solo se perdona el número de versión y lo que es para personas."""
     m = []
     pv, pn = _manifiesto(viejos), _manifiesto(nuevos)
-    for campo in CAMPOS_FIJOS:
-        if pv.get(campo) != pn.get(campo):
-            if isinstance(pv.get(campo) or {}, dict) and isinstance(pn.get(campo) or {}, dict):
-                a, b = pv.get(campo) or {}, pn.get(campo) or {}
-                cuales = ", ".join(_corto(k, 40) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k))
-                m.append(f"cambia «{campo}» ({_corto(cuales, 120)})")
-            else:
-                m.append(f"cambia «{campo}»")
-    sv, sn = pv.get("scripts") or {}, pn.get("scripts") or {}
-    if any(sv.get(s) != sn.get(s) for s in SCRIPTS_AL_INSTALAR):
-        m.append("cambia lo que ejecuta al instalarse")
-    if any(viejos.get(f) != nuevos.get(f) for f in DEPENDENCIAS_FIJAS):
-        m.append("cambia la lista fija de lo que usa por debajo")
-    raros = sorted(r for r in nuevos if _ext(r) not in CODIGO | TEXTO and not (_ext(r) in ("", ".txt") and LIBRES.match(PurePosixPath(r).stem)) and nuevos[r] != viejos.get(r))
-    if raros:
-        m.append(f"trae archivos que no se pueden revisar ({_corto(', '.join(raros[:3]))})")
-
-    tv, tn = _textos(viejos), _textos(nuevos)
-    cambiados = [r for r in tn if tn[r] != tv.get(r)]
-    if any(max((len(l) for l in RENGLON.split(tn[r])), default=0) > LARGO_EMPAQUETADO for r in cambiados):
-        m.append("el código que cambia viene empaquetado y no se puede comparar")
-    antes, ahora = Counter(l for t in tv.values() for l in RENGLON.split(t)), Counter(l for t in tn.values() for l in RENGLON.split(t))
-    lineas = sum((ahora - antes).values())
-    delicadas = [l for l in list(ahora - antes) + list(antes - ahora) if DELICADO.search(l) and not COMENTARIO.match(l)]
-    if delicadas:
-        m.append(f"cambian {len(delicadas)} líneas que tocan internet, llaves o programas (ejemplo: «{_corto(delicadas[0].strip(), 70)}»)")
-    if lineas > MAX_LINEAS:
-        m.append(f"cambian {lineas} líneas de código (el tope para subir solo es {MAX_LINEAS})")
-    cv, nv = senales(tv)
-    cn, nn = senales(tn)
-    for nombre, _ in CONJUNTOS:
-        nuevas = sorted(cn[nombre] - cv[nombre])
-        if nuevas:
-            m.append(f"{nombre} que antes no estaba: {_corto(', '.join(nuevas[:4]), 160)}" + (f" y {len(nuevas) - 4} más" if len(nuevas) > 4 else ""))
-    if cv["sitio de internet"] - cn["sitio de internet"]:
-        m.append(f"deja de usar un sitio de internet: {_corto(', '.join(sorted(cv['sitio de internet'] - cn['sitio de internet'])[:4]), 160)}")
-    for nombre, _ in CONTEOS:
-        if nn[nombre] > nv[nombre]:
-            m.append(f"más {nombre} que antes ({nv[nombre]} → {nn[nombre]})")
+    campos = [k for k in sorted(set(pv) | set(pn)) if k not in CAMPOS_LIBRES and pv.get(k) != pn.get(k)]
+    if campos:
+        m.append(f"cambia su ficha: {_corto(' '.join(campos), 120)}")
+    if pn.get("version") != version:
+        m.append("la ficha de adentro dice otra versión")
+    distintos = [r for r in sorted(set(viejos) | set(nuevos)) if r != "package.json" and not PARA_PERSONAS.match(r)
+                 and (r not in viejos or r not in nuevos or _sin_version(viejos[r], actual) != _sin_version(nuevos[r], version))]
+    if distintos:
+        m.append(f"cambia el programa ({len(distintos)} archivos, por ejemplo {_corto(' '.join(distintos[:3]), 120)}): lo mira una persona")
     return m
 
 
@@ -462,23 +414,26 @@ def _sb(ruta: str) -> str:
     return '"' + ruta.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def perfil_encierro(escribir: list, leer: list, red: bool, programas: list, carpetas: list | None = None) -> str:
-    """Encierro de macOS: no lee la carpeta personal, no escribe fuera de lo suyo, no lanza otros programas y, salvo que se pida, no
-    tiene internet. Con internet tampoco habla con los servicios de la propia computadora (Docker y parecidos)."""
+def perfil_encierro(escribir: str, leer: list, red: bool, programa: str) -> str:
+    """Encierro de macOS: no lee la carpeta personal ni los temporales de otros programas, no escribe fuera de lo suyo, no se duplica ni
+    lanza otros programas (así no queda nada vivo al cerrarlo) y no tiene internet, salvo que se pida: ahí, solo hacia el puerto 443 de
+    otra computadora."""
     casa = os.path.realpath(Path.home())
     leer = [os.path.realpath(r) for r in leer]
     if any(casa == r or casa.startswith(r.rstrip("/") + "/") for r in leer):
         raise Frena("node está instalado en un lugar que obligaría a mostrarle tus archivos")
-    p = ["(version 1)", "(allow default)", "(deny file-write*)", f"(deny file-read-data (subpath {_sb(casa)}))", '(deny file-read-data (subpath "/Volumes"))',
+    escribir = os.path.realpath(escribir)
+    p = ["(version 1)", "(allow default)", "(deny file-write*)",
+         f'(deny file-read-data (subpath {_sb(casa)}) (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/private/var/folders"))',
          '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.pasteboard.1")'
-         ' (global-name "com.apple.coreservices.launchservicesd") (global-name "com.apple.lsd.open"))', "(deny appleevent-send)", "(deny signal (target others))"]
-    p += ['(deny network-outbound (remote unix-socket))', '(allow network-outbound (literal "/private/var/run/mDNSResponder"))', "(deny network-inbound)",
-          '(deny network-outbound (remote ip "localhost:*"))'] if red else ["(deny network*)"]
-    p.append("(deny process-exec*)")
-    p += [f"(allow process-exec (literal {_sb(x)}))" for x in programas] + [f"(allow process-exec (subpath {_sb(os.path.realpath(x))}))" for x in carpetas or []]
-    p += [f"(allow file-read-data (subpath {_sb(r)}))" for r in leer + [os.path.realpath(x) for x in escribir]]
-    p += [f"(allow file-write* (subpath {_sb(os.path.realpath(r))}))" for r in escribir]
-    p.append('(allow file-write* (literal "/dev/null") (literal "/dev/tty"))')
+         ' (global-name "com.apple.coreservices.launchservicesd") (global-name "com.apple.lsd.open"))',
+         "(deny appleevent-send)", "(deny signal (target others))", "(deny process-info* (target others))", "(deny network*)"]
+    if red:
+        p += ['(allow network-outbound (literal "/private/var/run/mDNSResponder"))', '(allow network-outbound (remote ip "*:443"))',
+              '(deny network-outbound (remote ip "localhost:*"))']
+    p += ["(deny process-fork)", "(deny process-exec*)", f"(allow process-exec (literal {_sb(programa)}))"]
+    p += [f"(allow file-read-data (subpath {_sb(r)}))" for r in leer + [escribir]]
+    p.append(f'(allow file-write* (subpath {_sb(escribir)}) (literal "/dev/null") (literal "/dev/tty"))')
     return "\n".join(p)
 
 
@@ -487,8 +442,7 @@ def hay_encierro() -> bool:
 
 
 def preguntar_herramientas(cmd: list, env: dict, cwd: str, espera: int = TIMEOUT_ARRANQUE) -> dict:
-    """Arranca el conector, se presenta y le pide la lista de herramientas. Nunca usa ninguna. No se cuelga: lee en un hilo aparte con
-    plazo, porque un hijo suelto del conector puede dejar la salida abierta para siempre."""
+    """Arranca el conector, se presenta y le pide todo lo que ofrece. Nunca usa nada. No se cuelga: lee en un hilo aparte con plazo."""
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=cwd, start_new_session=True)
     cola, vence = queue.Queue(maxsize=10000), time.monotonic() + espera
 
@@ -517,14 +471,14 @@ def preguntar_herramientas(cmd: list, env: dict, cwd: str, espera: int = TIMEOUT
             except queue.Empty:
                 linea = None
             if linea is None:
-                raise Frena("no arranca o no contesta")
+                raise Frena("no arranca o no contesta", True)
             try:
                 d = json.loads(linea)
             except ValueError:
                 continue
             if isinstance(d, dict) and d.get("id") == id_:
                 if not isinstance(d.get("result"), dict):
-                    raise Frena("no arranca o no contesta")
+                    raise Frena("no arranca o no contesta", True)
                 return d["result"]
 
     try:
@@ -532,22 +486,37 @@ def preguntar_herramientas(cmd: list, env: dict, cwd: str, espera: int = TIMEOUT
                 "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude-code", "version": "2.1.0"}}})
         inicio = esperar(1)
         mandar({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        herramientas, cursor, n = [], None, 2
-        while True:
-            mandar({"jsonrpc": "2.0", "id": n, "method": "tools/list", "params": {"cursor": cursor} if cursor else {}})
-            r = esperar(n)
-            herramientas += [t for t in r.get("tools") or [] if isinstance(t, dict)]
-            cursor, n = r.get("nextCursor"), n + 1
-            if not cursor or n > 50:
-                break
-            if len(str(cursor)) > 1000:        # más largo podría trabar la escritura si el conector deja de leer
-                raise Frena("no arranca o no contesta")
-        if not herramientas:
-            raise Frena("arranca pero no ofrece ninguna herramienta")
-        return {"capacidades": inicio.get("capabilities") or {}, "instrucciones": str(inicio.get("instructions") or ""),
-                "herramientas": {str(t.get("name")): t for t in herramientas}}
+        n = 1
+
+        def listar(que, campo, clave):
+            nonlocal n
+            todo, cursor = {}, None
+            for _ in range(50):
+                n += 1
+                mandar({"jsonrpc": "2.0", "id": n, "method": que, "params": {"cursor": cursor} if cursor else {}})
+                r = esperar(n)
+                for t in r.get(campo) or []:
+                    if not isinstance(t, dict) or not isinstance(t.get(clave), str) or t[clave] in todo:
+                        raise Frena("ofrece algo repetido o que no se entiende", True)
+                    todo[t[clave]] = t
+                cursor = r.get("nextCursor")
+                if not cursor:
+                    return todo
+                if len(str(cursor)) > 1000:        # más largo podría trabar la escritura si el conector deja de leer
+                    break
+            raise Frena("ofrece una lista que no termina", True)
+
+        capacidades = inicio.get("capabilities") if isinstance(inicio.get("capabilities"), dict) else {}
+        d = {"capacidades": capacidades, "instrucciones": str(inicio.get("instructions") or ""), "herramientas": listar("tools/list", "tools", "name")}
+        if not d["herramientas"]:
+            raise Frena("arranca pero no ofrece ninguna herramienta", True)
+        if "prompts" in capacidades:
+            d["textos"] = listar("prompts/list", "prompts", "name")
+        if "resources" in capacidades:
+            d["documentos"] = listar("resources/list", "resources", "uri")
+        return d
     except OSError:
-        raise Frena("no arranca o no contesta") from None
+        raise Frena("no arranca o no contesta", True) from None
     finally:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -565,10 +534,58 @@ def _llaves_falsas(variables: list) -> dict:
     return {v: "prueba" for v in variables if not prohibidas.match(v)}
 
 
-def arrancar_encerrado(pkg: str, version: str, variables: list) -> dict:
-    """Instala sin ejecutar nada (con internet) y después arranca el programa sin internet, sin tus archivos y con llaves falsas."""
+def _correr_npm(npm: str, args: list, cwd: Path, env: dict):
+    return subprocess.run([npm, *args], capture_output=True, text=True, timeout=TIMEOUT_NPM, cwd=str(cwd), env=env)
+
+
+def _arbol(ruta: Path) -> dict:
+    return {k: v for k, v in json.loads(ruta.read_text(encoding="utf-8"))["packages"].items() if k}
+
+
+def leer_instalado(carpeta: Path) -> dict:
+    """{ruta: bytes} de lo que npm dejó en el disco, sin las dependencias."""
+    out = {}
+    for base, dirs, nombres in os.walk(carpeta):
+        if Path(base) == carpeta and "node_modules" in dirs:
+            dirs.remove("node_modules")
+        for x in dirs + nombres:
+            p = Path(base) / x
+            if p.is_symlink():
+                raise Frena("lo que npm instala trae enlaces", True)
+            if x in nombres:
+                out[p.relative_to(carpeta).as_posix()] = p.read_bytes()
+    return out
+
+
+def comprobar_instalado(npm: str, spec: str, lugar: Path, carpeta: Path, env: dict, archivos: dict) -> None:
+    """Lo que npm instaló es lo que se revisó, las firmas son buenas y lo que trae por debajo no es de hoy."""
+    if leer_instalado(carpeta) != archivos:
+        raise Frena("lo que npm instala no es lo mismo que se revisó", True)
+    r = _correr_npm(npm, ["audit", "signatures", "--json"], lugar, env)
+    try:
+        firmas = json.loads(r.stdout)
+        buenas = r.returncode == 0 and firmas["invalid"] == [] and firmas["missing"] == []
+    except (ValueError, KeyError, TypeError):
+        buenas = False
+    if not buenas:
+        raise Frena("npm no pudo confirmar las firmas")
+    arbol = _arbol(lugar / "package-lock.json")
+    if any(v.get("hasInstallScript") for v in arbol.values()):
+        raise Frena("algo de lo que usa por debajo ejecuta un programa al instalarse")
+    antes = lugar.parent / "antes"
+    antes.mkdir()
+    (antes / "package.json").write_text('{"private": true}')
+    corte = (datetime.now(timezone.utc) - timedelta(days=DIAS_MINIMOS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    r = _correr_npm(npm, ["install", "--package-lock-only", "--ignore-scripts", f"--before={corte}", spec], antes, env)
+    if r.returncode != 0 or {k: v.get("integrity") for k, v in _arbol(antes / "package-lock.json").items()} != {k: v.get("integrity") for k, v in arbol.items()}:
+        raise Frena(f"algo de lo que usa por debajo salió hace menos de {DIAS_MINIMOS} días; se prueba en la próxima corrida")
+
+
+def arrancar(pkg: str, version: str, variables: list, archivos: dict | None = None) -> dict:
+    """Instala sin ejecutar nada y arranca el programa encerrado, primero sin internet y después con internet. Con `archivos` (lo que se
+    revisó) comprueba antes que lo instalado sea eso."""
     if not hay_encierro():
-        raise Frena("en este sistema no puedo probarlo encerrado; lo mira una persona", True)
+        raise Frena("en este sistema no puedo probarlo encerrado; lo mira una persona")
     npm, node = (vigia.encontrar_ejecutable(x, vigia.rutas_extra(x)) for x in ("npm", "node"))
     if not npm or not node:
         raise Frena("no encontré npm o node")
@@ -578,60 +595,39 @@ def arrancar_encerrado(pkg: str, version: str, variables: list) -> dict:
         lugar = Path(t) / "app"
         lugar.mkdir()
         (lugar / "package.json").write_text('{"private": true}')
-        r = subprocess.run([npm, "install", "--ignore-scripts", "--no-save", f"{pkg}@{version}"], capture_output=True, text=True, timeout=TIMEOUT_NPM, cwd=str(lugar), env=env)
+        r = _correr_npm(npm, ["install", "--ignore-scripts", f"{pkg}@{version}"], lugar, env)
         carpeta = lugar / "node_modules" / pkg
         if r.returncode != 0 or not carpeta.is_dir():
             raise Frena("npm no pudo instalarlo en la prueba")
-        ficha = json.loads((carpeta / "package.json").read_text(encoding="utf-8"))
-        bins = ficha.get("bin")
+        if archivos is not None:
+            comprobar_instalado(npm, f"{pkg}@{version}", lugar, carpeta, env, archivos)
+        bins = _manifiesto({"package.json": (carpeta / "package.json").read_bytes()}).get("bin")
         entrada = bins if isinstance(bins, str) else (bins or {}).get(pkg.split("/")[-1]) or (next(iter(bins.values())) if isinstance(bins, dict) and len(bins) == 1 else None)
         programa = (carpeta / entrada).resolve() if entrada else None
-        if not programa or carpeta.resolve() not in programa.parents or not programa.is_file():
-            raise Frena("no sé qué programa arranca")
-        trabajo = Path(t) / "casa"
-        trabajo.mkdir()
-        limpio = {"PATH": os.path.dirname(node) + ":/usr/bin:/bin", "HOME": str(trabajo), "TMPDIR": str(trabajo), **_llaves_falsas(variables)}
-        perfil = perfil_encierro([str(trabajo)], [str(lugar), os.path.dirname(os.path.dirname(node))], False, [node])
-        return preguntar_herramientas(["/usr/bin/sandbox-exec", "-p", perfil, node, str(programa)], limpio, str(trabajo))
+        # npx lo lanza por su primera línea: sin ella acá andaría y con Claude no.
+        if not programa or carpeta.resolve() not in programa.parents or not programa.is_file() or not re.match(rb"#![^\n]*\bnode\b", programa.read_bytes()[:200]):
+            raise Frena("no sé qué programa arranca", True)
+        out = {}
+        for red in (False, True):
+            trabajo = Path(t) / ("casa-con" if red else "casa-sin")
+            trabajo.mkdir()
+            limpio = {**_llaves_falsas(variables), "PATH": os.path.dirname(node) + ":/usr/bin:/bin", "HOME": str(trabajo), "TMPDIR": str(trabajo)}
+            perfil = perfil_encierro(str(trabajo), [str(lugar), os.path.dirname(os.path.dirname(node))], red, node)
+            out["con internet" if red else "sin internet"] = preguntar_herramientas(["/usr/bin/sandbox-exec", "-p", perfil, node, str(programa)], limpio, str(trabajo))
+        return out
 
 
-def arrancar_como_claude(pkg: str, version: str, variables: list) -> dict:
-    """El mismo `npx -y paquete@versión` que usa Claude, con internet pero encerrado: llaves falsas, sin tus archivos y con una caché de
-    npm aparte (en la tuya vive el código de los demás conectores: un paquete malo podría cambiarlo)."""
-    npx, node = (vigia.encontrar_ejecutable(x, vigia.rutas_extra(x)) for x in ("npx", "node"))
-    if not npx or not node or not hay_encierro():
-        raise Frena("no puedo probar el comando de verdad en este sistema")
-    node = os.path.realpath(node)
-    with tempfile.TemporaryDirectory(prefix="conector-") as t:
-        env = _entorno_npm(Path(t))
-        env.update({"TMPDIR": t, "PATH": os.path.dirname(node) + ":" + os.path.dirname(npx) + ":/usr/bin:/bin", **_llaves_falsas(variables)})
-        programas = sorted({node, npx, os.path.realpath(npx), os.path.join(os.path.dirname(npx), "node"), "/bin/sh", "/bin/bash", "/usr/bin/env"})
-        perfil = perfil_encierro([t], [os.path.dirname(os.path.dirname(x)) for x in (node, os.path.realpath(npx))], True, programas, [t])
-        return preguntar_herramientas(["/usr/bin/sandbox-exec", "-p", perfil, npx, "-y", f"{pkg}@{version}"], env, t, TIMEOUT_NPM)
-
-
-def comparar_herramientas(vieja: dict, nueva: dict) -> list:
+def comparar_ofrecido(vieja: dict, nueva: dict) -> list:
+    """Con el mismo programa, lo que ofrece tiene que ser idéntico. Si no, lo está decidiendo un servidor de afuera."""
     m = []
-    a, b = vieja["herramientas"], nueva["herramientas"]
-    if set(b) - set(a):
-        m.append(f"suma herramientas: {_corto(', '.join(sorted(set(b) - set(a))), 160)}")
-    if set(a) - set(b):
-        m.append(f"saca herramientas: {_corto(', '.join(sorted(set(a) - set(b))), 160)}")
-    if vieja["capacidades"] != nueva["capacidades"]:
-        m.append("cambia lo que dice que puede hacer")
-    textos = [("las instrucciones", vieja["instrucciones"], nueva["instrucciones"])]
-    for n in sorted(set(a) & set(b)):
-        va, vb = dict(a[n]), dict(b[n])
-        textos.append((f"la descripción de {_corto(n, 60)}", str(va.pop("description", "")), str(vb.pop("description", ""))))
-        if va != vb:
-            m.append(f"cambia qué recibe o qué permisos declara «{_corto(n, 60)}»")
-    for que, antes, ahora in textos:
-        if antes == ahora:
-            continue
-        if Counter(x.lower() for x in ORDENES.findall(ahora)) - Counter(x.lower() for x in ORDENES.findall(antes)) or INVISIBLES.search(ahora):
-            m.append(f"{que} trae texto nuevo que le da órdenes a Claude")
-        elif len(ahora) > len(antes) + 400:
-            m.append(f"{que} crece mucho")
+    for modo in vieja:
+        a, b = vieja[modo], nueva[modo]
+        ha, hb = a["herramientas"], b["herramientas"]
+        for texto, cuales in (("suma", set(hb) - set(ha)), ("saca", set(ha) - set(hb)), ("cambia", {n for n in set(ha) & set(hb) if ha[n] != hb[n]})):
+            if cuales:
+                m.append(f"{modo}, {texto} herramientas: {_corto(' '.join(sorted(cuales)), 160)}")
+        if {k: v for k, v in a.items() if k != "herramientas"} != {k: v for k, v in b.items() if k != "herramientas"}:
+            m.append(f"{modo}, cambia lo que dice que puede hacer o lo que le indica a Claude")
     return m
 
 
@@ -653,9 +649,11 @@ def elegir_version(npm, pkg: str, actual: str) -> str | None:
     return max(listas, key=vigia._clave_semver) if listas else None
 
 
-def evaluar(npm, con: dict, version: str) -> list:
-    """Devuelve las descripciones que cambiaron (para que alguien las lea) o levanta Frena con TODOS los motivos que encontró. Lo que ejecuta código va al final y solo si lo demás pasó."""
+def evaluar(npm, con: dict, version: str) -> None:
+    """No devuelve nada si se puede subir; si no, levanta Frena con TODOS los motivos que encontró. Lo que ejecuta código va al final y solo si lo demás pasó."""
     pkg, actual = con["paquete"], con["version"]
+    if not hay_encierro():
+        raise Frena("en este sistema no puedo probarlo encerrado; lo mira una persona", True)
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise Frena("es una versión de prueba", True)
     if vigia._clave_semver(version) <= vigia._clave_semver(actual):
@@ -680,33 +678,37 @@ def evaluar(npm, con: dict, version: str) -> list:
         crudo = npm.bajar(f)
         comprobar_huella(crudo, f)
         crudos.append(abrir_paquete(crudo))
-    m += comparar_archivos(*crudos)
+    m += comparar_archivos(*crudos, actual, version)
     m += auditoria(*crudos)
     if m:
         raise Frena(m, definitivo=not verde)
-    a, b = arrancar_encerrado(pkg, actual, con["variables"]), arrancar_encerrado(pkg, version, con["variables"])
-    m = comparar_herramientas(a, b)
+    try:
+        a = _probar(con, actual, crudos[0])
+    except Frena as e:      # no es culpa de la nueva: mañana se mira de nuevo
+        raise Frena(["la versión que tenés no pasa la prueba hoy, así que no hay con qué comparar", *e.motivos]) from None
+    m = comparar_ofrecido(a, _probar(con, version, crudos[1]))
     if m:
         raise Frena(m, definitivo=True)
-    generales = ["instrucciones generales"] if a["instrucciones"] != b["instrucciones"] else []
-    return generales + sorted(n for n in b["herramientas"] if a["herramientas"][n].get("description") != b["herramientas"][n].get("description"))
 
 
-def _anda(con: dict, version: str) -> bool:
-    for _ in range(2):
-        try:
-            arrancar_como_claude(con["paquete"], version, con["variables"])
-            return True
-        except (Frena, OSError, subprocess.SubprocessError):
-            continue
-    return False
+def _probar(con: dict, version: str, archivos: dict | None = None) -> dict:
+    """Dos intentos: una falla de internet no alcanza para condenar una versión."""
+    try:
+        return arrancar(con["paquete"], version, con["variables"], archivos)
+    except (Frena, OSError, ValueError, subprocess.SubprocessError):
+        return arrancar(con["paquete"], version, con["variables"], archivos)
+
+
+def _anda(con: dict, version: str) -> dict | None:
+    try:
+        return _probar(con, version)
+    except (Frena, OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def aplicar(ruta: Path, con: dict, version: str) -> None:
-    """Primero prueba el comando de verdad y recién después cambia el número: una sesión que se abra en el medio nunca encuentra una
-    versión sin probar. Si el archivo no queda como tiene que quedar, vuelve solo."""
-    if not _anda(con, version):
-        raise Frena(f"no arrancó con el comando de verdad; sigue la {con['version']}", True)
+    """La versión ya se probó: una sesión que se abra en el medio nunca encuentra una sin probar. Si el archivo no queda como tiene
+    que quedar, vuelve solo."""
     cambiar_version(ruta, con["nombre"], con["paquete"], con["version"], version)
     if not any(c["nombre"] == con["nombre"] and c["paquete"] == con["paquete"] and c["version"] == version for c in conectores_fijados(leer_mcp(ruta)[1])):
         volver(ruta, con, version, con["version"])
@@ -717,7 +719,20 @@ def volver(ruta: Path, con: dict, de: str, a: str) -> None:
     try:
         cambiar_version(ruta, con["nombre"], con["paquete"], de, a)
     except (Frena, Rota, OSError, KeyError) as e:
-        raise Rota(f"{con['paquete']} {de} no arranca y no pude volver a {a} ({e}); cambialo a mano en {ruta.name}") from None
+        raise Rota(f"{con['paquete']} {de}: hay que volver a {a} y no pude ({e}); cambialo a mano en {ruta.name}") from None
+
+
+def apartar_si_roto(ruta: Path) -> bool:
+    """Un registro ilegible no se pisa en silencio: ahí está qué se subió hace poco."""
+    if not ruta.exists():
+        return False
+    try:
+        if isinstance(json.loads(ruta.read_text(encoding="utf-8")), dict):
+            return False
+    except (OSError, ValueError):
+        pass
+    os.replace(ruta, ruta.with_name(ruta.stem + "-ilegible.json"))
+    return True
 
 
 def leer_registro(ruta: Path) -> dict:
@@ -730,20 +745,32 @@ def leer_registro(ruta: Path) -> dict:
             "frenados": d.get("frenados") if isinstance(d.get("frenados"), dict) else {}}
 
 
-def vigilar_recientes(ruta: Path, fijados: list, reg: dict) -> list:
-    """Lo que se subió hace poco se prueba de nuevo. Si la versión anterior tampoco arranca, el problema es otro y no se toca."""
+def vigilar_recientes(ruta: Path, fijados: list, reg: dict, guardar) -> list:
+    """Lo que se subió hace poco se prueba de nuevo contra la versión anterior. Si la anterior tampoco arranca, el problema es otro y no se
+    toca. La vigilancia vence a los DIAS_VIGILANCIA días, pero nunca sin al menos una prueba buena. Devuelve solo los problemas."""
     lineas = []
     for ap in reg["aplicados"]:
         con = next((c for c in fijados if c["nombre"] == ap.get("nombre") and c["paquete"] == ap.get("paquete") and c["version"] == ap.get("ahora")), None)
-        if not con or ap.get("vuelto") or (_dias(ap.get("fecha")) or 99) > DIAS_VIGILANCIA or _anda(con, ap["ahora"]):
+        dias = _dias(ap.get("fecha"))
+        if not con or ap.get("vuelto") or (ap.get("visto") and dias is not None and dias > DIAS_VIGILANCIA):
             continue
-        if not _anda(con, ap["antes"]):
+        nueva, vieja = _anda(con, ap["ahora"]), _anda(con, ap["antes"])
+        if not nueva and not vieja:
             lineas.append(f"{con['paquete']}: hoy no arranca ni la versión nueva ni la anterior; no toqué nada")
             continue
-        volver(ruta, con, ap["ahora"], ap["antes"])
+        if nueva and (not vieja or not comparar_ofrecido(vieja, nueva)):
+            ap["visto"] = vigia.ahora_iso()
+            guardar()
+            continue
+        motivo = f"{'empezó a ofrecer otra cosa' if nueva else 'dejó de arrancar'} después de subirla; volví solo a {ap['antes']}"
+        try:
+            volver(ruta, con, ap["ahora"], ap["antes"])
+        except Rota as e:       # se avisa y se sigue: lo de los demás conectores no se puede perder por este
+            lineas.append(str(e))
+            continue
         ap["vuelto"] = vigia.ahora_iso()
-        motivo = f"dejó de arrancar después de subirla; volví solo a {ap['antes']}"
         reg["frenados"][f"{con['paquete']}@{ap['ahora']}"] = {"motivos": [motivo], "fecha": ap["vuelto"]}
+        guardar()
         lineas.append(f"{con['paquete']} {ap['ahora']}: {motivo}")
         con["version"] = ap["antes"]
     return lineas
@@ -754,8 +781,18 @@ def correr(ruta: Path, registro: Path, npm=None, pedido: str | None = None, ensa
     npm = npm or Npm()
     _, datos = leer_mcp(ruta)
     fijados = conectores_fijados(datos)
-    reg = leer_registro(registro)
     lineas, subidos, frenados, fallas = [], 0, 0, 0
+    if not ensayo:
+        limpiar_sobras(ruta)
+        if apartar_si_roto(registro):
+            fallas += 1
+            lineas.append(f"el registro de lo subido no se podía leer y lo aparté ({registro.stem}-ilegible.json): lo subido esta semana quedó sin vigilar")
+    reg = leer_registro(registro)
+
+    def guardar():
+        if not ensayo:
+            vigia.escribir_json_atomico(registro, reg)
+
     if pedido:
         pkg, version = vigia.separar_version(pedido)
         elegidos = [(c, version) for c in fijados if c["paquete"] == pkg]
@@ -763,10 +800,9 @@ def correr(ruta: Path, registro: Path, npm=None, pedido: str | None = None, ensa
             raise Frena(f"{_corto(pkg)} no está instalado y fijado en {ruta.name}; no instalo conectores nuevos")
     else:
         if not ensayo:
-            vueltas = vigilar_recientes(ruta, fijados, reg)
+            vueltas = vigilar_recientes(ruta, fijados, reg, guardar)
             fallas += len(vueltas)
             lineas += vueltas
-            vigia.escribir_json_atomico(registro, reg)
         elegidos = [(c, None) for c in fijados]
     for con, version in elegidos:
         try:
@@ -777,35 +813,34 @@ def correr(ruta: Path, registro: Path, npm=None, pedido: str | None = None, ensa
             previo = reg["frenados"].get(clave)
             if previo and not pedido:
                 raise Frena(previo.get("motivos") or ["frenado antes"])
-            textos = evaluar(npm, con, version)
-            nota = f". Cambió la descripción de: {_corto(', '.join(textos), 200)}" if textos else ""
+            evaluar(npm, con, version)
             if ensayo:
-                lineas.append(f"{con['paquete']} {con['version']} → {version}: pasaría (ensayo, no cambié nada){nota}")
+                lineas.append(f"{con['paquete']} {con['version']} → {version}: pasaría (ensayo, no cambié nada)")
                 continue
             # Se anota ANTES de tocar nada: si la computadora se apaga a la mitad, la próxima corrida lo vuelve a probar.
-            anotado = {"nombre": con["nombre"], "paquete": con["paquete"], "antes": con["version"], "ahora": version, "fecha": vigia.ahora_iso(), "descripciones": textos}
+            anotado = {"nombre": con["nombre"], "paquete": con["paquete"], "antes": con["version"], "ahora": version, "fecha": vigia.ahora_iso()}
             reg["aplicados"] = (reg["aplicados"] + [anotado])[-50:]
-            vigia.escribir_json_atomico(registro, reg)
+            guardar()
             try:
                 aplicar(ruta, con, version)
             except Frena:
                 reg["aplicados"].remove(anotado)
                 raise
             subidos += 1
-            lineas.append(f"{con['paquete']} {con['version']} → {version}: subido y probado{nota}")
+            lineas.append(f"{con['paquete']} {con['version']} → {version}: subido y probado")
         except Frena as e:
             frenados += 1
             if e.definitivo and not ensayo:
                 reg["frenados"][f"{con['paquete']}@{version}"] = {"motivos": e.motivos, "fecha": vigia.ahora_iso()}
             lineas.append(f"{con['paquete']} {con['version']} → {version or '?'}: frenado, sigue la {con['version']}. " + "; ".join(e.motivos))
-        except Rota:
-            raise
+        except Rota as e:
+            fallas += 1
+            lineas.append(str(e))
         except Exception as e:  # noqa: BLE001 — sin red, npm raro: hoy no se sabe, así que no se sube
             fallas += 1
             lineas.append(f"{con['paquete']}: no se pudo revisar ({type(e).__name__}); sigue la {con['version']}")
         finally:
-            if not ensayo:
-                vigia.escribir_json_atomico(registro, reg)
+            guardar()
     return lineas, subidos, frenados, fallas
 
 
