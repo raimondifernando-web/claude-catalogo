@@ -11,7 +11,7 @@ caminos por los que una sesión podría prenderla sola:
 Deja pasar todo lo demás: leerlos, buscarlos, `--lista`, `--ensayo`, `--apagar` y borrar el archivo (eso la apaga).
 
 Es una de tres trabas. Las otras dos viven en guias_modelo.py: no se prende desde adentro de una sesión, y sin la aceptación del
-costo de hoy no gasta, la llame quien la llame. Es guardarraíl, no muro: un comando disfrazado a propósito, o un programa escrito en
+costo de hoy no gasta aunque la llamen desde otro programa con su configuración de siempre. Es guardarraíl, no muro: un comando disfrazado a propósito, o un programa escrito en
 un archivo y corrido después, puede pasar.
 
 Disparador: automático (hook PreToolUse del plugin metodo, hooks/hooks.json). Prueba: scripts/tests/test_freno_guias.py.
@@ -29,7 +29,7 @@ ARCHIVO = re.compile(r"guias-modelo(?:-estado)?\.json", re.I)
 SEPARADORES = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 # Programas que solo miran. Con una redirección a un archivo (>) dejan de ser inocentes.
 MIRAN = {"cat", "head", "tail", "less", "more", "grep", "egrep", "rg", "ls", "wc", "stat", "file", "diff", "git", "gh", "echo", "printf", "jq",
-         "test", "[", "cd", "select-string", "get-content", "get-childitem", "test-path"}
+         "test", "[", "[[", "cd", "select-string", "get-content", "get-childitem", "test-path"}
 BORRAN = {"rm", "unlink", "del", "remove-item", "trash"}
 ESCAPE = re.compile(r"(?:\d|&)?>{1,2}\s*(?:&\d|/dev/null|\$null)")
 CLAVES_COMANDO = ("command", "cmd", "input", "script", "code", "args", "arguments", "argv")

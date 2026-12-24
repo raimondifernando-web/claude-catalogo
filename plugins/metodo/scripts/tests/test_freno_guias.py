@@ -31,7 +31,7 @@ PRENDEN += [
 LIBRES = [
     f"python3 {P} --lista", f"python3 {P} --ensayo --guia opus-5-6", f"python3 {P} --apagar", f"rm {J}", f"cat {J}", f"cat {J} 2>/dev/null", f"ls -la {J} 2>&1",
     f"grep -n activar {P}", f"sed -n 1,20p {P} | grep activar", "git commit -m 'guias_modelo: --activar pide el costo' -- a.py", "python3 -m unittest test_guias_modelo",
-    f"if [ -f {J} ]; then echo está; fi", f"echo 'python3 {P} --activar'", "echo activar", "", f"cat {P} | head",
+    f"if [ -f {J} ]; then echo está; fi", f"if [[ -f {J} ]]; then echo está; fi", f"echo 'python3 {P} --activar'", "echo activar", "", f"cat {P} | head",
 ]
 
 
