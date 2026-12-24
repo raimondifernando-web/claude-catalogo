@@ -48,6 +48,7 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.cfg = G.cfg_metodo()
+        self.cfg["exige_activado"] = False      # acá se prueba el gasto; que sin prenderla no gasta tiene su prueba
         self.paginas({"opus-5-5": GUIA, "haiku-5-5": GUIA})
 
     def paginas(self, guias):
@@ -320,6 +321,14 @@ class Plata(Base):
         self.assertIn("tomó el turno", r["avisos"][0])
         self.assertEqual((self.srv.pedidos, turno.read_text(encoding="utf-8")), ([], "otra"))
 
+    def test_sin_prenderla_no_gasta_la_llame_quien_la_llame(self):
+        self.nuevo()
+        self.assertTrue(G.cfg_metodo()["exige_activado"])
+        self.cfg["exige_activado"] = True
+        for k in ({}, {"guia": "opus-5-6"}):
+            self.assertIn("apagado", self.correr(hoy="2026-12-23", **k)["notas"][0])
+        self.assertEqual(self.srv.pedidos, [])
+
     def test_topes_por_corrida_y_por_mes(self):
         self.cfg["por_corrida"] = 2
         self.correr()
@@ -496,6 +505,29 @@ class EnLaComputadoraDeCadaUno(Base):
         p = subprocess.run([sys.executable, str(SCRIPTS / "guias_modelo.py"), "--guia", "opus-5-5"], capture_output=True, text=True, encoding="utf-8")
         self.assertIn("prendelo con --activar", p.stdout)
 
+    def test_un_archivo_a_mano_o_con_otro_costo_no_la_prende(self):
+        for d in ({"activado": True}, {"activado": True, "desde": "2026-12-23"}, {"activado": True, "acepto": "Hasta US$0.10 de tu saldo por guía."}, []):
+            Path(G.archivo_activado()).write_text(json.dumps(d), encoding="utf-8")
+            self.assertFalse(G.activado(), d)
+
+    def test_no_se_prende_adentro_de_una_sesion_aunque_simule_una_terminal(self):
+        terminal = mock.Mock(isatty=lambda: True, write=lambda t: None, flush=lambda: None)
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), mock.patch.object(sys, "stdin", terminal), \
+                mock.patch.object(G, "cargar_base", side_effect=AssertionError("no tiene que llegar a preguntar")), mock.patch("builtins.print"):
+            with mock.patch.object(sys, "stdout", terminal):
+                self.assertEqual(G.activar(), 2)
+        self.assertFalse(G.activado())
+
+    def test_la_persona_la_prende_viendo_el_costo(self):
+        terminal, dicho = mock.Mock(isatty=lambda: True), []
+        base = mock.Mock(confirmar_en_terminal=lambda t: True)
+        with mock.patch.dict(os.environ), mock.patch.object(sys, "stdin", terminal), mock.patch.object(G, "cargar_base", return_value=base), \
+                mock.patch("builtins.print", side_effect=lambda *a, **k: dicho.append(" ".join(map(str, a)))), mock.patch.object(sys, "stdout", terminal):
+            os.environ.pop("CLAUDECODE", None)
+            self.assertEqual(G.activar(), 0)
+        self.assertIn(G.lo_que_acepta(), "\n".join(dicho))
+        self.assertTrue(G.activado())
+
     def test_vigia_lo_dispara_solo_activado(self):
         import vigia
         nov, ids, deg = {}, [], []
@@ -503,7 +535,7 @@ class EnLaComputadoraDeCadaUno(Base):
                                                          "archivos": [str(self.conf / "metodo/propuestas/2026-12-23-guia-opus-5-6-x.md")]}) as c:
             vigia.fuente_guias_modelo(nov, ids, deg, "2026-12-23T00:00:00+00:00", vigia.Log(None))
             self.assertEqual((c.call_count, nov), (0, {}))
-            Path(G.archivo_activado()).write_text('{"activado": true}', encoding="utf-8")
+            Path(G.archivo_activado()).write_text(json.dumps({"activado": True, "acepto": G.lo_que_acepta()}), encoding="utf-8")
             vigia.fuente_guias_modelo(nov, ids, deg, "2026-12-23T00:00:00+00:00", vigia.Log(None))
         self.assertEqual((c.call_count, deg), (1, ["algo falló"]))
         self.assertEqual([n["tipo"] for n in nov.values()], ["guia-modelo"])
@@ -514,7 +546,7 @@ class EnLaComputadoraDeCadaUno(Base):
             deg = []
             vigia.fuente_guias_modelo({}, [], deg, "x", vigia.Log(None))
             self.assertEqual(deg, [])
-            Path(G.archivo_activado()).write_text('{"activado": true}', encoding="utf-8")
+            Path(G.archivo_activado()).write_text(json.dumps({"activado": True, "acepto": G.lo_que_acepta()}), encoding="utf-8")
             vigia.fuente_guias_modelo({}, [], deg, "x", vigia.Log(None))
             self.assertIn("cambió durante la corrida", deg[0])
 
