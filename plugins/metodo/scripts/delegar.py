@@ -601,7 +601,15 @@ def modelos_codex():
 
 def esfuerzo_codex_por_defecto(modelo):
     """Esfuerzo cuando nadie lo pidió: alto. Sin esto Codex usa el de fábrica, que en algunos modelos es el más bajo, y el radar
-    los compara a otro. None si ese modelo no lo admite. Se cambia con METODO_CODEX_ESFUERZO."""
+    los compara a otro. None si ese modelo no lo admite o si la persona ya fijó uno en la configuración de Codex: manda el suyo.
+    También se cambia con METODO_CODEX_ESFUERZO."""
+    home = os.environ.get("CODEX_HOME", "").strip()
+    try:
+        conf = (Path(home) if home and os.path.isabs(home) else Path.home() / ".codex") / "config.toml"
+        if re.search(r"(?m)^\s*model_reasoning_effort\s*=", conf.read_text(encoding="utf-8")):
+            return None
+    except (OSError, ValueError):
+        pass
     e = os.environ.get("METODO_CODEX_ESFUERZO", "").strip().lower() or "high"
     if e not in NIVELES_ESFUERZO:
         e = "high"

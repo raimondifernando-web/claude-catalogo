@@ -367,8 +367,9 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
         else:
             avisos += m["avisos"]
             todas = {p["herramienta"] for p in cands}   # lo delicado (N3) no mira el cupo, salvo que esté agotado
-            con_cupo = todas if nivel == "N3" else {x for x in todas if cupos[x]["estado"] != "escasea"}
-            medida = RMED.elegir(m, nivel, con_cupo or todas)
+            sin_escasez = {x for x in todas if cupos[x]["estado"] != "escasea"}
+            confirmadas = {x for x in sin_escasez if cupos[x]["estado"] != "sin_dato"}   # «sin dato» queda de reserva
+            medida = RMED.elegir(m, nivel, todas if nivel == "N3" else (confirmadas or sin_escasez or todas))
             if medida is None:
                 avisos.append("sin medida que alcance entre las IA con cupo: orden del radar")
     if medida is not None:

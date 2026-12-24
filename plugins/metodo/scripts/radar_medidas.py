@@ -15,6 +15,7 @@ Dos orígenes, los dos locales en `<config>/metodo/radar/`:
                    Manda sobre Arena mientras esté al día; vence sola (ver `lectura_vigente`), así no queda una foto vieja.
 Solo biblioteca estándar.
 """
+import hashlib
 import json
 import math
 import os
@@ -30,7 +31,8 @@ DIAS_AVISO, DIAS_VENCE = 7, 21        # medidas de Arena: a los 7 días sin baja
 DIAS_LECTURA = 14                     # una lectura hecha a mano vence a las dos semanas aunque nadie la toque
 MAX_PAGINAS = 10
 MIN_FILAS = 10                        # menos que esto es una respuesta rota: se conserva la anterior
-ID_OK = re.compile(r"^[a-z][a-z0-9.-]{1,60}$")
+ID_OK = re.compile(r"[a-z][a-z0-9.-]{1,60}")
+ALIAS_OK = re.compile(r"[a-z]{2,20}")     # el radar se baja de internet: un alias raro no llega a la línea «Ruteo:»
 
 
 # --------------------------------------------------------------------------- #
@@ -44,7 +46,7 @@ def partir_nombre(nombre):
     ident = re.sub(r"\s+", "-", m.group(1).strip().lower())
     if ident.startswith("claude-"):
         ident = ident.replace(".", "-")          # así se escriben los ids de esa API; no cambia ningún puntaje
-    return (ident, m.group(2).lower()) if ID_OK.match(ident) else None
+    return (ident, m.group(2).lower()) if ID_OK.fullmatch(ident) else None
 
 
 def _num(v):
@@ -127,7 +129,7 @@ def _filas_sanas(filas):
             continue
         p, c, e = _num(f.get("puntaje")), _num(f.get("costo")), _num(f.get("error", 0))
         if p is None or not c or c <= 0 or e is None or e < 0 or f.get("esfuerzo") not in ESFUERZOS \
-                or not ID_OK.match(str(f.get("modelo", ""))):
+                or not ID_OK.fullmatch(str(f.get("modelo", ""))):
             continue
         out.append({"modelo": f["modelo"], "esfuerzo": f["esfuerzo"], "puntaje": p, "costo": c, "error": e})
     return out
@@ -167,7 +169,7 @@ def modelos_codex():
         res = {}
         for m in datos.get("models", []):
             slug = m.get("slug") if isinstance(m, dict) else None
-            if isinstance(slug, str) and ID_OK.match(slug):
+            if isinstance(slug, str) and ID_OK.fullmatch(slug):
                 res[slug] = [x.get("effort") for x in m.get("supported_reasoning_levels") or []
                              if isinstance(x, dict) and isinstance(x.get("effort"), str)]
         return res or None
@@ -197,8 +199,8 @@ def _versiones(R, radar, filas):
 def usables(R, radar, filas):
     """Filas que se pueden ejecutar hoy, cada una con su programa (`ia`) y el nombre con que se lo pide (`pedir`).
     - Lo que se pide por alias (siempre corre el último) solo vale si la medida es de la última versión.
-    - Codex: lo que su propia lista ofrece en esta computadora, a ese esfuerzo. El resto (o sin lista): los vigentes, los de la
-      tabla `niveles` y las versiones más nuevas que ya estén medidas.
+    - Codex: lo que su propia lista ofrece en esta computadora, a ese esfuerzo; ahí entra solo un modelo recién salido.
+    - El resto (o Codex sin lista): los vigentes del radar y los de `niveles`. Sin forma de saber si el plan trae el nuevo, no entra.
     - Un esfuerzo, un modelo o una familia «a pedido» queda afuera."""
     conf = _conf(radar)
     programas = [(str(p.get("empieza")), str(p.get("ia"))) for p in conf.get("programas") or [] if isinstance(p, dict)]
@@ -212,7 +214,7 @@ def usables(R, radar, filas):
     out = []
     for f in filas:
         ia = next((i for pre, i in programas if f["modelo"].startswith(pre)), None)
-        fam, v, ultima, nueva = vers.get(f["modelo"], (None, None, None, False))
+        fam, v, ultima, _ = vers.get(f["modelo"], (None, None, None, False))
         if not ia or pedido & {f["esfuerzo"], f["modelo"], fam}:
             continue
         alias = (vig.get(fam) or {}).get("alias")
@@ -222,8 +224,8 @@ def usables(R, radar, filas):
         elif lista is not None:
             sirve = f["modelo"] in lista and (not lista[f["modelo"]] or f["esfuerzo"] in lista[f["modelo"]])
         else:
-            sirve = f["modelo"] in ids or nueva
-        if sirve:
+            sirve = f["modelo"] in ids
+        if sirve and (not alias or ALIAS_OK.fullmatch(str(alias))):
             out.append(dict(f, ia=ia, pedir=alias or f["modelo"]))
     return out
 
@@ -293,15 +295,20 @@ def supera(a, b, empate=0.0):
     return a["puntaje"] - b["puntaje"] > max(empate, 1.96 * math.hypot(a["error"], b["error"]))
 
 
+def _orden(f):
+    """De más barata a más cara; a igual costo, la que más rinde. El empate exacto lo corta un número sacado del nombre, que no
+    favorece a ninguna marca (el orden alfabético sí: «claude» va antes que «gpt»)."""
+    return f["costo"], -f["puntaje"], hashlib.sha256(("%s/%s" % (f["modelo"], f["esfuerzo"])).encode()).hexdigest()
+
+
 def escalera(filas, tope=float("inf"), empate=0.0):
     """[(fila, US$ por punto extra)] desde la más barata hasta donde llega el tope. El orden de entrada no influye."""
     if not filas:
         return []
-    clave = lambda f: (f["costo"], -f["puntaje"], f["modelo"], f["esfuerzo"])
-    e = min(filas, key=clave)
+    e = min(filas, key=_orden)
     out = [(e, 0.0)]
     while True:
-        s = [((f["costo"] - e["costo"]) / (f["puntaje"] - e["puntaje"]), clave(f), f) for f in filas if supera(f, e, empate)]
+        s = [((f["costo"] - e["costo"]) / (f["puntaje"] - e["puntaje"]), _orden(f), f) for f in filas if supera(f, e, empate)]
         if not s:
             return out
         p, _, f = min(s, key=lambda x: x[:2])
@@ -315,8 +322,8 @@ def elegir(medidas, nivel, ias):
     """La fila que toca para ese nivel entre los programas `ias`, o None si no hay una medida que lo resuelva.
     El nivel fija la calidad que se espera (la del ganador entre TODAS las marcas). Si lo que hay a mano rinde claramente menos:
     va lo más barato que sí llega, si no cuesta más de `relevo` veces lo que el ganador; si cuesta más → None (ni se baja la calidad
-    ni se gasta de más: decide el orden del radar); si nada de lo que hay llega → lo que más rinde de lo que hay."""
-    mejor = lambda f: (f["puntaje"], -f["costo"], f["modelo"], f["esfuerzo"])
+    ni se gasta de más: decide el orden del radar); si nada de lo que hay llega → lo que más rinde de lo que hay, con los mismos
+    empates y el mismo límite de costo."""
     pasos = lambda filas: escalera(filas, medidas["topes"][nivel], medidas["empate"])
     a_mano = [f for f in medidas["filas"] if f["ia"] in ias]
     if not a_mano:
@@ -324,12 +331,13 @@ def elegir(medidas, nivel, ias):
     vara, toca = pasos(medidas["filas"])[-1][0], pasos(a_mano)[-1][0]
     llegan = [f for f in a_mano if not supera(vara, f, medidas["empate"])]
     if not llegan:
-        return max(a_mano, key=mejor)
-    f = toca if toca in llegan else min(llegan, key=lambda f: (f["costo"], -f["puntaje"], f["modelo"], f["esfuerzo"]))
+        pagables = [f for f in a_mano if f["costo"] <= medidas["relevo"] * vara["costo"]]
+        return escalera(pagables or a_mano, empate=medidas["empate"])[-1][0]
+    f = toca if toca in llegan else min(llegan, key=_orden)
     if f["costo"] <= medidas["relevo"] * vara["costo"]:
         return f
     otras = [x for x in (elegir(medidas, nivel, {ia}) for ia in sorted(ias)) if x] if len(ias) > 1 else []
-    return max(otras, key=mejor) if otras else None      # que una llegue pero cara no deja afuera a las demás
+    return escalera(otras, empate=medidas["empate"])[-1][0] if otras else None      # que una llegue pero cara no deja afuera a las demás
 
 
 def texto(R, radar, base):

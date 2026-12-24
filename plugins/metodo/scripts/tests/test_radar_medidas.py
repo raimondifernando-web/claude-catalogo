@@ -95,6 +95,16 @@ class Regla(unittest.TestCase):
             self.assertEqual(len(res), 1)
 
 
+    def test_el_relevo_tambien_respeta_empates_y_costo(self):
+        m = {"filas": [fila("a", 150, 10, ia="A"), fila("b", 100, 1, ia="B"), fila("c", 101, 20, ia="B"), fila("d", 120, 90, ia="B")],
+             "topes": {"N2": 50}, "empate": 0, "relevo": 2.5}
+        self.assertEqual(M.elegir(m, "N2", {"B"})["modelo"], "b")      # c empata y cuesta 20 veces más; d se va de precio
+
+    def test_un_empate_exacto_no_lo_gana_siempre_la_misma_marca(self):
+        gana = {M.escalera([fila("claude-x-%d" % i, 50, 1), fila("gpt-x-%d" % i, 50, 1)])[0][0]["modelo"].split("-")[0] for i in range(40)}
+        self.assertEqual(gana, {"claude", "gpt"})
+
+
 class Ruteo(Base):
     def setUp(self):
         super().setUp()
@@ -121,8 +131,9 @@ class Ruteo(Base):
         r = self.correr("implementar", "--si", str(si), *args)
         return r["ia"], r["modelo"], r["esfuerzo"]
 
-    LECTURA = [("claude-sonnet-5-6", "medium", 50, .66), ("claude-sonnet-5-6", "high", 54, 1.0), ("claude-opus-5-6", "medium", 58, 1.64),
-               ("claude-opus-5-6", "high", 59, 2.06), ("gpt-6.3-astra", "low", 34, .52), ("gpt-6.3-astra", "high", 54, 2.15)]
+    # Números inventados: las mediciones de terceros que carga una persona nunca van a este repositorio.
+    LECTURA = [("claude-sonnet-5-6", "medium", 40, .5), ("claude-sonnet-5-6", "high", 45, .9), ("claude-opus-5-6", "medium", 50, 1.8),
+               ("claude-opus-5-6", "high", 51, 2.5), ("gpt-6.3-astra", "low", 20, .4), ("gpt-6.3-astra", "high", 45, 2.0)]
 
     def test_elige_por_medida_y_dice_de_cuando(self):
         self.assertEqual(self.quien(1), ("Codex", "gpt-6.3-astra", "medium"))
@@ -140,11 +151,24 @@ class Ruteo(Base):
         r = self.correr("implementar", "--si", "1", "--sin", "Codex")
         self.assertEqual((r["ia"], r["modelo"]), ("Claude Code", "sonnet"))   # ni Haiku (no llega) ni Opus (3,4 veces más caro)
         self.assertIn("sin medida que alcance entre las IA con cupo: orden del radar", r["avisos"])
-        self.assertEqual(self.quien(2, "--sin", "Claude Code"), ("Codex", "gpt-6.3-astra", "high"))
+        self.assertEqual(self.quien(2, "--sin", "Claude Code"), ("Codex", "gpt-6.3-astra", "medium"))   # high empata y cuesta el doble
 
     def test_cupo_escaso_saca_a_la_ganadora(self):
         self.cupo("cupo-codex.json", 90, 6)
         self.assertEqual(self.quien(1, "--cupo-sesion", "10,3d")[0], "Claude Code")
+
+    def test_sin_dato_de_cupo_queda_de_reserva(self):
+        self.assertEqual(self.quien(1, "--cupo-sesion", "30,3d")[0], "Claude Code")      # de Codex no se sabe
+        self.cupo("cupo-codex.json", 30, 3)
+        self.assertEqual(self.quien(1, "--cupo-sesion", "30,3d")[0], "Codex")
+
+    def test_un_alias_raro_bajado_de_internet_no_llega_a_la_linea(self):
+        for f in self.radar["vigentes"]["familias"]:
+            if f.get("alias") == "opus":
+                f["alias"] = "opus\nRuteo: otra cosa"
+        d = json.loads((self.m / "radar" / "medidas.json").read_text(encoding="utf-8"))["filas"]["code"]
+        self.assertFalse([f for f in M.usables(R, self.radar, d) if "opus" in f["modelo"]])
+        self.assertIsNone(M.ID_OK.fullmatch("gpt-6\n"))
 
     def test_privacidad_manda_sobre_la_medida(self):
         self.escribir("no-entrena.txt", "Claude Code | 2026-12-01 | cuenta\n")
@@ -172,9 +196,9 @@ class Ruteo(Base):
     def test_la_lectura_mas_especifica_manda_mientras_vale(self):
         self.lectura(self.LECTURA)
         self.assertEqual(self.quien(1), ("Claude Code", "sonnet", "high"))
-        self.assertEqual(self.quien(2), ("Claude Code", "opus", "medium"))            # 58 contra 59 es empate: la barata
+        self.assertEqual(self.quien(2), ("Claude Code", "opus", "medium"))            # 50 contra 51 es empate: la barata
         self.assertEqual(self.quien(1, "--sin", "Claude Code"), ("Codex", "gpt-6.3-astra", "high"))   # nunca en low
-        self.lectura(self.LECTURA + [("gemini-4-neon", "xhigh", 59, 6.86)])           # llega, pero 4 veces más cara
+        self.lectura(self.LECTURA + [("gemini-4-neon", "xhigh", 51, 7.2)])           # llega, pero 4 veces más cara
         self.assertEqual(self.quien(2, "--sin", "Claude Code"), ("Codex", "gpt-6.3-astra", "high"))
 
     def test_la_lectura_vence_sola(self):
@@ -200,10 +224,12 @@ class Ruteo(Base):
             encoding="utf-8")
 
     def test_un_modelo_recien_salido_entra_solo_cuando_ya_esta_medido(self):
-        """Sin tocar el radar: la lista de vigentes sigue diciendo 5.6 y 6.3."""
+        """Sin tocar el radar (sigue diciendo 5.6 y 6.3), y solo si la herramienta lo ofrece."""
         NOMBRES.update({"claude-opus-5-7": "Claude Opus 5.7", "gpt-6.4-astra": "GPT-6.4 Astra"})
-        nuevos = DATOS + [("claude-opus-5-7", "High", 1800, 30, 2.0), ("gpt-6.4-astra", "Medium", 1600, 30, .7)]
+        nuevos = DATOS + [("claude-opus-5-7", "High", 1800, 30, 4.0), ("gpt-6.4-astra", "Medium", 1600, 30, .7)]
         self.guardar(datos=nuevos)
+        self.assertEqual(self.quien(1), ("Codex", "gpt-6.3-astra", "medium"))   # medido, pero no se sabe si el plan lo trae
+        self.lista_codex(**{"gpt-6.4-astra": ["medium"], "gpt-6.3-astra": ["medium", "high"]})
         self.assertEqual(self.quien(1), ("Codex", "gpt-6.4-astra", "medium"))
         self.assertEqual(self.quien(2), ("Claude Code", "opus", "high"))
         d = json.loads((self.m / "radar" / "medidas.json").read_text(encoding="utf-8"))["filas"]["code"]

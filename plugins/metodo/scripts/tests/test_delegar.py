@@ -384,6 +384,13 @@ class TestModeloYEsfuerzo(BaseDelegar):
         self.assertEqual(self.correr("desarrollo", str(repo), "x", "--modelo", "gpt-6-luna")[0], 0)   # admite low y medium
         self.assertNotIn("model_reasoning_effort", " ".join(self.args_codex()))
 
+    def test_el_esfuerzo_que_fijo_la_persona_en_codex_manda(self):
+        self.cache_codex()
+        (self.tmp / "codex-home" / "config.toml").write_text('model = "gpt-6-sol"\nmodel_reasoning_effort = "medium"\n', encoding="utf-8")
+        repo = self.crear_repo_git("repo-m0c")
+        self.assertEqual(self.correr("desarrollo", str(repo), "x")[0], 0)
+        self.assertNotIn("model_reasoning_effort", " ".join(self.args_codex()))
+
     def test_sin_flags_codex_va_en_esfuerzo_alto(self):
         """El de fábrica de algunos modelos es el más bajo: se los compara a un esfuerzo y se usarían a otro."""
         repo = self.crear_repo_git("repo-m0")

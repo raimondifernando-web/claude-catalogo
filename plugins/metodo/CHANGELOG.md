@@ -4,10 +4,10 @@
 **Para programar, el radar elige con mediciones del día.** Llega solo con el paquete.
 - **Qué faltaba:** el orden de las IA se escribía a mano y comparaba puntajes a esfuerzo máximo, aunque después se trabaja a esfuerzo medio o alto.
 - **Qué cambia:** una vez por día, al abrir Claude, baja las mediciones públicas de Arena y calcula qué modelo y con cuánto esfuerzo rinde más por lo que cuesta. La cuenta es la misma para todas las marcas.
-- **Un modelo recién salido entra solo** cuando ya fue medido y tu programa lo ofrece. No hereda el puntaje del anterior.
+- **Un modelo recién salido entra solo** cuando ya fue medido: en Codex, si tu programa lo ofrece; en Claude, si es la versión nueva de Haiku, Sonnet u Opus. En Gemini espera a que se actualice la lista del radar. No hereda el puntaje del anterior.
 - **Puede elegir otra IA más seguido:** si tenés Codex o Gemini, parte de la programación que hacía Claude va a ir ahí. La privacidad y el cupo siguen mandando.
 - **Si no hay una medición que sirva,** queda como estaba y lo dice.
-- **Codex:** si nadie indica el esfuerzo, va en alto. Antes usaba el de fábrica, que en algunos modelos es el más bajo. Rinde más y gasta más cupo.
+- **Codex:** si nadie indica el esfuerzo y no lo fijaste en su configuración, va en alto. Antes usaba el de fábrica, que en algunos modelos es el más bajo. Rinde más y gasta más cupo.
 - **Para ver la cuenta:** pedile a Claude «mostrame las medidas del radar».
 - **Las demás tareas** (planear, revisar, escribir) siguen con el orden de antes.
 
