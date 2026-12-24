@@ -11,8 +11,11 @@ verificó»), herramientas.txt («nombre | tipo | filas», nombre tal cual el ra
 """
 import json
 import os
+import re
 import time
 from pathlib import Path
+
+import radar_medidas as RMED
 
 NIVEL_NUM = {"N1": 1, "N2": 2, "N3": 3}
 NUM_NIVEL = {1: "N1", 2: "N2", 3: "N3"}
@@ -108,6 +111,17 @@ def disponibles(R):
         if propia or (base / "history.jsonl").is_file():
             out.add("Antigravity")
     return out
+
+
+EXTERNAS_DE_CODIGO = ("Codex", "Antigravity")
+
+
+def acepto_enviar(base):
+    """¿La persona aceptó (una vez, en su terminal: `delegar.py --aceptar`) que su código viaje a otra IA? Tenerla instalada no alcanza."""
+    try:
+        return json.loads((Path(base) / "delegar-aceptado.json").read_text(encoding="utf-8")).get("aceptado") is True
+    except Exception:
+        return False
 
 
 def _cache_cupo(clave):
@@ -217,7 +231,8 @@ def nivel_de(base, si, subir=False):
 def modelo_de(radar, ia, nivel):
     """Modelo de la IA para ese nivel según `ruteo_claude.niveles`; '—' si no hay dato."""
     tabla = (_conf(radar).get("niveles") or {}).get(ia) or {}
-    return str(tabla.get(nivel) or "—")
+    m = str(tabla.get(nivel) or "—")
+    return m if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", m) else "—"     # el radar se baja de internet
 
 
 # --------------------------------------------------------------------------- #
@@ -227,7 +242,9 @@ def _linea(r):
     base = "Ruteo: %s/%s/%s porque %s" % (r["ia"], r["modelo"], r["esfuerzo"], r["motivo"])
     if r.get("como"):
         base += " · cómo: %s" % r["como"]
-    return base + " · aviso: %s" % (" · ".join(r["avisos"]) if r["avisos"] else "—")
+    if r.get("privado"):
+        base += " · datos: privados"      # delegar.py la lee: exige una IA con «no entrenar» registrado
+    return " ".join((base + " · aviso: %s" % (" · ".join(r["avisos"]) if r["avisos"] else "—")).split())      # siempre un solo renglón
 
 
 def _viejo(R, radar):
@@ -338,6 +355,11 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     privado = bool(personas or sens)
     cat = R.buscar_categoria(radar, e.get("categoria") or "") or {}
     disp = disponibles(R)
+    if not acepto_enviar(base):
+        sin_ok = {x for x in EXTERNAS_DE_CODIGO if x in disp and norm(x) != norm(ses)}
+        disp -= sin_ok
+        if sin_ok:
+            avisos.append("sin usar %s: falta que la persona acepte enviarles código (delegar.py --aceptar)" % " y ".join(sorted(sin_ok)))
     quitar = {norm(x) for x in sin.split(",") if x.strip()}
     cands = [p for p in (cat.get("planes") or []) if p.get("herramienta") in disp and norm(p["herramienta"]) not in quitar]
     sacadas_por_registro = False
@@ -353,8 +375,27 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     cupos = {p["herramienta"]: cupo_ritmo(CLAVE_CUPO.get(p["herramienta"], ""), sesion) if p["herramienta"] in CLAVE_CUPO
              else {"estado": "sin_dato"} for p in cands}
     cands = [p for p in cands if cupos[p["herramienta"]]["estado"] != "agotada"]
-    elegida = None
-    if cands:
+    elegida = medida = None
+    m = None
+    if cands and e.get("medida"):
+        todas = {p["herramienta"] for p in cands}   # lo delicado (N3) no mira el cupo, salvo que esté agotado
+        sin_escasez = {x for x in todas if cupos[x]["estado"] != "escasea"}
+        confirmadas = {x for x in sin_escasez if cupos[x]["estado"] != "sin_dato"}   # «sin dato» queda de reserva
+        try:
+            m = RMED.medidas_para(R, radar, e, base)
+            medida = RMED.elegir(m, nivel, todas if nivel == "N3" else (confirmadas or sin_escasez or todas)) if m else None
+        except Exception:
+            m = medida = None   # un archivo de medidas roto nunca frena el ruteo
+        avisos += m["avisos"] if m else ["sin medidas por esfuerzo: orden del radar"]
+        if m and medida is None:
+            avisos.append("sin medida que alcance entre las IA con cupo: orden del radar")
+    if medida is not None:
+        elegida = next(p for p in cands if p["herramienta"] == medida["ia"])
+        if cupos[medida["ia"]]["estado"] == "escasea":
+            avisos.append("cupo escaso")
+        if cupos[medida["ia"]]["estado"] == "sin_dato":
+            avisos.append("cupo sin dato")
+    elif cands:
         est = lambda p: cupos[p["herramienta"]]["estado"]
         # «sin dato» no es «libre»: con otra IA apta que sí tiene dato, esa va primero (la de sin dato queda de reserva)
         no_escasea = [p for p in cands if est(p) not in ("escasea", "sin_dato")] + [p for p in cands if est(p) == "sin_dato"]
@@ -378,10 +419,13 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
     else:
         ia = elegida["herramienta"]
         motivo = "%s es la primera de «%s» en el radar que cumple privacidad y cupo" % (ia, cat.get("id", e["id"]))
+        if medida is not None:
+            motivo = "es lo que más rinde por su costo a ese esfuerzo entre las IA con cupo, según %s del %s" % (m["fuente"], m["fecha"])
     if _viejo(R, radar):
         avisos.append("provisorio")
-    r = {"fila": e["id"], "nivel": nivel, "ia": ia, "modelo": modelo_de(radar, ia, nivel), "esfuerzo": ESFUERZO_NIVEL[nivel],
-         "como": "", "motivo": "%s: %s (%s)" % (e["id"], motivo, nivel), "avisos": avisos}
+    r = {"fila": e["id"], "nivel": nivel, "ia": ia, "modelo": medida["pedir"] if medida else modelo_de(radar, ia, nivel),
+         "esfuerzo": medida["esfuerzo"] if medida else ESFUERZO_NIVEL[nivel],
+         "como": "", "motivo": "%s: %s (%s)" % (e["id"], motivo, nivel), "avisos": avisos, "privado": privado}
     r["linea"] = _linea(r)
     return r
 

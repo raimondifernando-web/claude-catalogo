@@ -1,5 +1,26 @@
 # metodo — qué cambia para vos
 
+## 0.95.0 — 2026-12-24
+**Para programar, el radar elige con mediciones del día.** Llega solo con el paquete.
+- **Qué faltaba:** el orden de las IA se escribía a mano y comparaba puntajes a esfuerzo máximo, aunque después se trabaja a esfuerzo medio o alto.
+- **Qué cambia:** una vez por día, al abrir Claude, baja las mediciones públicas de Arena y calcula qué modelo y con cuánto esfuerzo rinde más por lo que cuesta. La cuenta es la misma para todas las marcas.
+- **Un modelo recién salido entra solo** cuando ya fue medido: en Codex, si tu programa lo ofrece; en Claude, si es la versión nueva de Haiku, Sonnet u Opus. En Gemini espera a que se actualice la lista del radar. No hereda el puntaje del anterior.
+- **Puede elegir otra IA más seguido:** si ya aceptaste usar Codex o Gemini, parte de la programación que hacía Claude va a ir ahí. La privacidad y el cupo siguen mandando.
+- **Si no hay una medición que sirva,** queda como estaba y lo dice.
+- **Codex:** si nadie indica el esfuerzo y no lo fijaste en su configuración, va en alto. Antes usaba el de fábrica, que en algunos modelos es el más bajo. Rinde más y gasta más cupo.
+- **El trabajo va a la IA que se eligió.** Antes, al mandarlo, el programa volvía a elegir por su cuenta y podía terminar en otra. Ahora usa la IA, el modelo y el esfuerzo decididos; si no puede, o la línea «Ruteo:» del pedido no se entiende, dice por qué y no lo manda a nadie.
+- **Tener Codex o Gemini instalado no alcanza:** mientras no aceptes en tu terminal que tu código viaje a esas empresas, no se proponen para programar ni reciben nada.
+- **Datos de personas o clientes:** solo van a una IA que registraste como «no entrena», y la marca viaja con el pedido. Tus carpetas sensibles siguen protegidas en sus copias de trabajo y si la lista no se puede leer bien.
+- **Si las mediciones quedan viejas,** Claude te avisa al abrir.
+- **Para ver la cuenta:** pedile a Claude «mostrame las medidas del radar».
+- **Las demás tareas** (planear, revisar, escribir) siguen con el orden de antes.
+
+## 0.94.1 — 2026-12-24
+**La vigilancia de guías solo la prendés vos.** Llega solo con el paquete.
+- **Qué cambia:** esa vigilancia gasta plata de tu cuenta. Si Claude intenta prenderla, un freno lo corta y te muestra el costo para que decidas vos.
+- **Es un guardarraíl, no un muro:** un comando disfrazado a propósito puede pasar.
+- **Si ya la tenías prendida,** queda apagada hasta que la vuelvas a aceptar vos.
+
 ## 0.94.0 — 2026-12-23
 **El freno de contraseñas también mira lo que una skill ejecuta al cargarse.** Llega solo con el paquete.
 - **Qué faltaba:** algunas skills corren comandos en el momento en que se abren, antes de que Claude haga nada. El freno que evita mostrar claves no los veía. Ahora sí: ese comando no corre, la skill se abre igual y dice por qué.
@@ -8,7 +29,6 @@
 - **Es un guardarraíl, no un muro:** mira el comando, no los programas que la skill trae adentro, y hay formas rebuscadas de leer un archivo que no reconoce. Una skill de afuera se sigue revisando antes de instalarla.
 - **En Windows hace falta Git Bash** (viene con Git). Sin él, los comandos que las skills ejecutan al cargarse no corren.
 - **Delegar en Codex:** queda fijado que Codex no pida permisos. Desde su versión 0.180.0, si no se fija, otra IA podría aprobar sola comandos fuera de la carpeta o con internet.
-- **Lista de herramientas ya evaluadas:** se suma Arq (copias de seguridad).
 
 ## 0.93.0 — 2026-12-23
 **Arreglos de seguridad y guías de Gemini al día.** Llega solo con el paquete.

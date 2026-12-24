@@ -47,6 +47,8 @@ import requests
 # [parche local 2026-09-27] endpoint y modelo configurables: desde fuera de China se usa BytePlus ModelArk
 # (internacional). Sin estas variables, el comportamiento es el del autor.
 API_URL = os.getenv("HUASHU_ARK_URL", "https://ark.cn-beijing.volces.com/api/v3/responses")
+if not re.match(r"https://ark\.[a-z0-9-]+\.(volces|bytepluses)\.com/", API_URL):  # la clave y el video solo van al servicio oficial
+    raise SystemExit("HUASHU_ARK_URL: solo https://ark.<región>.volces.com o .bytepluses.com")
 DEFAULT_MODEL = os.getenv("HUASHU_ARK_MODEL", "doubao-seed-2-0-lite-260215")
 ENV_PATH = Path(__file__).resolve().parents[2] / ".env"  # skill 根目录 .env（已 gitignore）
 MAX_SEGMENT_MB = 8  # 单段压缩产物超过这个值就再压一档
@@ -161,7 +163,7 @@ def ask_model(session, api_key, model, prompt, video_path: Path | None = None, r
     for attempt in range(retries + 1):
         try:
             resp = session.post(
-                API_URL, json=payload, timeout=600,
+                API_URL, json=payload, timeout=600, allow_redirects=False,  # [parche local] no reenviar el video a otro servidor
                 headers={"Authorization": f"Bearer {api_key}",
                          "Content-Type": "application/json"})
             if resp.status_code != 200:

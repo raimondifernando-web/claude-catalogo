@@ -19,6 +19,9 @@ class TestSensibles(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(str(self.tmp), True))
         self.previo = os.environ.get("METODO_SENSIBLES")
         self.addCleanup(self._volver)
+        conf = os.environ.get("CLAUDE_CONFIG_DIR")      # la variable suma a la lista de la persona: acá, una vacía
+        os.environ["CLAUDE_CONFIG_DIR"] = str(self.tmp / "conf")
+        self.addCleanup(lambda: os.environ.pop("CLAUDE_CONFIG_DIR", None) if conf is None else os.environ.update(CLAUDE_CONFIG_DIR=conf))
 
     def _volver(self):
         if self.previo is None:

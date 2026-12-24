@@ -1,1 +1,2 @@
-origen: propia de claude-catalogo (MIT). Usa como fuente los DESIGN.md de github:VoltAgent/awesome-design-md@f6961238d5cddcf8042a74a70fc400ec67181abb (MIT); no los copia: los baja cuando se usa.
+origen: propia de claude-catalogo (MIT). Usa como fuente los DESIGN.md de github:VoltAgent/awesome-design-md@2f5d1079d7401716c2fc6f49a7fa4e0974c28e61 (MIT); no los copia: los baja cuando se usa.
+actualizado: 2026-12-23 f696123 -> 2f5d107 (último commit con todos los archivos bajo MIT; desde dd50aa8 hay 50 marcas con «getdesign.md License», que prohíbe redistribuir: quedaron afuera).

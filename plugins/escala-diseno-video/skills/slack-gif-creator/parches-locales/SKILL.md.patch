@@ -1,0 +1,9 @@
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -251,5 +251,5 @@
+ ## Dependencies
+ 
+ ```bash
+-pip install pillow imageio numpy
++pip install --upgrade pillow imageio numpy
+ ```

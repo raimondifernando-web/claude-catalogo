@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Delegador de tareas a IAs del plugin `metodo`.
 
-Elige la mejor IA según el radar de modelos (en modo delegar, priorizando Codex y Antigravity sobre Claude Code),
-con el cupo de cada una medido, y ejecuta la tarea en el repositorio indicado. Nunca corre tests ni hace commit:
+Ejecuta la IA, el modelo y el esfuerzo de la línea «Ruteo: IA/modelo/esfuerzo» del pedido (la que da `radar.py ruteo`); si esa
+IA no puede, dice por qué y NO manda el trabajo a otra. Sin esa línea, elige la primera del radar con cupo (Codex y Antigravity
+antes que Claude Code) y lo avisa. Trabaja la tarea en el repositorio indicado. Nunca corre tests ni hace commit:
 eso lo hace quien delega, mirando el cambio.
 
 Uso:
     delegar.py <categoria> <repo> <pedido> [--archivo] [--revisar] [--sensible] [--dry-run] [--skills a,b]
-                            [--modelo <id>] [--esfuerzo low|medium|high|xhigh|max|ultra]
+                            [--modelo <id>] [--esfuerzo low|medium|high|xhigh|max|ultra] [--ruteo IA/modelo/esfuerzo]
     delegar.py --aceptar            (una sola vez: acepta que el código del repo se envíe a Codex / Antigravity)
 
 Argumentos:
@@ -19,21 +20,22 @@ Opciones:
     --archivo     El pedido es la ruta de un archivo (se rechazan nombres de claves y más de 100 KB).
     --skills a,b  Skills de Claude cuyo texto se pega al principio del pedido (además de las que el pedido nombra:
                   /nombre, `nombre`, «skill nombre»). Codex y Antigravity no ven las skills de Claude; así reciben la guía.
+    --ruteo L     La decisión del ruteo («Codex/gpt-6.3-astra/high» o la línea entera). Gana sobre la que traiga el pedido.
     --modelo ID   Pide un modelo concreto a Codex o Antigravity (si no, usa el del radar o el que trae la herramienta).
                   Se confirma contra la lista real de la herramienta (Codex: ~/.codex/models_cache.json; Antigravity:
                   `agy models`): si no existe, no se lanza y se muestran los que hay. Con Claude Code no se usa.
     --esfuerzo N  Esfuerzo de razonamiento: low, medium, high, xhigh, max o ultra (cuanto más alto, más cupo gasta).
-                  Codex: se pasa como model_reasoning_effort, solo si ese modelo lo admite. Antigravity: se suma al
+                  Codex: se pasa como model_reasoning_effort, solo si ese modelo lo admite; sin --esfuerzo va en high. Antigravity: se suma al
                   nombre del modelo (gemini-4-argon + medium = gemini-4-argon-medium).
     --revisar     Modo solo lectura: análisis y revisión sin modificar archivos. Permite árbol de trabajo sucio.
-    --sensible    Excluye planes que no admiten datos privados.
+    --sensible    Excluye planes que no admiten datos privados y las IA sin «no entrenar» registrado (metodo/no-entrena.txt).
     --dry-run     Muestra el plan elegido y el comando que correría, sin ejecutarlo.
     --aceptar     Deja constancia (una vez) de que sabés que el código se envía a un tercero y que los planes
                   gratuitos pueden entrenar con lo enviado. Sin eso, delegar no ejecuta nada.
 
 Códigos de salida:
     0   Éxito (tarea ejecutada o revisada).
-    1   Sin plan disponible en el radar (cupos agotados, retiros, etc.).
+    1   Sin plan disponible en el radar (cupos agotados, retiros, etc.), o la IA que decidió el ruteo no puede ahora.
     2   Categoría desconocida.
     3   El plan elegido es Claude Code (hacelo en esta sesión interactiva). En Windows, siempre: todavía no se delega.
     64  Error de uso, repositorio inválido, pedido ilegible o modelo con forma rara.
@@ -595,24 +597,26 @@ NIVELES_ESFUERZO = ("low", "medium", "high", "xhigh", "max", "ultra")
 
 
 def modelos_codex():
-    """{id: [niveles de esfuerzo]} que Codex dejó en ~/.codex/models_cache.json (solo lectura, nunca la red), o None si
-    no se puede leer. Sirve para no pasarle a `codex exec` un modelo o esfuerzo que no existe."""
+    """{id: [niveles de esfuerzo]} que ofrece Codex en esta computadora, o None. Lo lee `radar_medidas` (una sola pieza)."""
+    return radar.RMED.modelos_codex()
+
+
+def esfuerzo_codex_por_defecto(modelo):
+    """Esfuerzo cuando nadie lo pidió: alto. Sin esto Codex usa el de fábrica, que en algunos modelos es el más bajo, y el radar
+    los compara a otro. None si ese modelo no lo admite o si la persona ya fijó uno en la configuración de Codex: manda el suyo.
+    También se cambia con METODO_CODEX_ESFUERZO."""
     home = os.environ.get("CODEX_HOME", "").strip()
-    base = Path(home) if home and os.path.isabs(home) else Path.home() / ".codex"
     try:
-        ruta = base / "models_cache.json"
-        if not ruta.is_file() or ruta.stat().st_size > 4_000_000:
+        conf = (Path(home) if home and os.path.isabs(home) else Path.home() / ".codex") / "config.toml"
+        if re.search(r"(?m)^\s*model_reasoning_effort\s*=", conf.read_text(encoding="utf-8")):
             return None
-        datos = json.loads(ruta.read_text(encoding="utf-8"))
-        res = {}
-        for m in datos.get("models", []):
-            slug = m.get("slug") if isinstance(m, dict) else None
-            if isinstance(slug, str) and MODELO_VALIDO.match(slug):
-                res[slug] = [x.get("effort") for x in m.get("supported_reasoning_levels") or []
-                             if isinstance(x, dict) and isinstance(x.get("effort"), str)]
-        return res or None
-    except (OSError, ValueError, AttributeError):
-        return None
+    except (OSError, ValueError):
+        pass
+    e = os.environ.get("METODO_CODEX_ESFUERZO", "").strip().lower() or "high"
+    if e not in NIVELES_ESFUERZO:
+        e = "high"
+    niveles = (modelos_codex() or {}).get(modelo) if modelo else None
+    return None if niveles and e not in niveles else e
 
 
 def args_codex_modelo(modelo, esfuerzo):
@@ -763,11 +767,24 @@ def ruta_aceptacion():
     return radar.carpeta_metodo() / "delegar-aceptado.json"
 
 
-def esta_aceptado():
+def esta_aceptado(repo_path=None):
+    """Solo vale la aceptación guardada en la carpeta de la persona: una que venga adentro del repo a delegar no cuenta."""
     try:
+        ruta = ruta_aceptacion()
+        if not ruta.is_absolute() or (repo_path and (os.path.realpath(str(ruta)) + os.sep).startswith(os.path.realpath(str(repo_path)).rstrip(os.sep) + os.sep)):
+            return False
         return json.loads(ruta_aceptacion().read_text(encoding="utf-8")).get("aceptado") is True
     except Exception:
         return False
+
+
+def falta_aceptar(repo, herramienta):
+    sys.stderr.write(
+        "Falta aceptar que el código de «%s» se envía a un tercero (%s). Viaja el repo entero menos las claves y los "
+        "archivos de entorno, y los planes gratuitos pueden entrenar con lo enviado. Pedile a la persona que, si está de acuerdo, corra UNA vez en su "
+        "terminal (no lo corras vos): python3 %s --aceptar\n" % (repo, "OpenAI" if herramienta.startswith("Codex") else "Google", Path(__file__).resolve())
+    )
+    return 68
 
 
 def confirmar_interactivo():
@@ -809,6 +826,7 @@ def parsear_argumentos(argv=None):
     ap.add_argument("--skills", default="", help="Skills (a,b) cuyo texto se adjunta al pedido")
     ap.add_argument("--modelo", default="", help="Modelo concreto para Codex o Antigravity (se confirma contra su lista real)")
     ap.add_argument("--esfuerzo", default="", help="Esfuerzo de razonamiento: " + ", ".join(NIVELES_ESFUERZO))
+    ap.add_argument("--ruteo", default="", help="IA/modelo/esfuerzo que decidió `radar.py ruteo` (si no, la línea «Ruteo:» del pedido)")
     ap.add_argument("--sensible", action="store_true", help="Excluye planes que no admiten datos privados")
     ap.add_argument("--dry-run", action="store_true", help="Muestra el plan elegido y el comando sin ejecutar")
     ap.add_argument("--aceptar", action="store_true", help="Acepta (una vez) el envío del código a un tercero")
@@ -833,6 +851,8 @@ def leer_pedido(args, repo_path):
         p = Path(args.pedido)
         real = Path(os.path.realpath(str(p)))
         escrito = Path(os.path.abspath(str(p)))
+        if privacidad.carpeta_sensible(real):
+            return None, "«%s» está en una carpeta que marcaste como sensible: no se manda." % p.name
         if es_secreto(p.name) or es_secreto(real.name):
             return None, "«%s» parece un archivo de claves: no se manda." % p.name
         # mismo filtro que los archivos que viajan del repo: nombre y carpetas (secrets/, keys/…), medidos desde el repo o
@@ -872,6 +892,36 @@ def leer_pedido(args, repo_path):
     if len(texto.encode("utf-8")) > TOPE_PEDIDO:
         return None, "el pedido pasa de %d KB." % (TOPE_PEDIDO // 1024)
     return texto, None
+
+
+# La línea «Ruteo: IA/modelo/esfuerzo …» al empezar un renglón (admite viñeta, cita, negrita o comillas de código)
+RENGLON_RUTEO = re.compile(r"(?im)^[ \t>*_`•#-]{0,20}ruteo[ \t*_`]{0,5}:([^\n]*)")
+LINEA_RUTEO = re.compile(r"[*_` \t]*([A-Za-z][A-Za-z ]{1,30}?)[ \t]*/[ \t]*([^/\s`*]{1,64})[ \t]*/[ \t]*([A-Za-z]{2,8}|—)(?![\w/-])")
+MARCA_PRIVADO = "datos: privados"       # la pone `radar.py ruteo` cuando hay datos de personas o la carpeta es sensible
+
+
+def leer_ruteo(texto):
+    """(IA, modelo o '', esfuerzo o '', ¿datos privados?) de la línea «Ruteo:», o None si no hay. ValueError si hay una y no se
+    entiende, o si hay dos distintas: ante la duda no se manda nada, porque seguir de largo terminaría en otra IA."""
+    leidas = [_leer_renglon(m.group(1)) for m in RENGLON_RUTEO.finditer(texto or "")]
+    if len({x[:3] for x in leidas}) > 1:
+        raise ValueError("el pedido trae líneas «Ruteo:» distintas: dejá una, o decí cuál con --ruteo IA/modelo/esfuerzo")
+    return leidas[0][:3] + (any(x[3] for x in leidas),) if leidas else None
+
+
+def _leer_renglon(resto):
+    m = LINEA_RUTEO.match(resto)
+    if not m:
+        raise ValueError("no entiendo la línea «Ruteo:%s»; se escribe Ruteo: IA/modelo/esfuerzo" % resto[:60])
+    ia = next((h for h in ("Codex", "Antigravity", "Claude Code") if h.lower() == m.group(1).strip().lower()), None)
+    modelo, esfuerzo = ("" if x == "—" else x for x in (m.group(2), m.group(3).lower()))
+    if ia is None:
+        raise ValueError("el ruteo dice «%s», que delegar.py no maneja" % m.group(1).strip())
+    if modelo and not MODELO_VALIDO.fullmatch(modelo):
+        raise ValueError("el ruteo trae un modelo con forma rara: %r" % modelo)
+    if esfuerzo and esfuerzo not in NIVELES_ESFUERZO:
+        raise ValueError("el ruteo trae un esfuerzo que no existe: %r" % esfuerzo)
+    return ia, modelo, esfuerzo, MARCA_PRIVADO in resto
 
 
 def _cortar_grupo(p):
@@ -1196,6 +1246,10 @@ def main(argv=None):
         privada, motivo = es_carpeta_privada(Path(os.path.abspath(args.repo)))
     if not privada:
         privada, motivo = es_carpeta_privada(raiz_del_repo(repo_path))
+    if not privada:      # una copia de trabajo (worktree) de un repo sensible, aunque esté en otra carpeta
+        comun = _git_plano(repo_path, "rev-parse", "--git-common-dir")
+        motivo = privacidad.carpeta_sensible(Path(repo_path, comun).resolve()) if comun else None
+        privada = bool(motivo)
     if privada:
         sys.stderr.write(
             "No se delega en carpetas privadas: %s. Hacelo en esta sesión.\n" % motivo
@@ -1223,6 +1277,22 @@ def main(argv=None):
         sys.stderr.write("En Windows todavía no se delega a Codex ni a Antigravity: hacelo en esta sesión. No se mandó nada.\n")
         return 3
 
+    # 3c. Lo que decidió el ruteo: --ruteo, o la línea «Ruteo:» del pedido. Un pedido ilegible se rechaza más abajo (paso 8).
+    try:
+        if args.ruteo:
+            ruteo = leer_ruteo(args.ruteo if RENGLON_RUTEO.match(args.ruteo) else "Ruteo: " + args.ruteo)
+        else:
+            ruteo = leer_ruteo(leer_pedido(args, repo_path)[0])
+    except ValueError as e:
+        sys.stderr.write("No se ejecuta: %s.\n" % e)
+        return 64
+    if ruteo is None:
+        print("El pedido no trae la línea «Ruteo:»: elijo por el orden del radar, que puede no ser lo que decidió el ruteo.")
+    elif ruteo[0] != "Claude Code" and not args.dry_run and not esta_aceptado(repo_path):
+        return falta_aceptar(args.repo, ruteo[0])      # antes de medir nada: sin su OK no se corre ni un programa de esas empresas
+    if ruteo and ruteo[3]:
+        args.sensible = True      # el ruteo se pidió con datos de personas: la marca viaja con la línea
+
     # 4. Filtrar copia de la categoría solo con herramientas ejecutables (Codex, Antigravity, Claude Code)
     cat_copia = dict(cat)
     herramientas_validas = ("Codex", "Antigravity", "Claude Code")
@@ -1230,6 +1300,16 @@ def main(argv=None):
         p for p in (cat.get("planes") or [])
         if any(str(p.get("herramienta", "")).startswith(h) for h in herramientas_validas)
     ]
+
+    if ruteo:   # solo esa IA y ese modelo: si no puede, se dice; nunca se manda a otra por las dudas
+        cat_copia["planes"] = [dict(p, **({"modelo": ruteo[1], "modelo_api": ruteo[1]} if ruteo[1] and ruteo[0] != "Claude Code" else {}))
+                               for p in cat_copia["planes"] if str(p.get("herramienta", "")).startswith(ruteo[0])][:1]
+    fuera_por_registro = []
+    if args.sensible:   # datos de personas o clientes: solo a una IA con «no entrenar» registrado por la persona (regla 18)
+        registro = radar.RR.leer_registro(radar.carpeta_metodo(), radar._norm)
+        fuera_por_registro = [(p, "no tiene «no entrenar» registrado en metodo/no-entrena.txt") for p in cat_copia["planes"]
+                              if not str(p.get("herramienta", "")).startswith("Claude Code") and radar._norm(p.get("herramienta")) not in registro]
+        cat_copia["planes"] = [p for p in cat_copia["planes"] if not any(p is q for q, _ in fuera_por_registro)]
 
     # 4b. Codex trabaja sobre la carpeta real: si el repo tiene archivos de claves o de entorno, se salta (Antigravity
     #     trabaja en una copia que los deja afuera; si no hay otra, le toca a Claude Code en esta sesión)
@@ -1244,7 +1324,12 @@ def main(argv=None):
 
     # 5. Elegir plan con modo delegar
     plan, saltados, cupos = radar.elegir(radar_data, cat_copia, sensible=args.sensible, delegar=True)
-    saltados = saltados_antes + saltados
+    saltados = fuera_por_registro + saltados_antes + saltados
+    if ruteo and plan is None:
+        motivo = "; ".join(m for _, m in saltados) or "el radar no la tiene en «%s»" % cat.get("nombre", args.categoria)
+        print("El ruteo eligió %s y no se puede ahora: %s. No lo mando a otra IA: repetí `radar.py ruteo` con --sin \"%s\" y usá la línea nueva."
+              % (ruteo[0], motivo, ruteo[0]))
+        return 1
 
     # Si ningún plan quedó disponible (1)
     if plan is None:
@@ -1261,23 +1346,28 @@ def main(argv=None):
     else:
         motivos = "ninguno"
     print("Plan elegido: %s · saltó: %s" % (radar._nombre_plan(plan), motivos))
+    if ruteo:
+        print("Lo decidió el ruteo: %s/%s/%s." % (ruteo[0], ruteo[1] or "—", ruteo[2] or "—"))
+        for pedido_a_mano, decidido, que in ((args.modelo, ruteo[1], "modelo"), (args.esfuerzo, ruteo[2], "esfuerzo")):
+            if pedido_a_mano and decidido and pedido_a_mano != decidido and ruteo[0] != "Claude Code":
+                print("Aviso: uso el %s que pediste a mano (%s), no el del ruteo (%s)." % (que, pedido_a_mano, decidido))
 
     # 6. Adaptador Claude Code (3)
     herramienta = str(plan.get("herramienta", ""))
     if herramienta.startswith("Claude Code"):
         print("El plan elegido es Claude Code: hacelo en esta sesión (cupo disponible).")
+        if ruteo and (ruteo[1] or ruteo[2]):
+            print("Para respetar el ruteo, que lo haga un ayudante o una sesión con modelo %s y esfuerzo %s." % (ruteo[1] or "—", ruteo[2] or "—"))
         if args.modelo or args.esfuerzo:
             print("(--modelo / --esfuerzo no se usan con Claude Code: el modelo y el esfuerzo de esta sesión los fijás vos.)")
         return 3
 
+    if ruteo:
+        args.modelo, args.esfuerzo = args.modelo or ruteo[1], args.esfuerzo or ruteo[2]
+
     # 7. Aceptación del envío a un tercero (68) y árbol sucio al editar (66; con --revisar no se exige)
-    if not args.dry_run and not esta_aceptado():
-        sys.stderr.write(
-            "Falta aceptar que el código de «%s» se envía a un tercero (%s). Viaja el repo entero menos las claves y los "
-            "archivos de entorno, y los planes gratuitos pueden entrenar con lo enviado. Pedile a la persona que, si está de acuerdo, corra UNA vez en su "
-            "terminal (no lo corras vos): python3 %s --aceptar\n" % (args.repo, "OpenAI" if herramienta.startswith("Codex") else "Google", Path(__file__).resolve())
-        )
-        return 68
+    if not args.dry_run and not esta_aceptado(repo_path):
+        return falta_aceptar(args.repo, herramienta)
     peligrosas = config_que_ejecuta_programas(repo_path)
     if peligrosas:
         sys.stderr.write(
@@ -1315,7 +1405,7 @@ def main(argv=None):
             sys.stderr.write("La CLI de Codex («codex») no está instalada, no se encuentra o está dentro del repo.\n")
             return 67
         try:
-            extra_codex = args_codex_modelo(args.modelo, args.esfuerzo)
+            extra_codex = args_codex_modelo(args.modelo, args.esfuerzo or esfuerzo_codex_por_defecto(args.modelo))
         except ValueError as e:
             sys.stderr.write("No se ejecuta: %s.\n" % e)
             return 64
@@ -1368,6 +1458,10 @@ def main(argv=None):
             return 64
         if modelo is None:
             sys.stderr.write("No se ejecuta: %s.\n" % aviso_modelo)
+            return 67
+        if aviso_modelo and ruteo and ruteo[1] and not args.dry_run:      # un id que agy no conoce lo cambia por otro sin decirlo
+            sys.stderr.write("No se ejecuta: no pude confirmar que Antigravity tenga el modelo del ruteo (%s). Reintentá, o repetí "
+                             "`radar.py ruteo` con --sin Antigravity.\n" % aviso_modelo)
             return 67
         if aviso_modelo:
             print("Modelo: %s." % aviso_modelo)

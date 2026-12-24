@@ -69,6 +69,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import radar_modelos as RM
 import radar_ruteo as RR
+import radar_medidas as RMED
 
 AQUI = Path(__file__).resolve().parent
 RADAR_EMPAQUETADO = AQUI.parent / "radar" / "RADAR.yaml"
@@ -1273,7 +1274,8 @@ def hoy_lineas(radar, cupos=None, catalogo=None):
         lineas.append("Nivel/esfuerzo por tipo de tarea: %s (* = sin medición independiente: vale la política de modelos). Si la tarea tiene más "
                       "«sí» de los que supone la fila (¿hay que juzgar o decidir?, ¿equivocarse sale caro?, ¿hay mucho contexto?), subí un escalón por cada uno." % ruteo)
     nombres = (("claude", "Claude"), ("codex", "Codex"), ("antigravity", "Gemini"))
-    libres = [n for k, n in nombres if k != "claude" and cupos.get(k, ("sin_dato",))[0] == "ok"]
+    acepto = RR.acepto_enviar(carpeta_metodo())      # sin su OK para mandar código afuera, no se sugiere
+    libres = [n for k, n in nombres if acepto and k != "claude" and cupos.get(k, ("sin_dato",))[0] == "ok"]
     linea = "Cupo: " + " · ".join(_texto_cupo(n, *cupos.get(k, ("sin_dato", None)), edad=_cupo_de_cache(k)[1]) for k, n in nombres) + "."
     if libres:
         linea += " Con cupo libre: %s; %s revisiones y trabajo acotado con delegar.py." % (
@@ -1292,6 +1294,12 @@ def hoy_lineas(radar, cupos=None, catalogo=None):
     login = agy_aviso_login_una_vez()
     if login:
         avisos.append(login)
+    try:
+        medicion = RMED.aviso_apertura(sys.modules[__name__], radar, carpeta_metodo())
+    except Exception as ex:
+        medicion = "no pude leer las mediciones del ruteo (%s)" % type(ex).__name__
+    if medicion:
+        avisos.insert(0, _limpio(medicion, 300))
     base = _limpio(aviso_linea(radar), 300)
     if base:
         avisos.append(base[len("Radar: "):] if base.startswith("Radar: ") else base)
@@ -1411,7 +1419,7 @@ def recordatorio_ruteo(radar, entrada, cupos=None):
         return ""
     msg = "Ruteo del radar: " + "; ".join(partes) + "."
     cupos = cupos or cupos_rapidos()
-    libres = [n for k, n in (("codex", "Codex"), ("antigravity", "Gemini")) if cupos.get(k, ("sin_dato",))[0] == "ok"]
+    libres = [n for k, n in (("codex", "Codex"), ("antigravity", "Gemini")) if RR.acepto_enviar(carpeta_metodo()) and cupos.get(k, ("sin_dato",))[0] == "ok"]
     if fila and fila.get("otra_ia") and libres:
         msg += " %s tiene cupo: probá `delegar.py %s <repo> <pedido> --archivo` antes de gastar Claude." % (
             " y ".join(libres), _limpio(fila["otra_ia"], 30))
@@ -1528,6 +1536,12 @@ Disparador: encadenado (lo pide el freno de `radar.py recordar` al abrir una ses
     propia = excepcion_18()
     if propia:
         print(propia)
+    return 0
+
+
+def cmd_medidas(_a):
+    """La escalera de hoy por etapa: qué modelo y esfuerzo rinde más por lo que cuesta, y de qué fecha es el dato."""
+    print(RMED.texto(sys.modules[__name__], cargar()[0], carpeta_metodo()))
     return 0
 
 
@@ -1948,6 +1962,13 @@ def actualizar(abrir_url=None, directo=False):
         partes.append("Catálogo de modelos publicado: %d modelos, del %s." % (len(publicado["modelos"]), publicado.get("actualizado", "?")))
     except Exception:
         pass
+    try:
+        texto = RMED.actualizar(sys.modules[__name__], cargar()[0], _traer_json_o_texto(abrir_url), carpeta_metodo())
+        if texto:
+            hubo = True
+            partes.append(texto)
+    except Exception as ex:
+        partes.append("Sin medidas nuevas por esfuerzo (%s): sigo con las últimas." % type(ex).__name__)
     catalogo, _ = cargar_modelos()
     dias = RM.dias_de(catalogo, hoy()) if catalogo else None
     if directo or catalogo is None or (dias is not None and dias > DIAS_RECONSTRUIR):
@@ -2469,6 +2490,7 @@ def main(argv=None):
     s.add_argument("--repo"); s.add_argument("--cupo-sesion", dest="cupo_sesion"); s.add_argument("--sin")
     s.add_argument("--subir", action="store_true"); s.add_argument("--a-fondo", dest="a_fondo", action="store_true")
     s.set_defaults(f=cmd_ruteo)
+    sub.add_parser("medidas").set_defaults(f=cmd_medidas)
     s = sub.add_parser("funciones"); s.add_argument("palabras", nargs="*"); s.add_argument("--pendientes", action="store_true"); s.set_defaults(f=cmd_funciones)
     a = ap.parse_args(argv)
     if not getattr(a, "f", None):
