@@ -2,7 +2,8 @@
 # Decisión del dueño (2026-10-14): «reemplazá mi OK para unir a main por controles automáticos». Toda unión a `main`
 # va por PR; este check corre las pruebas (scripts/controles.sh) y la sesión une con `gh pr merge --auto`: GitHub
 # espera a que pasen este check y `zona-sensible` y recién ahí une. Lo que entra a `main` llega a los clientes
-# 48 h después por la rama `estable` (estable.yml), así que un error tiene tiempo de verse y revertirse.
+# 48 h después por la rama `estable` (estable.yml), así que un error tiene tiempo de verse y revertirse. Excepción: los datos
+# del radar (RADAR.yaml, MODELOS.json) se bajan de `main` en el día.
 #
 # Desde 2026-11-10 (C271b; análisis en Tech/docs/2026-11-10-pruebas-obligatorias-catalogo.md) `controles` es el JOB
 # RESUMEN, el único nombre que exige el ruleset. Siempre corre (no depende de `paths:`: un check obligatorio de un
@@ -193,3 +194,25 @@ jobs:
               echo "controles ✓: controles-mac en verde; el PR no toca el plugin metodo ni sus controles (matriz salteada a propósito)" ;;
             *) falla "cambios no devolvió true ni false ($METODO)" ;;
           esac
+
+  anotar-resultado:
+    # Solo para el robot del radar. Lo que corre con `workflow_dispatch` NO cuenta como check de un PR (doc de GitHub,
+    # «Troubleshooting required status checks»): los PR del robot quedaban trabados para siempre con todo en verde. Este job
+    # anota el resultado REAL de `controles` como estado del commit, que sí cuenta. Va aparte para que el permiso de escritura no
+    # exista mientras corre lo demás, y solo en la rama del robot (si alguien más la empuja, su PR corre los controles normales).
+    name: anotar resultado
+    needs: [controles]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/radar/auto' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Estado del commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTADO: ${{ needs.controles.result }}
+        run: |
+          estado=failure; [ "$RESULTADO" = success ] && estado=success
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -f context=controles -f state="$estado" \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" -f description="pedido por el robot del radar: $RESULTADO" --silent
