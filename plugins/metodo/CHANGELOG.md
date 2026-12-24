@@ -1,5 +1,15 @@
 # metodo — qué cambia para vos
 
+## 0.94.0 — 2026-12-23
+**El freno de contraseñas también mira lo que una skill ejecuta al cargarse.** Llega solo con el paquete.
+- **Qué faltaba:** algunas skills corren comandos en el momento en que se abren, antes de que Claude haga nada. El freno que evita mostrar claves no los veía. Ahora sí: ese comando no corre, la skill se abre igual y dice por qué.
+- **Pide Claude Code 2.1.332 o más nuevo.** Con una versión anterior no cambia nada ni aparece ningún aviso, pero esos comandos siguen sin control.
+- **Si el freno se corta o tarda más de 15 segundos,** el comando de la skill no corre. Si en la computadora falta algo que el freno necesita (Python, por ejemplo), no está activo: avisa una vez por sesión y el comando corre, igual que hasta ahora.
+- **Es un guardarraíl, no un muro:** mira el comando, no los programas que la skill trae adentro, y hay formas rebuscadas de leer un archivo que no reconoce. Una skill de afuera se sigue revisando antes de instalarla.
+- **En Windows hace falta Git Bash** (viene con Git). Sin él, los comandos que las skills ejecutan al cargarse no corren.
+- **Delegar en Codex:** queda fijado que Codex no pida permisos. Desde su versión 0.180.0, si no se fija, otra IA podría aprobar sola comandos fuera de la carpeta o con internet.
+- **Lista de herramientas ya evaluadas:** se suma Arq (copias de seguridad).
+
 ## 0.93.0 — 2026-12-23
 **Arreglos de seguridad y guías de Gemini al día.** Llega solo con el paquete.
 - **La copia de tus sesiones queda privada:** solo la puede leer tu usuario de la computadora y ya no guarda textos de resúmenes ni de informes; sí guarda el título de cada sesión y su carpeta. La que ya tenías se reemplaza sola. En Windows vale el permiso de tu carpeta de usuario. Corrige lo dicho en 0.89.2: esa copia sí guardaba esos textos.
