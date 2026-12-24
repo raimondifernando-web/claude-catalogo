@@ -1143,5 +1143,10 @@ class TestRulesets(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in RULESETS.glob("*.json")), sorted(self.ARCHIVOS))
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _aparte import aparte  # noqa: E402
+
+load_tests = aparte(__file__)   # archivo pesado: en el paquete entero corre en su propio proceso, a la par del resto
+
 if __name__ == "__main__":
     unittest.main()
