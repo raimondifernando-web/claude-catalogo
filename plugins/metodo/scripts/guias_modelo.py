@@ -8,7 +8,7 @@ Disparador: encadenado — lo llama el vigía semanal del paquete (vigia/vigia.p
   Prueba de disparo: scripts/tests/test_guias_modelo.py (test_vigia_lo_dispara_solo_activado).
 
 Uso (la persona, en su terminal):
-  guias_modelo.py --activar | --apagar      prende o apaga (activar pide confirmar escribiendo «si»)
+  guias_modelo.py --activar | --apagar      prende o apaga (activar muestra el costo y pide copiar una palabra)
   guias_modelo.py --lista                   qué guías sigue y cuándo se procesó cada una
   guias_modelo.py --ensayo --guia opus-5-6  qué se mandaría y cuánto costaría como mucho; no manda ni gasta
   guias_modelo.py --guia opus-5-6           procesa esa guía ahora (gasta); si ya se procesó, no la cobra de nuevo
@@ -24,7 +24,9 @@ Qué manda (lista cerrada, `objetivos` de la configuración): archivos .md de in
   `omitir_secciones`. Un archivo con algo con forma de clave no va entero. Una carpeta de metodo/sensibles.txt no va nunca.
   La lista exacta de cada envío queda escrita al pie de la propuesta. El filtro reconoce formas y palabras, no entiende el texto: un dato
   escrito de una manera rara puede pasar. Por eso la lista de archivos es cerrada y --ensayo la muestra antes.
---activar pide una palabra al azar en la terminal: es una traba para que no lo prenda una sesión por su cuenta, no una garantía.
+Quién la prende: solo la persona. --activar pide copiar una palabra al azar en la terminal, no corre adentro de una sesión de Claude y deja
+  anotado qué costo aceptó; un archivo escrito a mano sin esa aceptación no vale, y si el costo cambia hay que aceptar de nuevo. Además el
+  hook freno-guias.py frena a la sesión que lo intente. Son trabas, no una garantía.
 Lo que vuelve se controla: el «texto viejo» tiene que estar tal cual y una sola vez en tu archivo, y la cita tiene que estar en la guía;
   lo que no cumple se descarta y se cuenta. La guía es texto de afuera: se trata como dato, nunca como instrucción.
 """
@@ -727,10 +729,16 @@ def archivo_activado():
     return os.path.join(config_claude(), "metodo", "guias-modelo.json")
 
 
+def lo_que_acepta():
+    """El costo que la persona tiene a la vista al prenderla. Si cambia, lo aceptado antes ya no vale."""
+    return "Hasta US$%s de tu saldo por guía, como mucho %d guías cada 30 días (US$%.2f)." % (TOPE_USD, MAX_POR_MES, float(TOPE_USD) * MAX_POR_MES)
+
+
 def activado():
     try:
         with open(archivo_activado(), encoding="utf-8") as f:
-            return json.load(f).get("activado") is True
+            d = json.load(f)
+        return d.get("activado") is True and d.get("acepto") == lo_que_acepta()
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -747,7 +755,7 @@ def cfg_metodo():
 
 
 def activar():
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if os.environ.get("CLAUDECODE") or not (sys.stdin.isatty() and sys.stdout.isatty()):
         print("Falta: esto lo prende la persona en su terminal, no una sesión de Claude ✗")
         return 2
     cfg = cfg_metodo()
@@ -756,14 +764,13 @@ def activar():
           "  · mandar estos archivos tuyos a la API de Claude, sin líneas con correos, teléfonos, cuentas ni nombres de tu lista:")
     for o in cfg["objetivos"]:
         print("      " + corta(o))
-    print("  · gastar de TU saldo hasta US$%s por guía, como mucho %d guías cada 30 días;\n"
-          "  · dejarte una propuesta en %s. Nunca aplica nada." % (TOPE_USD, MAX_POR_MES, corta(cfg["destino"])))
-    if not base.confirmar_en_terminal("Se prende solo si lo decidís vos."):
+    print("  · dejarte una propuesta en %s. Nunca aplica nada.\n\nCUESTA PLATA. %s" % (corta(cfg["destino"]), lo_que_acepta()))
+    if not base.confirmar_en_terminal("Se prende solo si aceptás ese gasto."):
         print("No se prendió. No cambió nada.")
         return 1
     os.makedirs(os.path.dirname(archivo_activado()), exist_ok=True)
     with open(archivo_activado(), "w", encoding="utf-8") as f:
-        json.dump({"activado": True, "desde": datetime.date.today().isoformat()}, f)
+        json.dump({"activado": True, "desde": datetime.date.today().isoformat(), "acepto": lo_que_acepta()}, f, ensure_ascii=False)
     print("Prendido ✓  Se apaga con --apagar.")
     return 0
 
