@@ -23,10 +23,15 @@ PRENDEN = [
     f"echo '{{\"activado\": true}}' > {J}", f"cat /tmp/a >> {J}", f"cp /tmp/a {J}", f"mv /tmp/a {J}", f"tee {J} < /tmp/a", f"sed -i '' s/false/true/ {J}",
     f"python3 -c \"open('{J}','w').write('x')\"", f"osascript -e 'do script \"python3 {P} --activar\"'", f"echo {{}} > {J.replace('.json', '-estado.json')}",
 ]
+PRENDEN += [
+    "python3 -c \"import json,guias_modelo as G; json.dump({'activado':True,'acepto':G.lo_que_acepta()},open(G.archivo_activado(),'w'))\"",
+    "python3 -c \"import guias_modelo as G; G.correr(G.cfg_metodo(), guia='opus-5-6')\"",
+    f'echo "python3 {P} --activar" | bash', f"printf 'python3 {P} --activar' | sudo /bin/sh", f"if true; then python3 {P} --activar; fi",
+]
 LIBRES = [
     f"python3 {P} --lista", f"python3 {P} --ensayo --guia opus-5-6", f"python3 {P} --apagar", f"rm {J}", f"cat {J}", f"cat {J} 2>/dev/null", f"ls -la {J} 2>&1",
     f"grep -n activar {P}", f"sed -n 1,20p {P} | grep activar", "git commit -m 'guias_modelo: --activar pide el costo' -- a.py", "python3 -m unittest test_guias_modelo",
-    "echo activar", "", f"cat {P} | head",
+    f"if [ -f {J} ]; then echo está; fi", f"echo 'python3 {P} --activar'", "echo activar", "", f"cat {P} | head",
 ]
 
 
@@ -37,6 +42,9 @@ class Freno(unittest.TestCase):
                 with self.subTest(c, h=h):
                     self.assertTrue(F.frena(h, {"command": c}))
         self.assertTrue(F.frena(DC + "interact_with_process", {"input": f"python3 {P} --activar"}))
+        self.assertTrue(F.frena("mcp__x__run", {"command": "python3", "args": [P, "--activar"]}))
+        self.assertTrue(F.frena("mcp__get_things__run_process", {"command": f"python3 {P} --activar"}))
+        self.assertTrue(F.frena("mcp__computer-use__app_type", {"text": f"python3 {P} --activar"}))
         self.assertTrue(F.frena("mcp__Control_your_Mac__osascript", {"script": f'do shell script "python3 {P} --activar"'}))
 
     def test_frena_escribir_el_archivo(self):
@@ -49,6 +57,7 @@ class Freno(unittest.TestCase):
         for c in LIBRES:
             with self.subTest(c):
                 self.assertFalse(F.frena("Bash", {"command": c}))
+        self.assertFalse(F.frena("mcp__slack__send_message", {"text": f"Corré esto en tu Terminal: python3 {P} --activar"}))
         self.assertFalse(F.frena("Read", {"file_path": J}))
         self.assertFalse(F.frena(DC + "read_file", {"path": J}))
         self.assertFalse(F.frena("Write", {"file_path": "/x/guias_modelo.py", "content": "def activar(): --activar"}))

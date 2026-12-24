@@ -597,6 +597,9 @@ def correr(cfg, local=None, en_seco=False, guia=None, ensayo=False, hoy=None):
     if cfg.get("apagado") and os.path.exists(cfg["apagado"]):
         r["notas"].append("guías de modelos: apagado")
         return r
+    if cfg.get("exige_activado") and not (ensayo or en_seco or activado()):
+        r["notas"].append("guías de modelos: apagado (la prende la persona, viendo el costo)")
+        return r
     with Turno(cfg["estado"]) as turno:
         if not turno:
             r["notas"].append("guías de modelos: ya hay otra corrida en marcha")
@@ -746,7 +749,7 @@ def activado():
 def cfg_metodo():
     c, aqui = config_claude(), os.path.dirname(os.path.abspath(__file__))
     return {"objetivos": [os.path.join(c, "CLAUDE.md"), os.path.join(c, "recetas", "*.md"), os.path.join(c, "reglas-al-actuar", "*.md")],
-            "raices": [c], "por_corrida": 1,
+            "raices": [c], "por_corrida": 1, "exige_activado": True,
             "destino": os.path.join(c, "metodo", "propuestas"), "estado": os.path.join(c, "metodo", "guias-modelo-estado.json"),
             "api": os.path.join(aqui, "claude-api.py"), "base": os.path.join(aqui, "claude_api_base.py"),
             "archivo_nombres": os.path.join(c, "metodo", "nombres-prohibidos.txt"),

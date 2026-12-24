@@ -48,6 +48,7 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.cfg = G.cfg_metodo()
+        self.cfg["exige_activado"] = False      # acá se prueba el gasto; que sin prenderla no gasta tiene su prueba
         self.paginas({"opus-5-5": GUIA, "haiku-5-5": GUIA})
 
     def paginas(self, guias):
@@ -319,6 +320,14 @@ class Plata(Base):
         self.assertEqual(Path(self.cfg["estado"]).read_text(encoding="utf-8"), antes)      # ni pisa lo que anotó la otra
         self.assertIn("tomó el turno", r["avisos"][0])
         self.assertEqual((self.srv.pedidos, turno.read_text(encoding="utf-8")), ([], "otra"))
+
+    def test_sin_prenderla_no_gasta_la_llame_quien_la_llame(self):
+        self.nuevo()
+        self.assertTrue(G.cfg_metodo()["exige_activado"])
+        self.cfg["exige_activado"] = True
+        for k in ({}, {"guia": "opus-5-6"}):
+            self.assertIn("apagado", self.correr(hoy="2026-12-23", **k)["notas"][0])
+        self.assertEqual(self.srv.pedidos, [])
 
     def test_topes_por_corrida_y_por_mes(self):
         self.cfg["por_corrida"] = 2
