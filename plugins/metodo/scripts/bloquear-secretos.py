@@ -4,7 +4,7 @@
 MANDAN un archivo de secretos a otra máquina (curl -d @.env).
 
 Contrato del hook: stdin = JSON {tool_name, tool_input, cwd}; exit 0 = deja pasar; exit 2 + stderr = frena.
-Ante cualquier error NO frena (exit 0): nunca rompe nada. Es un guardarraíl, no un muro: el muro son las reglas
+Ante cualquier error NO frena (exit 0): nunca rompe nada; en PreSkillShellCommand (lo que una skill corre al cargarse) sí frena (exit 2). Es un guardarraíl, no un muro: el muro son las reglas
 `deny` de permisos y el sandbox (docs oficiales de permisos y sandbox; un paquete no puede traer reglas `deny`).
 
 Read: frena si `file_path` (o el archivo al que apunta, si es un enlace) es un archivo de secretos. Grep: solo en
