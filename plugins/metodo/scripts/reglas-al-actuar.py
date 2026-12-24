@@ -201,6 +201,10 @@ def _tramo_lee(p):
         return True
     if p[0] == "sed":   # solo «sed -n 3,9p archivo»: ni -i ni órdenes que escriben
         return len(p) >= 3 and p[1] == "-n" and re.fullmatch(r"\d+(,\d+)?p", p[2]) is not None and not any(x.startswith("-") for x in p[3:])
+    if p[0] == "plutil":      # solo mostrar: «plutil -p archivo»
+        return len(p) == 3 and p[1] == "-p" and not p[2].startswith("-")
+    if p[0] == "launchctl":   # solo mirar qué hay
+        return p[1:2] in (["list"], ["print"])
     if p[0] == "git":
         p = p[3:] if p[1:2] == ["-C"] else p[1:]
         return bool(p) and p[0] in GIT_LEE and not any(x.startswith(("--output", "--ext-diff", "--textconv")) for x in p[1:])

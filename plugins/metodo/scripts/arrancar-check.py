@@ -8,7 +8,6 @@ para que la sesión no tenga que pedir la lista completa de sesiones de la app (
 
 Uso: arrancar-check.py [carpeta]   (default: la carpeta actual)
 """
-import glob
 import json
 import os
 import re
@@ -56,6 +55,7 @@ def linea(ok, texto, falta=None):
 
 # (a) REANUDAR.md (.claude/prompts/; se sigue leyendo el viejo de la raíz hasta que el orden lo mueva) y fecha de cierre
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import sesiones_hijas  # noqa: E402  (lee las sesiones con copia por archivo: releer todo pesaba 1 GB)
 import reanudar_ruta as RR  # noqa: E402  (único lugar que sabe dónde vive el REANUDAR.md)
 reanudar = RR.buscar(cwd)
 texto = ""
@@ -240,16 +240,14 @@ def serie_sesiones():
     mapa = mudanzas()
     ses = []
     por_mudanza = 0
-    for f in glob.glob(os.path.join(raiz, "*", "*", "local_*.json")):
+    for d in sesiones_hijas.cargar(raiz):
         try:
-            d = json.load(open(f, encoding="utf-8"))
-            if d.get("sessionId"):
-                como = misma_carpeta(d.get("cwd", ""), real, mapa)
-                if como:
-                    ses.append(d)
-                    por_mudanza += como != "directa"
+            como = misma_carpeta(d.get("cwd", ""), real, mapa)
         except (OSError, ValueError):
             continue
+        if como:
+            ses.append(d)
+            por_mudanza += como != "directa"
     if por_mudanza:
         print(f"- Serie: {por_mudanza} sesión(es) vienen de esta carpeta antes de mudarla; cuentan en la serie")
     yo = mi_sesion(ses)

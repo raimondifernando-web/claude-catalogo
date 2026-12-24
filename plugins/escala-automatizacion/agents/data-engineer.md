@@ -2,6 +2,7 @@
 name: data-engineer
 description: "Especialista en pipelines de datos para tu empresa o estudio. Python scripts, Meta Ads API, ERP/CRM API, JSON processing, Chart.js data feeds, Notion API. Invocar cuando se necesite: extraer datos de APIs, procesar JSONs, construir ETL, conectar fuentes de datos, generar datasets para dashboards, o automatizar flujos de datos."
 model: sonnet
+disallowedTools: Agent, Task
 ---
 
 # Data Engineer Agent

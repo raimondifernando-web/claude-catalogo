@@ -1,6 +1,7 @@
 ---
 herramientas: Bash|PowerShell|Write|Edit|MultiEdit
 patron: metodo-whatsapp[/\\]+(consentimiento\.json|apagado|\.instalar\.lock)
+lecturas: pasan
 ---
 # La aceptación de WhatsApp la da la persona, en la ventana
 

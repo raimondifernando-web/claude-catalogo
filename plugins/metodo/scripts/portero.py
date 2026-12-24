@@ -40,17 +40,18 @@ ESTADO = os.environ.get("PORTERO_ESTADO") or os.path.join(CFG, "state", "portero
 UMBRAL = 5.0          # puntaje de texto mínimo para sugerir una pieza
 MAX_LINEA = 220
 MIN_PEDIDO = 25
+MAX_LECTURA = 500_000  # tope antes de buscar etiquetas: un pegado enorme no demora el mensaje (B16)
 VERSION_INDICE = 2
 
 ETIQUETAS = ("<task-notification", "<command-", "<cross-session-message", "<system-reminder", "<side-sessions-event", "<ci-monitor-event", "<agent-message", "<local-command", "<bash-input", "<bash-stdout")
 
 _NOMBRES_ETIQUETA = "|".join(re.escape(e[1:]) for e in ETIQUETAS)
-_BLOQUE_ETIQUETA = re.compile(r"<(?:%s)[^>]*>.*?(?:</(?:%s)[^>]*>|\Z)" % (_NOMBRES_ETIQUETA, _NOMBRES_ETIQUETA), re.DOTALL)
+_BLOQUE_ETIQUETA = re.compile(r"<(?:%s)[^<>]*>.*?(?:</(?:%s)[^<>]*>|\Z)" % (_NOMBRES_ETIQUETA, _NOMBRES_ETIQUETA), re.DOTALL)
 
 
 def quitar_etiquetas(prompt):
     """Saca los bloques de sistema (<system-reminder>…</system-reminder>, etc.; uno sin cerrar llega hasta el final)."""
-    return _BLOQUE_ETIQUETA.sub(" ", prompt)
+    return _BLOQUE_ETIQUETA.sub(" ", prompt[:MAX_LECTURA])
 CONFIRMA = {"si", "ok", "okay", "dale", "listo", "no", "gracias", "perfecto", "bueno", "genial", "adelante", "hecho",
             "vale", "claro", "seguime", "segui", "continua", "continuar", "buenisimo", "joya", "barbaro", "muchas",
             "por", "favor", "entendido", "exacto", "correcto", "bien", "todo", "eso", "esa", "ese", "yes", "thanks"}

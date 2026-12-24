@@ -407,6 +407,9 @@ class Red:
         self.hosts_caidos: set = set()
         self.exitos = 0  # respuestas recibidas (HTTPS o gh): 0 + hubo_sin_red = corrida sin red
         self.hubo_sin_red = False
+        self.github_caido = False  # sin GitHub no se miró ninguna copia: no cuenta como la corrida de la semana
+        self.github_bien = 0       # respuestas útiles de GitHub (también un 404: contestó)
+        self.github_fallo = False  # contestó 5xx o sin cupo: solo pesa si no hubo ninguna respuesta útil
         self.vence = time.monotonic() + segundos_max
 
     def controlar_plazo(self) -> None:
@@ -522,7 +525,7 @@ class ClienteGitHub:
         try:
             r = _run([self.gh_bin, "api", "--hostname", "github.com", endpoint], timeout=TIMEOUT_GH, env=_entorno_gh())
         except subprocess.TimeoutExpired:
-            self.red.hubo_sin_red = True
+            self.red.hubo_sin_red = self.red.github_caido = True
             raise SinRed("gh api: no respondió a tiempo") from None
         except UnicodeDecodeError:
             raise RuntimeError("gh api: salida con codificación inesperada") from None
@@ -530,17 +533,24 @@ class ClienteGitHub:
             texto = (r.stderr or r.stdout or "error desconocido de gh").strip()
             bajo = texto.lower()
             if "rate limit" in bajo:
+                self.red.github_fallo = True
                 raise CupoAgotado("GitHub devolvió límite de pedidos")
-            if any(m in bajo for m in ("error connecting", "dial tcp", "no such host", "i/o timeout", "network is unreachable")):
-                self.red.hubo_sin_red = True
+            if any(m in bajo for m in ("error connecting", "dial tcp", "no such host", "i/o timeout", "network is unreachable",
+                                    "tls handshake timeout", "connection reset", "connection refused", "unexpected eof")):
+                self.red.hubo_sin_red = self.red.github_caido = True
                 raise SinRed("gh api: sin conexión con GitHub")
             self.red.exitos += 1  # GitHub respondió (con un error propio)
+            if re.search(r"http 5\d\d", bajo):
+                self.red.github_fallo = True
+            else:
+                self.red.github_bien += 1
             if "http 404" in bajo:
                 raise NoEncontrado(truncar(texto))
             if "http 422" in bajo and any(m in bajo for m in MENSAJES_SHA_INEXISTENTE):
                 raise ShaInexistente(truncar(texto))
             raise RuntimeError(truncar(texto))
         self.red.exitos += 1
+        self.red.github_bien += 1
         try:
             return json.loads(r.stdout)
         except json.JSONDecodeError as e:
@@ -549,14 +559,24 @@ class ClienteGitHub:
     def _api_https(self, endpoint: str):
         url = "https://api.github.com/" + endpoint
         try:
-            return self.red.get_json(
+            datos = self.red.get_json(
                 url,
                 {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
             )
+            self.red.github_bien += 1
+            return datos
+        except SinRed:
+            self.red.github_caido = True
+            raise
         except urllib.error.HTTPError as e:
             restantes = (e.headers or {}).get("X-RateLimit-Remaining") if e.headers else None
             if e.code == 429 or (e.code == 403 and restantes == "0"):
+                self.red.github_fallo = True
                 raise CupoAgotado("límite de la API pública de GitHub (60 pedidos por hora sin gh)") from None
+            if e.code >= 500:
+                self.red.github_fallo = True
+            else:
+                self.red.github_bien += 1
             if e.code == 404:
                 raise NoEncontrado("GitHub respondió 404") from None
             if e.code == 422:
@@ -2448,7 +2468,7 @@ def _revisar_repo_catalogo(repo, piezas, gh, base, registro, evaluadas, degradad
         try:
             previo = base.get(clave)
             res = _resultado_guardado(previo, ref, ref_sha, head, ahora, ruta)
-            if res is None and _es_prefijo_sha(ref_sha, head):
+            if res is None and ruta is None and _es_prefijo_sha(ref_sha, head):
                 res = {"resultado": "al-dia"}  # fijada justo en el HEAD
             if res is None:
                 hay, sha_ref = _sha_ref_guardado(previo, ref, ref_sha, ruta)
@@ -2456,6 +2476,14 @@ def _revisar_repo_catalogo(repo, piezas, gh, base, registro, evaluadas, degradad
                     try:
                         if ruta is None:
                             sha_ref = gh.commit_info(repo, ref_sha)["tree_sha"]
+                        elif _es_prefijo_sha(ref_sha, head):
+                            # Fijada justo en el HEAD: igual hay que ver que la ruta exista. Darla por buena
+                            # dejaba 7 piezas con la ruta mal escrita como «al día» para siempre (2026-12-23).
+                            if arbol_head is None:
+                                arbol_head = _arbol(gh, repo, head)
+                            sha_ref = arbol_head[0].get(ruta)
+                            if sha_ref is None and arbol_head[1]:
+                                raise RuntimeError("el árbol de HEAD vino truncado, no se puede comparar")
                         else:
                             if ref_sha not in arboles_ref:
                                 arboles_ref[ref_sha] = _arbol(gh, repo, ref_sha)
@@ -2801,14 +2829,19 @@ def _correr(args, rutas: Rutas, log: Log) -> int:
     # Sin red de punta a punta (ninguna consulta respondió y alguna falló por red) no es
     # una corrida completa: no mueve `ultima_corrida`, así el hook reintenta en 24 h.
     sin_red_total = red.hubo_sin_red and red.exitos == 0
+    # Contestó, pero nada útil (todo 5xx o sin cupo desde el primer pedido): tampoco se miró ninguna copia.
+    # Un solo 5xx suelto no alcanza: un pedido que falla siempre dejaría reintentos diarios.
+    red.github_caido = red.github_caido or (red.github_fallo and not red.github_bien)
     if sin_red_total:
         degradado.append("sin red: no respondió ningún origen; se reintenta en 24 h")
+    elif red.github_caido:
+        degradado.append("GitHub no respondió: quedaron copias sin mirar; se reintenta en 24 h")
     estado_corrida = "caido" if caidas else ("degradado" if degradado else "ok")
     estado["estado"] = estado_corrida
     estado["ok"] = estado_corrida != "caido"  # compatibilidad: `ok: false` = caído
     estado["degradado"] = degradado
     estado["errores"] = caidas
-    if estado_corrida != "caido" and not sin_red_total:
+    if estado_corrida != "caido" and not sin_red_total and not red.github_caido:
         estado["ultima_corrida"] = ahora
         estado["ultima_corrida_con_red"] = ahora
     estado["base"] = base

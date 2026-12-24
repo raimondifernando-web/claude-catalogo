@@ -86,6 +86,70 @@ class Carga(unittest.TestCase):
             Path(self.cache).write_text(basura, encoding="utf-8")
             self.assertEqual(len(sh.cargar(str(self.raiz), cache=self.cache)), 1)
 
+    @unittest.skipUnless(os.name == "posix", "los permisos 0600 son de Mac y Linux")
+    def test_la_copia_queda_privada_aunque_ya_existiera_abierta(self):  # M3
+        self.sesion(1)
+        sh.cargar(str(self.raiz), cache=self.cache)
+        carpeta = os.path.dirname(self.cache)
+        for abrir in (False, True):  # recién creada, y una que quedó abierta sin nada nuevo que guardar
+            if abrir:
+                os.chmod(self.cache, 0o644)
+                os.chmod(carpeta, 0o755)
+                sh.cargar(str(self.raiz), cache=self.cache)
+            self.assertEqual(os.stat(self.cache).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(carpeta).st_mode & 0o777, 0o700)
+
+    def test_la_copia_no_guarda_textos_de_la_conversacion(self):  # M3
+        self.sesion(1, postTurnSummary={"text": "SECRETO-RESUMEN"}, postTurnSummaryFor="u1", lastAssistantUuid="u1",
+                    queuedSideSessionNotes=[{"sessionId": "local_9", "text": "SECRETO-INFORME"}])
+        for _ in range(2):  # leyendo el original y leyendo la copia dan lo mismo
+            (s,) = sh.cargar(str(self.raiz), cache=self.cache)
+            self.assertIs(s["postTurnSummary"], True)
+            self.assertEqual(s["queuedSideSessionNotes"], [{"sessionId": "local_9"}])
+        self.assertNotIn("SECRETO", Path(self.cache).read_text(encoding="utf-8"))
+
+    def test_copia_danada_por_dentro_se_rehace(self):  # B15: antes cortaba el programa y apagaba el freno de hijas
+        f = self.sesion(1)
+        st = os.stat(f)
+        clave = [st.st_mtime_ns, st.st_size]
+        os.makedirs(os.path.dirname(self.cache))
+        for dato in ("texto", 7, None, [], {}, {"sessionId": 5}):
+            with self.subTest(dato):
+                Path(self.cache).write_text(json.dumps({"v": sh.CACHE_VERSION, "a": {str(f): [clave, dato]}}), encoding="utf-8")
+                self.assertEqual([s["sessionId"] for s in sh.cargar(str(self.raiz), cache=self.cache)], ["local_1"])
+
+    def test_copia_o_sesion_anidada_sin_fin_no_corta(self):  # B15
+        self.sesion(1)
+        hondo = "[" * 200_000
+        (self.raiz / "a" / "b" / "local_hondo.json").write_text(hondo, encoding="utf-8")
+        os.makedirs(os.path.dirname(self.cache))
+        Path(self.cache).write_text(hondo, encoding="utf-8")
+        self.assertEqual([s["sessionId"] for s in sh.cargar(str(self.raiz), cache=self.cache)], ["local_1"])
+
+    def test_dato_muy_anidado_o_de_otro_tipo_no_corta_ni_deja_restos(self):  # B15
+        for i, prs in enumerate(("[" * 900 + "]" * 900, "[" * 3000 + "]" * 3000, "7", '["x"]')):
+            (self.raiz / "a" / "b" / f"local_r{i}.json").write_text('{"sessionId":"local_r%d","prs":%s,"lastActivityAt":"x"}' % (i, prs), encoding="utf-8")
+        self.sesion(1)
+        for _ in range(2):
+            ses = {s["sessionId"]: s for s in sh.cargar(str(self.raiz), cache=self.cache)}
+            self.assertIn("local_1", ses)
+            self.assertTrue(all("lastActivityAt" not in s and "prs" not in s for k, s in ses.items() if k != "local_1"))
+        self.assertEqual([p.name for p in Path(self.cache).parent.iterdir()], ["s.json"])
+
+    def test_si_no_se_puede_escribir_por_lo_anidado_se_sigue(self):  # B15
+        self.sesion(1)
+        with mock.patch.object(sh.json, "dump", side_effect=RecursionError):
+            self.assertEqual(len(sh.cargar(str(self.raiz), cache=self.cache)), 1)
+        self.assertEqual(list(Path(self.cache).parent.iterdir()), [])
+
+    def test_la_copia_vieja_con_textos_se_pisa_aunque_no_haya_sesiones(self):  # M3
+        for raiz in (str(self.raiz), None):
+            Path(self.cache).parent.mkdir(exist_ok=True)
+            Path(self.cache).write_text('{"v":1,"a":{"x":[[1,2],{"postTurnSummary":"SECRETO"}]}}', encoding="utf-8")
+            with mock.patch.object(sh, "carpeta_sesiones", return_value=None):
+                self.assertEqual(sh.cargar(raiz, cache=self.cache), [])
+            self.assertNotIn("SECRETO", Path(self.cache).read_text(encoding="utf-8"))
+
     def test_sin_carpeta_de_sesiones_devuelve_lista_vacia(self):
         with mock.patch.object(sh, "carpeta_sesiones", return_value=None):
             self.assertEqual(sh.cargar(), [])
