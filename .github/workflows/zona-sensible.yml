@@ -94,3 +94,25 @@ jobs:
           fi
           echo "::error::este cambio toca lo que corre solo en la Mac del cliente: necesita el OK del dueño para el commit ${HEAD:0:7} (etiqueta $ok)"
           exit 1
+
+  anotar-resultado:
+    # Solo para el robot del radar. Lo que corre con `workflow_dispatch` NO cuenta como check de un PR (doc de GitHub,
+    # «Troubleshooting required status checks»): los PR del robot quedaban trabados para siempre con todo en verde. Este job
+    # anota el resultado REAL de `zona-sensible` como estado del commit, que sí cuenta. Va aparte para que el permiso de escritura no
+    # exista mientras corre lo demás, y solo en la rama del robot (la escribe radar.yml, nadie más).
+    name: anotar resultado
+    needs: [zona-sensible]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/radar/auto' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Estado del commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTADO: ${{ needs.zona-sensible.result }}
+        run: |
+          estado=failure; [ "$RESULTADO" = success ] && estado=success
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -f context=zona-sensible -f state="$estado" \
+            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" -f description="pedido por el robot del radar: $RESULTADO" --silent

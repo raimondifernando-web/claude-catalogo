@@ -33,6 +33,7 @@ permissions:
 
 concurrency:
   group: radar
+  # actions-ok: concurrencia sube la rama y toca el PR: cortarlo a la mitad lo deja a medias
   cancel-in-progress: false
 
 jobs:
@@ -86,9 +87,8 @@ jobs:
           set -euo pipefail
           # Rama fija: mientras el PR no se apruebe, cada corrida lo actualiza en vez de abrir uno nuevo.
           rama="radar/auto"
-          # Identidad real de GitHub (la de github-actions[bot]): con un correo inventado el commit queda «sin atribuir» y el
-          # ruleset proteger-main pide una aprobación extra de una persona (require_extra_approval_for_unattributed_changes).
-          # Nunca se unió un commit de radar-bot a main en 17 días (2026-11-01). A confirmar en la prueba en repo privado.
+          # Identidad real de GitHub (la de github-actions[bot]): el correo de antes, radar-bot@…, es de la cuenta de un
+          # desconocido, y GitHub le atribuía a él los commits del robot (visto el 2026-12-23).
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$rama"
@@ -122,6 +122,7 @@ jobs:
           # main solo acepta PR con los checks `controles` y `zona-sensible` (ruleset proteger-main). Un PR abierto con
           # GITHUB_TOKEN no dispara `pull_request`, así que el robot los pide SIEMPRE sobre su rama (también cuando el PR
           # queda para una persona: sin los checks, nadie podría unirlo).
+          # Lo que se pide así no cuenta solo: cada workflow anota su resultado en el commit (job `anotar-resultado`).
           gh workflow run controles.yml --ref "$rama" && gh workflow run zona-sensible.yml --ref "$rama" \
             || echo "::warning::no pude pedir los checks; el PR queda abierto para una persona"
           # La unión se encola (--auto) solo si pasaron las guardias Y main de verdad exige los checks: sin el ruleset,
