@@ -438,6 +438,16 @@ class LasQueYaExistian(Base):   # 4
         self.no_muestra(self.p)
         self.esperar()
 
+    def test_el_proceso_aparte_no_se_para_en_la_carpeta_de_claude(self):
+        # en Windows, la carpeta donde está parado un proceso no se puede borrar, mover ni renombrar
+        codigo = ("import importlib.util as u,sys\ns=u.spec_from_file_location('r',sys.argv[1]);m=u.module_from_spec(s);s.loader.exec_module(m)\n"
+                  "m.subprocess.Popen=lambda *a,**k: print(k['cwd'])\nm.heredar(sys.argv[2])")
+        r = subprocess.run([sys.executable, "-c", codigo, str(S / "reanudar_confianza.py"), str(self.p)], env=self.env, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        donde = Path(r.stdout.strip())
+        self.assertTrue(donde.is_absolute() and donde.is_dir(), r.stdout)
+        self.assertNotIn(self.casa, [donde.resolve(), *donde.resolve().parents])
+
     def test_si_no_pudo_guardar_no_deja_la_marca(self):
         self.poner(self.p, self.VIEJA)
         self.charla(self.p, ("Write", {"file_path": str(self.nota(self.p)), "content": self.VIEJA}))

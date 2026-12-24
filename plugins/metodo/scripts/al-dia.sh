@@ -28,7 +28,7 @@ if [ $AUTO -eq 0 ]; then
   local L="$CC/metodo/al-dia.corriendo" P
   if [ -d "$L" ]; then
     P=$(cat "$L/pid" 2>/dev/null)
-    if { [ -n "$P" ] && kill -0 "$P" 2>/dev/null; } || { [ -z "$P" ] && [ -z "$(find "$L" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
+    if { [ -n "$P" ] && kill -0 "$P" 2>/dev/null && { [ -z "$(find "$L" -maxdepth 0 -mmin +60 2>/dev/null)" ] || ps -ww -o command= -p "$P" 2>/dev/null | grep -q al-dia; }; } || { [ -z "$P" ] && [ -z "$(find "$L" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
       echo "Ya se está poniendo al día solo en este momento. Probá de nuevo en 10 minutos."; return 0
     fi
     mv "$L" "$L.viejo.$$" 2>/dev/null && rm -rf "$L.viejo.$$"   # candado de un proceso que ya no existe

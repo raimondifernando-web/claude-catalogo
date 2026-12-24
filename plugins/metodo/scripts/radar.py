@@ -1694,10 +1694,11 @@ def texto_pedido_consejos(radar, modelos, carpeta_guias, extras=()):
 _ENLACES_POR_MODELO = (
     re.compile(r"https://platform\.claude\.com/docs/en/models/([a-z0-9-]{2,40})/migration-guide"),
     re.compile(r"/api/docs/guides/latest-model/([a-z0-9.-]{2,40})\.md"),
-    re.compile(r"https://ai\.google\.dev/gemini-api/docs/whats-new-gemini-([0-9][0-9.]{0,6}[0-9])"),
+    # Google mudó la guía a aistudio.google.com (2026-12): enlaces relativos y modelos con nombre (helium, 4-neon). El viejo también vale.
+    re.compile(r"(?:https://(?:ai\.google\.dev/gemini-api|aistudio\.google\.com))?/docs/whats-new-gemini-([a-z0-9]+(?:[.-](?!md\b)[a-z0-9]+)*)"),
 )
 MAX_GUIAS_POR_MODELO = 5   # por proveedor
-HOSTS_GUIAS = ("platform.claude.com", "developers.openai.com", "ai.google.dev")
+HOSTS_GUIAS = ("platform.claude.com", "developers.openai.com", "aistudio.google.com", "ai.google.dev")
 
 
 def _url_de_guia_valida(url):
@@ -1712,16 +1713,16 @@ def guias_por_modelo(textos):
         for patron in _ENLACES_POR_MODELO:
             for m in patron.finditer(texto):
                 url = m.group(0)
-                if url.startswith("/"):
+                if "/docs/whats-new-gemini-" in url:
+                    url = "https://aistudio.google.com/docs/whats-new-gemini-" + m.group(1)
+                elif url.startswith("/"):
                     url = "https://developers.openai.com" + url
-                if "ai.google.dev" in url:
-                    url += ".md.txt"      # Google sirve el texto así
-                elif not url.endswith(".md"):
+                if not url.endswith(".md"):
                     url += ".md"
                 if not _url_de_guia_valida(url):
                     continue
                 host = url.split("/")[2]
-                nombre = re.sub(r"[^a-z0-9.-]+", "_", "%s_%s" % (host.split(".")[-2], m.group(1))) + ".md"
+                nombre = re.sub(r"[^a-z0-9.-]+", "_", "modelo_%s_%s" % (host.split(".")[-2], m.group(1))) + ".md"
                 orden = [int(x) for x in re.findall(r"\d+", m.group(1))]
                 por_host.setdefault(host, {})[url] = (orden, nombre)
     out = []

@@ -14,7 +14,6 @@ Solo LEE el disco de la app (claude-code-sessions/*/*/local_*.json) y el transcr
 Disparador: automático (hooks UserPromptSubmit y Stop del plugin metodo, hooks/hooks.json). Apagar: variable CIERRE_HIJAS=0
 o el archivo <config de Claude>/metodo/cierre-hijas.apagado.
 """
-import glob
 import hashlib
 import json
 import os
@@ -127,15 +126,7 @@ def hijas_trabajando(cli_id, ya_llegaron):
     raiz = carpeta_sesiones()
     if not raiz or not cli_id:
         return []
-    ses = []
-    for f in glob.glob(os.path.join(raiz, "*", "*", "local_*.json")):
-        try:
-            with open(f, encoding="utf-8") as fh:
-                d = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        if d.get("sessionId"):
-            ses.append(d)
+    ses = sh.cargar(raiz)      # con copia por archivo: releer todo (1 GB) pasaba el tope de 15 s y la orden no llegaba
     yo = next((s for s in ses if s.get("cliSessionId") == cli_id), None)
     if not yo:
         return []

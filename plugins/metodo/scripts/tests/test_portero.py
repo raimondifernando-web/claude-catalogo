@@ -272,5 +272,27 @@ class TestConMapaReal(Base):
         self.assertLessEqual(len(out), 220)
 
 
+class TestEtiquetasHostiles(unittest.TestCase):  # B16
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        esp = importlib.util.spec_from_file_location("portero_b16", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "portero.py"))
+        cls.portero = importlib.util.module_from_spec(esp)
+        esp.loader.exec_module(cls.portero)
+
+    def test_un_pegado_hostil_no_demora(self):
+        for trozo in ("<command-", "<command-x ", "<system-reminder", "<system-reminder>", "</command-"):
+            with self.subTest(trozo):
+                t0 = time.perf_counter()
+                self.portero.quitar_etiquetas(trozo * (1_000_000 // len(trozo)))
+                self.assertLess(time.perf_counter() - t0, 1.0)
+
+    def test_sigue_sacando_la_nota_y_deja_el_pedido(self):
+        q = self.portero.quitar_etiquetas
+        self.assertEqual(q('<system-reminder a="1">nota</system-reminder>armame un informe').strip(), "armame un informe")
+        self.assertEqual(q("hola <command-name>/x</command-name> chau").split(), ["hola", "chau"])
+        self.assertEqual(q("pedido <system-reminder>sin cerrar").strip(), "pedido")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
