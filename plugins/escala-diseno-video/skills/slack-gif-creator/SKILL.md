@@ -251,5 +251,5 @@ Be creative! Combine concepts (bouncing + rotating, pulsing + sliding, etc.) and
 ## Dependencies
 
 ```bash
-pip install pillow imageio numpy
+pip install --upgrade pillow imageio numpy
 ```

@@ -1,6 +1,6 @@
 --- a/scripts/ref_board.py
 +++ b/scripts/ref_board.py
-@@ -1,53 +1,85 @@
+@@ -1,53 +1,103 @@
  #!/usr/bin/env python3
 -"""把参考作品截成一张参考板，让 agent 在动手前真的「看过」它。
 +"""把参考作品的图片拼成一张参考板，让 agent 在动手前真的「看过」它。
@@ -30,15 +30,18 @@
  
  import argparse
 -import html
++import ntpath
 +import os
 +import re
  import sys
- from pathlib import Path
+-from pathlib import Path
++from pathlib import Path, PureWindowsPath
  
  IMG_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.gif')
 +FORMATOS = ('JPEG', 'PNG', 'WEBP', 'GIF')
 +PILLOW_MINIMO = 13   # hasta 12.3.0, un JPEG armado a propósito puede escribir fuera de la memoria (CVE-2026-112403, crítica)
 +MAXIMO = 40
++MAX_PIXELES = 50_000_000
 +SIN_WEB = ('esta copia no abre direcciones web: pedile a la persona una captura, guardala en refs/ y pasá ese archivo. '
 +           'No la reemplaces con otro programa que abra la página')
  
@@ -56,12 +59,19 @@
 -    page.set_viewport_size({'width': 1440, 'height': 900})
 -    page.goto(src, wait_until='domcontentloaded', timeout=30000)
 +def sin_red(ruta):
-+    """ValueError si es una dirección web o una ruta de red. Va ANTES de mirar el disco: en Windows, solo preguntar si
-+    `\\\\servidor\\…` existe (o la misma ruta escrita `\\??\\UNC\\…`) ya se conecta a ese servidor."""
-+    s = ruta.strip().replace('\\', '/')
-+    if s.startswith('//') or s.startswith('/?') or re.match(r'[a-z][a-z0-9+.-]+:', s, re.I):   # «C:/…» tiene una sola letra: pasa
++    """La ruta, si es de esta computadora. ValueError si es una dirección web o una ruta de red. No mira el disco: en Windows,
++    solo preguntar si `\\\\servidor\\…` existe ya se conecta a ese servidor. Se acepta por lo que ES (sin unidad, o una letra), no
++    por una lista de prefijos prohibidos: siempre queda otra forma de escribirlos (`\\??\\UNC\\…`, `\\.\\??\\…`, `\\a\\..\\??\\…`)."""
++    limpia = ruta.strip()
++    if re.match(r'[a-z][a-z0-9+.-]+:', limpia, re.I):   # «https:», «file:»; «C:/…» tiene una sola letra y pasa
 +        raise ValueError(SIN_WEB)
-+    return Path(ruta)
++    if '?' in limpia or '\0' in limpia:   # «?» no puede estar en un nombre de Windows y abre la puerta a sus rutas internas
++        raise ValueError('esa ruta tiene un signo que no se admite; copiá la imagen con otro nombre. Si era una dirección, ' + SIN_WEB)
++    leida = str(Path(limpia))
++    for forma in (limpia, leida, ntpath.normpath(limpia), ntpath.normpath(leida), str(PureWindowsPath(limpia))):   # como la leen pathlib y Windows
++        if forma.replace('\\', '/').startswith('//') or not re.fullmatch(r'([a-z]:)?', PureWindowsPath(forma).drive, re.I):
++            raise ValueError(SIN_WEB)
++    return Path(limpia)
 +
 +
 +def imagen_local(src):
@@ -107,15 +117,24 @@
 +    """La imagen en RGB. Solo los cuatro formatos: el contenido manda, no la extensión."""
 +    from PIL import Image, ImageOps
 +    with Image.open(ruta, formats=FORMATOS) as im:
++        if im.width * im.height > MAX_PIXELES:   # se sabe por el encabezado, antes de ocupar memoria
++            raise ValueError('imagen demasiado grande')
 +        im = ImageOps.exif_transpose(im).convert('RGBA')
 +        fondo = Image.new('RGBA', im.size, 'white')
 +        return Image.alpha_composite(fondo, im).convert('RGB')
 +
 +
++def celda(ancho, alto):
++    """(filas que se usan, alto final) para llevar una imagen a 720 px de ancho y 1100 de alto como mucho. Se recorta ANTES de
++    agrandar: una tira de 1×65000 llevada a 720 de ancho pediría 100 GB."""
++    usa = min(alto, -(-1100 * ancho // 720))
++    return usa, min(1100, max(1, round(usa * 720 / ancho)))
++
++
  def mostly_blank(path):
      """截图几乎是一种颜色：WebGL 站点在无头浏览器里常常是黑的，懒加载的页面是白的。
  
-@@ -64,20 +96,27 @@
+@@ -64,20 +114,26 @@
      return sum(1 for v in px if abs(v - mode) > 24) / len(px) < 0.008
  
  
@@ -140,24 +159,23 @@
 +    celdas = []
 +    for ruta, _ in shots:
 +        with Image.open(ruta) as im:
-+            # se recorta ANTES de agrandar: una tira de 1×65000 llevada a 720 de ancho pediría 100 GB
-+            im = im.crop((0, 0, im.width, min(im.height, -(-1100 * im.width // 720))))
-+            celdas.append(im.resize((720, min(1100, max(1, round(im.height * 720 / im.width))))))
++            usa, alto = celda(im.width, im.height)
++            celdas.append(im.crop((0, 0, im.width, usa)).resize((720, alto)))
 +    filas = [celdas[i:i + 2] for i in range(0, len(celdas), 2)]
 +    altos = [max(c.height for c in f) for f in filas]
 +    hoja = Image.new('RGB', (1500, 20 + sum(a + 56 for a in altos)), '#dddddd')
 +    lapiz, y, n = ImageDraw.Draw(hoja), 20, 0
 +    for fila, alto in zip(filas, altos):
-+        for x, celda in zip((20, 756), fila):
++        for x, im in zip((20, 756), fila):
 +            n += 1
 +            lapiz.text((x, y), str(n), fill='#333333', font=letra)
-+            hoja.paste(celda, (x, y + 36))
++            hoja.paste(im, (x, y + 36))
 +        y += alto + 56
 +    return hoja
  
  
  def main(argv):
-@@ -86,56 +125,61 @@
+@@ -86,56 +142,61 @@
              stream.reconfigure(encoding='utf-8')
          except (AttributeError, ValueError):
              pass

@@ -5,8 +5,11 @@ import contextlib
 import http.server
 import importlib.util
 import io
+import itertools
 import json
+import ntpath
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +17,7 @@ import tempfile
 import threading
 import types
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 SKILLS = Path(__file__).resolve().parents[4] / "plugins/escala-diseno-video/skills"
@@ -76,12 +79,49 @@ class TableroDeReferencias(unittest.TestCase):
         for u in ("https://example.com/a.png", "http://127.0.0.1/a.png", "HTTP://127.0.0.1.nip.io/", "https://medium.com/@autor/nota",
                   "https://diseño.com/", "file:///etc/hosts", "ftp://example.com/a.png", "data:image/png;base64,AAAA", "javascript:alert(1)",
                   " https://example.com/a.png", "\\\\servidor\\carpeta\\a.png", "//servidor/carpeta/a.png", "\\/servidor/a.png", "\\\\?\\UNC\\servidor\\a.png",
-                  "\\??\\UNC\\servidor\\c\\a.png", "/??/UNC/servidor/c/a.png", "\\\\.\\pipe\\a.png", " \\\\servidor\\a.png"):
+                  "\\??\\UNC\\servidor\\c\\a.png", "/??/UNC/servidor/c/a.png", "\\\\.\\pipe\\a.png", " \\\\servidor\\a.png",
+                  "\\.\\??\\UNC\\servidor\\c\\a.png", "\\a\\..\\??\\UNC\\servidor\\c\\a.png", "/./??/UNC/servidor/a.png", "\\GLOBAL??\\UNC\\servidor\\a.png"):
             with self.subTest(u), mock.patch.object(Path, "resolve", side_effect=AssertionError("miró el disco o la red")):
                 with self.assertRaisesRegex(ValueError, "no abre direcciones web"):
                     self.m.imagen_local(u)
                 with self.assertRaisesRegex(ValueError, "no abre direcciones web"):
                     self.m.sin_red(u)
+
+    def test_ninguna_combinacion_llega_a_una_ruta_de_red(self):
+        """Miles de rutas armadas con los trozos que usan estos trucos. Lo que el filtro deja pasar se resuelve como lo hace Windows (en GitHub,
+        con la función real de Windows; no toca la red) y tiene que quedar en una unidad con letra o en la carpeta actual."""
+        resolver = os.path.abspath if os.name == "nt" else ntpath.normpath
+        trozos = ("\\", "/", ".", "..", "?", "??", "UNC", "GLOBAL", "s", " ", "C:")
+        pasaron = 0
+        for largo in range(1, 6):
+            for partes in itertools.product(trozos, repeat=largo):
+                ruta = "".join(partes) + "\\a.png"
+                try:
+                    p = self.m.sin_red(ruta)
+                except ValueError:
+                    continue
+                pasaron += 1
+                for forma in (str(PureWindowsPath(str(p))), resolver(str(PureWindowsPath(str(p)))), resolver(str(p))):
+                    if forma.replace("\\", "/").startswith("//") or "?" in forma or not re.fullmatch("([A-Za-z]:)?", ntpath.splitdrive(forma)[0]):
+                        self.fail("%r llegó como %r" % (ruta, forma))
+        self.assertGreater(pasaron, 1000)   # que no pase todo por rechazar todo
+
+    def test_las_rutas_normales_pasan(self):
+        for u in ("refs/a.png", "./a.png", "../a b/año.png", "C:\\Users\\Ana Muñoz\\a.png", "D:/fotos/a.png", "/Users/ana/Captura 2026-12-24 a las 10.30.png", "a@2x.png", "ñ/diseño.jpg"):
+            with self.subTest(u):
+                self.assertEqual(self.m.sin_red(u), Path(u))
+
+    def test_recorta_antes_de_agrandar(self):
+        for (ancho, alto), esperado in (((1, 65000), (2, 1100)), ((800, 500), (500, 450)), ((300, 2000), (459, 1100)), ((65000, 1), (1, 1)), ((720, 1100), (1100, 1100))):
+            with self.subTest((ancho, alto)):
+                self.assertEqual(self.m.celda(ancho, alto), esperado)
+
+    def test_ningun_texto_manda_a_capturar_un_sitio(self):
+        carpeta = SKILLS / "huashu-design"
+        for p in [*carpeta.glob("*.md"), *carpeta.glob("*.json"), *(carpeta / "references").rglob("*.md")]:
+            texto = p.read_text(encoding="utf-8")
+            with self.subTest(p.name):
+                self.assertNotRegex(texto, r"(playwright screenshot|ref_board\.py)[^\n]{0,80}(https?://|<[^>\n]*(网址|URL|url))")
 
     def test_rutas_raras_no_revientan(self):
         for u in ("a" * 5000 + ".png", "https:/" + "a" * 5000, "a\0b.png", "no-existe.png", "", "."):
@@ -116,7 +156,7 @@ class TableroDeReferencias(unittest.TestCase):
                 usa |= {a.name.split(".")[0] for a in n.names}
             elif isinstance(n, ast.ImportFrom):
                 usa.add(n.module.split(".")[0])
-        self.assertEqual(usa, {"argparse", "os", "re", "sys", "pathlib", "collections", "PIL"})
+        self.assertEqual(usa, {"argparse", "ntpath", "os", "re", "sys", "pathlib", "collections", "PIL"})
 
     def con_pillow_de_mentira(self, version="13.0.0"):
         """Todo main() sin Pillow: así el «no pisa nada» se controla también en GitHub, que no lo instala."""
@@ -159,7 +199,7 @@ class TableroDeReferencias(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             foto = Path(d) / "una.png"
             foto.write_bytes(b"x")
-            for out in ("\\\\192.168.1.5\\x\\b.jpg", "//192.168.1.5/x/b.jpg", "\\??\\UNC\\s\\b.jpg", "https://example.com/b.jpg"):
+            for out in ("\\\\192.168.1.5\\x\\b.jpg", "//192.168.1.5/x/b.jpg", "\\??\\UNC\\s\\b.jpg", "\\.\\??\\UNC\\s\\b.jpg", "https://example.com/b.jpg"):
                 with self.subTest(out), mock.patch.object(Path, "mkdir", side_effect=AssertionError("tocó el disco o la red")):
                     codigo, salida = self.correr(foto, "--out", out)
                     self.assertEqual(codigo, 2)
@@ -217,6 +257,8 @@ class TableroDeReferencias(unittest.TestCase):
             self.assertEqual({n: (d / n).read_bytes() for n in antes}, antes)
             with Image.open(d / "t.jpg") as hoja:
                 self.assertEqual(hoja.size, (1500, 20 + (1100 + 56) * 2))
+            with mock.patch.object(self.m, "MAX_PIXELES", 1000):
+                self.assertEqual(self.correr(d / "a.jpg", "--out", d / "otro.jpg")[0], 1)
             for texto in ("no abre direcciones web", "no se pudo leer o guardar (UnidentifiedImageError)", "casi un solo color"):
                 self.assertIn(texto, salida)
 
