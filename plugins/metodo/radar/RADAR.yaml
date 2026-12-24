@@ -584,7 +584,7 @@ categorias:
         proveedor: OpenAI
         modelo: "GPT-6.2 Sol"
         modelo_api: gpt-6.2-sol
-        por_que: "Sucesor vigente de GPT-6.1 Sol, mismo precio; todavía sin medición de terceros en revisión. Lo medido de Codex: con GPT-6 Astra encuentra casi todo (92% en cross-review) pero marca de más (48% de falsas alarmas), y GPT-6.1 Sol queda en el grupo 4 de ironbee (F1 43,7). Usalo cuando importa no dejar pasar nada: `codex exec --sandbox read-only`."
+        por_que: "Sucesor vigente de GPT-6.1 Sol, mismo precio; todavía sin medición de terceros en revisión. Lo medido de Codex: con GPT-6 Astra encuentra casi todo (92% en cross-review) pero marca de más (48% de falsas alarmas), y GPT-6.1 Sol queda en el grupo 4 de ironbee (F1 43,7). Usalo cuando importa no dejar pasar nada, siempre por `delegar.py revision <repo> <pedido> --revisar` (respeta tu aceptación y tus carpetas sensibles)."
         fuente: "https://github.com/ironbee-ai/code-review-benchmarks"
         fecha: 2026-12-22
         datos_privados: true
@@ -602,7 +602,7 @@ categorias:
         proveedor: Google
         modelo: "Gemini 4 Neon"
         modelo_api: gemini-4-neon
-        por_que: "Sucesor de Gemini 4 Argon, que Google dio de baja el 2026-12-15; todavía sin medición de terceros en revisión. Argon era el más preciso en cross-review (87% de aciertos, 5% de falsas alarmas): ese puntaje no se le hereda. Como segunda opinión, sin ejecutar nada: `agy --mode plan -p=...`."
+        por_que: "Sucesor de Gemini 4 Argon, que Google dio de baja el 2026-12-15; todavía sin medición de terceros en revisión. Argon era el más preciso en cross-review (87% de aciertos, 5% de falsas alarmas): ese puntaje no se le hereda. Como segunda opinión, sin ejecutar nada: `delegar.py revision <repo> <pedido> --revisar`."
         fuente: "https://ai.google.dev/gemini-api/docs/deprecations"
         fecha: 2026-12-22
         datos_privados: false

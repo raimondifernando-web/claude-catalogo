@@ -174,6 +174,9 @@ class TestHoy(Base):
         self.cache("cupo.json", five_hour={"pct": 12}, seven_day={"pct": 81})
         self.cache("cupo-agy.json", five_hour={"pct": 0}, seven_day={"pct": 10})
         self.cache("cupo-codex.json", pct=100)
+        self.assertNotIn("Con cupo libre", "\n".join(R.hoy_lineas(radar_con_versiones())))      # sin su aceptación no se sugiere
+        R.carpeta_metodo().mkdir(parents=True, exist_ok=True)
+        (R.carpeta_metodo() / "delegar-aceptado.json").write_text('{"aceptado": true}', encoding="utf-8")
         lineas = R.hoy_lineas(radar_con_versiones())
         self.assertTrue(5 <= len(lineas) <= 6, lineas)
         todo = "\n".join(lineas)
@@ -331,6 +334,9 @@ class TestRecordar(Base):
         d = self.tmp / "cerebro"
         d.mkdir(exist_ok=True)
         (d / "cupo-agy.json").write_text(json.dumps({"ts": time.time(), "five_hour": {"pct": 0}, "seven_day": {"pct": 10}}), encoding="utf-8")
+        self.assertNotIn("tiene cupo", self.pedir("sin-aceptar", description="buscar los archivos viejos", model="opus"))
+        R.carpeta_metodo().mkdir(parents=True, exist_ok=True)
+        (R.carpeta_metodo() / "delegar-aceptado.json").write_text('{"aceptado": true}', encoding="utf-8")
         msg = self.pedir(description="buscar los archivos viejos", model="opus")
         self.assertIn("Gemini tiene cupo", msg)
         self.assertIn("delegar.py tareas_baratas", msg)

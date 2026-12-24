@@ -214,6 +214,16 @@ class Ruteo(Base):
         self.assertIn("venció", "\n".join(R.hoy_lineas(self.radar)))
         self.assertEqual(self.quien(1), ("Codex", "gpt-6.3-astra", "medium"))   # y sigue eligiendo, sin frenar
 
+    def test_una_lectura_de_una_sola_marca_no_manda(self):
+        self.lectura([f for f in self.LECTURA if f[0].startswith("claude")])
+        r = self.correr("implementar", "--si", "1")
+        self.assertEqual(r["ia"], "Codex")
+        self.assertTrue(any("una sola marca" in a for a in r["avisos"]))
+
+    def test_datos_de_personas_marca_la_linea(self):
+        self.assertIn(" · datos: privados · aviso:", self.correr("implementar", "--si", "1", "--personas")["linea"])
+        self.assertNotIn("datos: privados", self.correr("implementar", "--si", "1")["linea"])
+
     def test_privacidad_manda_sobre_la_medida(self):
         self.escribir("no-entrena.txt", "Claude Code | 2026-12-01 | cuenta\n")
         self.assertEqual(self.quien(1, "--personas")[0], "Claude Code")

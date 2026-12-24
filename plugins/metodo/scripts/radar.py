@@ -1274,7 +1274,8 @@ def hoy_lineas(radar, cupos=None, catalogo=None):
         lineas.append("Nivel/esfuerzo por tipo de tarea: %s (* = sin medición independiente: vale la política de modelos). Si la tarea tiene más "
                       "«sí» de los que supone la fila (¿hay que juzgar o decidir?, ¿equivocarse sale caro?, ¿hay mucho contexto?), subí un escalón por cada uno." % ruteo)
     nombres = (("claude", "Claude"), ("codex", "Codex"), ("antigravity", "Gemini"))
-    libres = [n for k, n in nombres if k != "claude" and cupos.get(k, ("sin_dato",))[0] == "ok"]
+    acepto = RR.acepto_enviar(carpeta_metodo())      # sin su OK para mandar código afuera, no se sugiere
+    libres = [n for k, n in nombres if acepto and k != "claude" and cupos.get(k, ("sin_dato",))[0] == "ok"]
     linea = "Cupo: " + " · ".join(_texto_cupo(n, *cupos.get(k, ("sin_dato", None)), edad=_cupo_de_cache(k)[1]) for k, n in nombres) + "."
     if libres:
         linea += " Con cupo libre: %s; %s revisiones y trabajo acotado con delegar.py." % (
@@ -1295,8 +1296,8 @@ def hoy_lineas(radar, cupos=None, catalogo=None):
         avisos.append(login)
     try:
         medicion = RMED.aviso_apertura(sys.modules[__name__], radar, carpeta_metodo())
-    except Exception:
-        medicion = ""
+    except Exception as ex:
+        medicion = "no pude leer las mediciones del ruteo (%s)" % type(ex).__name__
     if medicion:
         avisos.insert(0, _limpio(medicion, 300))
     base = _limpio(aviso_linea(radar), 300)
@@ -1418,7 +1419,7 @@ def recordatorio_ruteo(radar, entrada, cupos=None):
         return ""
     msg = "Ruteo del radar: " + "; ".join(partes) + "."
     cupos = cupos or cupos_rapidos()
-    libres = [n for k, n in (("codex", "Codex"), ("antigravity", "Gemini")) if cupos.get(k, ("sin_dato",))[0] == "ok"]
+    libres = [n for k, n in (("codex", "Codex"), ("antigravity", "Gemini")) if RR.acepto_enviar(carpeta_metodo()) and cupos.get(k, ("sin_dato",))[0] == "ok"]
     if fila and fila.get("otra_ia") and libres:
         msg += " %s tiene cupo: probá `delegar.py %s <repo> <pedido> --archivo` antes de gastar Claude." % (
             " y ".join(libres), _limpio(fila["otra_ia"], 30))

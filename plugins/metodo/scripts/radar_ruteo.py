@@ -232,7 +232,7 @@ def modelo_de(radar, ia, nivel):
     """Modelo de la IA para ese nivel según `ruteo_claude.niveles`; '—' si no hay dato."""
     tabla = (_conf(radar).get("niveles") or {}).get(ia) or {}
     m = str(tabla.get(nivel) or "—")
-    return m if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:-]{0,80}", m) else "—"     # el radar se baja de internet
+    return m if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", m) else "—"     # el radar se baja de internet
 
 
 # --------------------------------------------------------------------------- #
@@ -242,7 +242,9 @@ def _linea(r):
     base = "Ruteo: %s/%s/%s porque %s" % (r["ia"], r["modelo"], r["esfuerzo"], r["motivo"])
     if r.get("como"):
         base += " · cómo: %s" % r["como"]
-    return base + " · aviso: %s" % (" · ".join(r["avisos"]) if r["avisos"] else "—")
+    if r.get("privado"):
+        base += " · datos: privados"      # delegar.py la lee: exige una IA con «no entrenar» registrado
+    return " ".join((base + " · aviso: %s" % (" · ".join(r["avisos"]) if r["avisos"] else "—")).split())      # siempre un solo renglón
 
 
 def _viejo(R, radar):
@@ -423,7 +425,7 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
         avisos.append("provisorio")
     r = {"fila": e["id"], "nivel": nivel, "ia": ia, "modelo": medida["pedir"] if medida else modelo_de(radar, ia, nivel),
          "esfuerzo": medida["esfuerzo"] if medida else ESFUERZO_NIVEL[nivel],
-         "como": "", "motivo": "%s: %s (%s)" % (e["id"], motivo, nivel), "avisos": avisos}
+         "como": "", "motivo": "%s: %s (%s)" % (e["id"], motivo, nivel), "avisos": avisos, "privado": privado}
     r["linea"] = _linea(r)
     return r
 

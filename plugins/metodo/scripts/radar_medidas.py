@@ -286,6 +286,8 @@ def medidas_para(R, radar, etapa, base):
         altas.update({m: hoy.isoformat() for m, v in _versiones(R, radar, diarias).items() if v[3]})   # medido y más nuevo que la lista
         sirve, motivo = lectura_vigente(lec, diarias, altas, hoy)
         filas = usables(R, radar, _filas_sanas(lec.get("filas")))
+        if sirve and len({f["ia"] for f in filas}) < 2:
+            sirve, motivo = False, "la lectura trae una sola marca y no compara nada: no se usa"
         if sirve and filas and _topes(lec.get("topes")):
             avisos = [motivo] if motivo else []        # la edad de la medida diaria no importa si manda la lectura
             return {"filas": filas, "topes": _topes(lec["topes"]), "empate": _num(lec.get("empate")) or 0.0, "relevo": relevo,

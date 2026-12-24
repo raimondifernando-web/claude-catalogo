@@ -767,11 +767,24 @@ def ruta_aceptacion():
     return radar.carpeta_metodo() / "delegar-aceptado.json"
 
 
-def esta_aceptado():
+def esta_aceptado(repo_path=None):
+    """Solo vale la aceptación guardada en la carpeta de la persona: una que venga adentro del repo a delegar no cuenta."""
     try:
+        ruta = ruta_aceptacion()
+        if not ruta.is_absolute() or (repo_path and (os.path.realpath(str(ruta)) + os.sep).startswith(os.path.realpath(str(repo_path)).rstrip(os.sep) + os.sep)):
+            return False
         return json.loads(ruta_aceptacion().read_text(encoding="utf-8")).get("aceptado") is True
     except Exception:
         return False
+
+
+def falta_aceptar(repo, herramienta):
+    sys.stderr.write(
+        "Falta aceptar que el código de «%s» se envía a un tercero (%s). Viaja el repo entero menos las claves y los "
+        "archivos de entorno, y los planes gratuitos pueden entrenar con lo enviado. Pedile a la persona que, si está de acuerdo, corra UNA vez en su "
+        "terminal (no lo corras vos): python3 %s --aceptar\n" % (repo, "OpenAI" if herramienta.startswith("Codex") else "Google", Path(__file__).resolve())
+    )
+    return 68
 
 
 def confirmar_interactivo():
@@ -838,6 +851,8 @@ def leer_pedido(args, repo_path):
         p = Path(args.pedido)
         real = Path(os.path.realpath(str(p)))
         escrito = Path(os.path.abspath(str(p)))
+        if privacidad.carpeta_sensible(real):
+            return None, "«%s» está en una carpeta que marcaste como sensible: no se manda." % p.name
         if es_secreto(p.name) or es_secreto(real.name):
             return None, "«%s» parece un archivo de claves: no se manda." % p.name
         # mismo filtro que los archivos que viajan del repo: nombre y carpetas (secrets/, keys/…), medidos desde el repo o
@@ -880,23 +895,33 @@ def leer_pedido(args, repo_path):
 
 
 # La línea «Ruteo: IA/modelo/esfuerzo …» al empezar un renglón (admite viñeta, cita, negrita o comillas de código)
-LINEA_RUTEO = re.compile(r"(?m)^[ \t>*_`•-]*Ruteo:[*_ \t]*([A-Za-z][A-Za-z ]{1,30}?)[ \t]*/[ \t]*([^/\s`]{1,64})[ \t]*/[ \t]*([a-z]{2,8}|—)(?![\w/-])")
+RENGLON_RUTEO = re.compile(r"(?im)^[ \t>*_`•#-]{0,20}ruteo[ \t*_`]{0,5}:([^\n]*)")
+LINEA_RUTEO = re.compile(r"[*_` \t]*([A-Za-z][A-Za-z ]{1,30}?)[ \t]*/[ \t]*([^/\s`*]{1,64})[ \t]*/[ \t]*([A-Za-z]{2,8}|—)(?![\w/-])")
+MARCA_PRIVADO = "datos: privados"       # la pone `radar.py ruteo` cuando hay datos de personas o la carpeta es sensible
 
 
 def leer_ruteo(texto):
-    """(IA, modelo o '', esfuerzo o '') de la primera línea «Ruteo:», o None. ValueError si la IA, el modelo o el esfuerzo son raros."""
-    m = LINEA_RUTEO.search(texto or "")
+    """(IA, modelo o '', esfuerzo o '', ¿datos privados?) de la línea «Ruteo:», o None si no hay. ValueError si hay una y no se
+    entiende, o si hay dos distintas: ante la duda no se manda nada, porque seguir de largo terminaría en otra IA."""
+    leidas = [_leer_renglon(m.group(1)) for m in RENGLON_RUTEO.finditer(texto or "")]
+    if len({x[:3] for x in leidas}) > 1:
+        raise ValueError("el pedido trae líneas «Ruteo:» distintas: dejá una, o decí cuál con --ruteo IA/modelo/esfuerzo")
+    return leidas[0][:3] + (any(x[3] for x in leidas),) if leidas else None
+
+
+def _leer_renglon(resto):
+    m = LINEA_RUTEO.match(resto)
     if not m:
-        return None
+        raise ValueError("no entiendo la línea «Ruteo:%s»; se escribe Ruteo: IA/modelo/esfuerzo" % resto[:60])
     ia = next((h for h in ("Codex", "Antigravity", "Claude Code") if h.lower() == m.group(1).strip().lower()), None)
-    modelo, esfuerzo = ("" if x == "—" else x for x in m.groups()[1:])
+    modelo, esfuerzo = ("" if x == "—" else x for x in (m.group(2), m.group(3).lower()))
     if ia is None:
         raise ValueError("el ruteo dice «%s», que delegar.py no maneja" % m.group(1).strip())
     if modelo and not MODELO_VALIDO.fullmatch(modelo):
         raise ValueError("el ruteo trae un modelo con forma rara: %r" % modelo)
     if esfuerzo and esfuerzo not in NIVELES_ESFUERZO:
         raise ValueError("el ruteo trae un esfuerzo que no existe: %r" % esfuerzo)
-    return ia, modelo, esfuerzo
+    return ia, modelo, esfuerzo, MARCA_PRIVADO in resto
 
 
 def _cortar_grupo(p):
@@ -1221,6 +1246,10 @@ def main(argv=None):
         privada, motivo = es_carpeta_privada(Path(os.path.abspath(args.repo)))
     if not privada:
         privada, motivo = es_carpeta_privada(raiz_del_repo(repo_path))
+    if not privada:      # una copia de trabajo (worktree) de un repo sensible, aunque esté en otra carpeta
+        comun = _git_plano(repo_path, "rev-parse", "--git-common-dir")
+        motivo = privacidad.carpeta_sensible(Path(repo_path, comun).resolve()) if comun else None
+        privada = bool(motivo)
     if privada:
         sys.stderr.write(
             "No se delega en carpetas privadas: %s. Hacelo en esta sesión.\n" % motivo
@@ -1251,9 +1280,7 @@ def main(argv=None):
     # 3c. Lo que decidió el ruteo: --ruteo, o la línea «Ruteo:» del pedido. Un pedido ilegible se rechaza más abajo (paso 8).
     try:
         if args.ruteo:
-            ruteo = leer_ruteo(args.ruteo if "Ruteo:" in args.ruteo else "Ruteo: " + args.ruteo)
-            if ruteo is None:
-                raise ValueError("--ruteo se escribe IA/modelo/esfuerzo, por ejemplo Codex/gpt-6.3-astra/high")
+            ruteo = leer_ruteo(args.ruteo if RENGLON_RUTEO.match(args.ruteo) else "Ruteo: " + args.ruteo)
         else:
             ruteo = leer_ruteo(leer_pedido(args, repo_path)[0])
     except ValueError as e:
@@ -1261,6 +1288,10 @@ def main(argv=None):
         return 64
     if ruteo is None:
         print("El pedido no trae la línea «Ruteo:»: elijo por el orden del radar, que puede no ser lo que decidió el ruteo.")
+    elif ruteo[0] != "Claude Code" and not args.dry_run and not esta_aceptado(repo_path):
+        return falta_aceptar(args.repo, ruteo[0])      # antes de medir nada: sin su OK no se corre ni un programa de esas empresas
+    if ruteo and ruteo[3]:
+        args.sensible = True      # el ruteo se pidió con datos de personas: la marca viaja con la línea
 
     # 4. Filtrar copia de la categoría solo con herramientas ejecutables (Codex, Antigravity, Claude Code)
     cat_copia = dict(cat)
@@ -1335,13 +1366,8 @@ def main(argv=None):
         args.modelo, args.esfuerzo = args.modelo or ruteo[1], args.esfuerzo or ruteo[2]
 
     # 7. Aceptación del envío a un tercero (68) y árbol sucio al editar (66; con --revisar no se exige)
-    if not args.dry_run and not esta_aceptado():
-        sys.stderr.write(
-            "Falta aceptar que el código de «%s» se envía a un tercero (%s). Viaja el repo entero menos las claves y los "
-            "archivos de entorno, y los planes gratuitos pueden entrenar con lo enviado. Pedile a la persona que, si está de acuerdo, corra UNA vez en su "
-            "terminal (no lo corras vos): python3 %s --aceptar\n" % (args.repo, "OpenAI" if herramienta.startswith("Codex") else "Google", Path(__file__).resolve())
-        )
-        return 68
+    if not args.dry_run and not esta_aceptado(repo_path):
+        return falta_aceptar(args.repo, herramienta)
     peligrosas = config_que_ejecuta_programas(repo_path)
     if peligrosas:
         sys.stderr.write(
@@ -1432,6 +1458,10 @@ def main(argv=None):
             return 64
         if modelo is None:
             sys.stderr.write("No se ejecuta: %s.\n" % aviso_modelo)
+            return 67
+        if aviso_modelo and ruteo and ruteo[1] and not args.dry_run:      # un id que agy no conoce lo cambia por otro sin decirlo
+            sys.stderr.write("No se ejecuta: no pude confirmar que Antigravity tenga el modelo del ruteo (%s). Reintentá, o repetí "
+                             "`radar.py ruteo` con --sin Antigravity.\n" % aviso_modelo)
             return 67
         if aviso_modelo:
             print("Modelo: %s." % aviso_modelo)

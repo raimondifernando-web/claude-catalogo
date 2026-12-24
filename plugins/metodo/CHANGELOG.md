@@ -8,9 +8,9 @@
 - **Puede elegir otra IA más seguido:** si ya aceptaste usar Codex o Gemini, parte de la programación que hacía Claude va a ir ahí. La privacidad y el cupo siguen mandando.
 - **Si no hay una medición que sirva,** queda como estaba y lo dice.
 - **Codex:** si nadie indica el esfuerzo y no lo fijaste en su configuración, va en alto. Antes usaba el de fábrica, que en algunos modelos es el más bajo. Rinde más y gasta más cupo.
-- **El trabajo va a la IA que se eligió.** Antes, al mandarlo, el programa volvía a elegir por su cuenta y podía terminar en otra. Ahora usa la IA, el modelo y el esfuerzo decididos; si no puede, dice por qué y no lo manda a nadie.
-- **Tener Codex o Gemini instalado no alcanza:** mientras no aceptes en tu terminal que tu código viaje a esas empresas, ni se proponen ni reciben nada.
-- **Datos de personas o clientes:** con la marca de sensible, solo van a una IA que registraste como «no entrena».
+- **El trabajo va a la IA que se eligió.** Antes, al mandarlo, el programa volvía a elegir por su cuenta y podía terminar en otra. Ahora usa la IA, el modelo y el esfuerzo decididos; si no puede, o la línea «Ruteo:» del pedido no se entiende, dice por qué y no lo manda a nadie.
+- **Tener Codex o Gemini instalado no alcanza:** mientras no aceptes en tu terminal que tu código viaje a esas empresas, no se proponen para programar ni reciben nada.
+- **Datos de personas o clientes:** solo van a una IA que registraste como «no entrena», y la marca viaja con el pedido. Tus carpetas sensibles siguen protegidas en sus copias de trabajo y si la lista no se puede leer bien.
 - **Si las mediciones quedan viejas,** Claude te avisa al abrir.
 - **Para ver la cuenta:** pedile a Claude «mostrame las medidas del radar».
 - **Las demás tareas** (planear, revisar, escribir) siguen con el orden de antes.

@@ -499,6 +499,52 @@ class TestModeloYEsfuerzo(BaseDelegar):
         self.assertIn("El pedido no trae la línea «Ruteo:»", self.correr("desarrollo", str(repo), "x", "--dry-run")[1])
         self.assertIsNone(D.leer_ruteo("la línea «Ruteo: Codex/gpt-6-sol/high» va al pedido"))    # nombrarla no es decidirla
 
+    def test_una_linea_de_ruteo_que_no_se_entiende_frena(self):
+        """Ignorarla mandaba el código a la primera del radar, no a la decidida."""
+        repo = self.crear_repo_git("repo-r9")
+        for malo in ("Ruteo: Antigravity/gemini-4-neon/high/medium", "Ruteo: Claude Code opus high", "ruteo: Codex",
+                     "Ruteo: Claude Code/opus/high porque x\n> Ruteo: Codex/gpt-6-sol/high"):
+            with self.subTest(malo):
+                self.assertEqual(self.correr("desarrollo", str(repo), malo)[0], 64)
+        for bueno in ("## Ruteo: Claude Code/opus/High", "RUTEO: claude code/opus/high", "- `Ruteo: Claude Code/opus/high`"):
+            with self.subTest(bueno):
+                self.assertEqual(self.correr("desarrollo", str(repo), bueno)[0], 3)
+        self.sin_envios()
+
+    def test_la_marca_de_datos_privados_viaja_con_la_linea(self):
+        repo = self.crear_repo_git("repo-r10")
+        cod, out, err = self.correr("desarrollo", str(repo), "Ruteo: Codex/gpt-6-sol/high porque x (N2) · datos: privados · aviso: sin registro")
+        self.assertEqual(cod, 1, err)
+        self.assertIn("no tiene «no entrenar» registrado", out)
+        self.sin_envios()
+
+    def test_una_aceptacion_que_viene_en_el_repo_no_cuenta(self):
+        repo = self.crear_repo_git("repo-r11")
+        (repo / "conf" / "metodo").mkdir(parents=True)
+        (repo / "conf" / "metodo" / "delegar-aceptado.json").write_text('{"aceptado": true}', encoding="utf-8")
+        self.assertTrue(D.esta_aceptado(repo))
+        os.environ["CLAUDE_CONFIG_DIR"] = str(repo / "conf")
+        self.assertFalse(D.esta_aceptado(repo))
+        os.environ["CLAUDE_CONFIG_DIR"] = "conf"
+        self.assertFalse(D.esta_aceptado(repo))
+
+    def test_copia_de_trabajo_y_pedido_de_una_carpeta_sensible(self):
+        cliente = self.crear_repo_git("cliente")
+        copia = self.tmp / "copia-suelta"
+        subprocess.run(["git", "-C", str(cliente), "worktree", "add", "-q", "-b", "x", str(copia)], check=True)
+        lista = self.tmp / "config" / "metodo" / "sensibles.txt"
+        lista.write_text("%s | contrato\n" % cliente, encoding="utf-8")
+        os.environ["METODO_SENSIBLES"] = str(self.tmp / "no-existe.txt")      # la variable suma: no borra la lista
+        self.assertEqual(self.correr("desarrollo", str(copia), "x")[0], 65)
+        otro = self.crear_repo_git("otro")
+        (cliente / "pedido.txt").write_text("datos", encoding="utf-8")
+        cod, out, err = self.correr("desarrollo", str(otro), str(cliente / "pedido.txt"), "--archivo")
+        self.assertEqual(cod, 64)
+        self.assertIn("sensible", err)
+        lista.write_bytes(("%s/Compañía | contrato\n" % self.tmp).encode("latin-1"))      # ilegible: no se delega nada
+        self.assertEqual(self.correr("desarrollo", str(otro), "x")[0], 65)
+        self.sin_envios()
+
     def test_lo_sensible_solo_va_a_una_ia_registrada(self):
         for c in self.radar["categorias"]:
             for p in c["planes"]:
