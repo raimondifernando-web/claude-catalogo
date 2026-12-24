@@ -4,6 +4,7 @@
 **La vigilancia de guías solo la prendés vos.** Llega solo con el paquete.
 - **Qué cambia:** esa vigilancia gasta plata de tu cuenta. Si Claude intenta prenderla, un freno lo corta y te muestra el costo para que decidas vos.
 - **Es un guardarraíl, no un muro:** un comando disfrazado a propósito puede pasar.
+- **Si ya la tenías prendida,** queda apagada hasta que la vuelvas a aceptar vos.
 
 ## 0.94.0 — 2026-12-23
 **El freno de contraseñas también mira lo que una skill ejecuta al cargarse.** Llega solo con el paquete.
