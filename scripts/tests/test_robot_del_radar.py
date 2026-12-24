@@ -27,6 +27,9 @@ class Robot(unittest.TestCase):
             p = subprocess.run(["bash", "-e", "-c", linea + '\necho "$estado"'], capture_output=True, text=True, env={"RESULTADO": r, "PATH": "/usr/bin:/bin"})
             self.assertEqual((p.returncode, p.stdout.strip()), (0, e), r)
 
+    def test_no_anota_un_commit_distinto_del_que_reviso(self):
+        self.assertIn('[ "$head" = "$GITHUB_SHA" ] ||', (FLUJOS / "zona-sensible.yml").read_text(encoding="utf-8"))
+
     def test_la_rama_es_la_que_usa_el_robot(self):
         self.assertIn('rama="radar/auto"', (FLUJOS / "radar.yml").read_text(encoding="utf-8"))
 

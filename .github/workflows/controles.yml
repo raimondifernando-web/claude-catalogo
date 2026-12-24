@@ -198,7 +198,7 @@ jobs:
     # Solo para el robot del radar. Lo que corre con `workflow_dispatch` NO cuenta como check de un PR (doc de GitHub,
     # «Troubleshooting required status checks»): los PR del robot quedaban trabados para siempre con todo en verde. Este job
     # anota el resultado REAL de `controles` como estado del commit, que sí cuenta. Va aparte para que el permiso de escritura no
-    # exista mientras corre lo demás, y solo en la rama del robot (la escribe radar.yml, nadie más).
+    # exista mientras corre lo demás, y solo en la rama del robot (si alguien más la empuja, su PR corre los controles normales).
     name: anotar resultado
     needs: [controles]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/radar/auto' }}
