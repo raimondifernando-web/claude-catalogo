@@ -53,6 +53,7 @@ class Base(unittest.TestCase):
         os.environ.update(CLAUDE_CONFIG_DIR=str(self.cfg), CIRCUITO_HOY="2026-11-01",
                           CIRCUITO_REPO=str(self.tmp / "repo"),
                           CIRCUITO_RADAR=falso(self.tmp / "radar.py", "print('Consejos: todo al día')"),
+                          CIRCUITO_PIEZAS=falso(self.tmp / "piezas.py", "print('[]')"),   # el real baja páginas
                           CIRCUITO_CONTROL_RUTEO=falso(self.tmp / "cr.py", "print(json.dumps({'medidos': 100, 'sobredimensionados': 5}))"))
         os.environ.pop("CIRCUITO_DIR", None)
         os.environ.pop("CIRCUITO_DELEGAR", None)
@@ -646,6 +647,15 @@ class TestMarcarEInforme(Base):
         self.assertFalse((self.cfg / "metodo/circuito/informes/2026-11-03-semanal.md").exists())
         self.ciclo(hoy="2026-11-08")
         self.assertTrue((self.cfg / "metodo/circuito/informes/2026-11-08-semanal.md").exists())
+
+    def test_piezas_que_usan_algo_apagado_entran_al_circuito(self):
+        self.assertTrue((CIRCUITO.parent / "piezas-al-dia.py").is_file(), "la familia «piezas» necesita su programa: unir primero esa rama")
+        os.environ["CIRCUITO_PIEZAS"] = falso(self.tmp / "piezas2.py",
+            "print(json.dumps([{'id': 'skill:x', 'titulo': 'usa un modelo retirado', 'desde': '2026-10-20', 'dueno': 'tech'}]))")
+        self.c = cargar()
+        self.poner({})
+        self.ciclo()
+        self.assertEqual(self.h("piezas", "skill:x")["estado"], "abierto")
 
     def test_aviso_dice_si_el_circuito_no_corre(self):
         self.poner({})

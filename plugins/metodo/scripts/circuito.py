@@ -73,6 +73,10 @@ FAMILIAS_FABRICA = [
     {"id": "reglas", "nombre": "Salud de las reglas (fichas e instrucciones)", "tipo": "comando",
      "comando": [sys.executable, os.path.join(AQUI, "mejora-reglas.py"), "ciclo", "--json"], "timeout": 60,
      "dias_escalar": 7, "aviso_propio": True},
+    # Sin IA y sin gastar saldo: baja páginas oficiales y busca piezas que usan un modelo retirado o por apagarse.
+    {"id": "piezas", "nombre": "Skills y agentes que usan algo que se apagó", "tipo": "comando",
+     "comando": [sys.executable, os.environ.get("CIRCUITO_PIEZAS") or os.path.join(AQUI, "piezas-al-dia.py"), "ciclo", "--json"], "timeout": 120,
+     "dias_escalar": 7},
 ]
 
 INSTRUCCIONES_IA = """Sos el procesador automático de un vigía. Abajo, entre <datos> y </datos>, hay hallazgos que
