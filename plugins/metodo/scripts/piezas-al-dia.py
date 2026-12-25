@@ -28,6 +28,7 @@ Solo biblioteca estándar.
 """
 import argparse
 import ast
+import contextlib
 import datetime as dt
 import hashlib
 import html
@@ -35,6 +36,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.request
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -81,9 +83,14 @@ def leer_json(ruta, defecto):
 def escribir(ruta, datos, modo=0o600):
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     tmp = "%s.tmp%d" % (ruta, os.getpid())
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, modo), "wb") as f:
-        f.write(datos)
-    os.replace(tmp, ruta)
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, modo), "wb") as f:
+            f.write(datos)
+        os.replace(tmp, ruta)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def hoy():
@@ -364,6 +371,8 @@ def cambiar(h, raices, mapa, reglas, hist):
     for n in h["lineas"]:
         lineas[n - 1] = exacto.sub(h["nuevo"], lineas[n - 1])
     ahora = "".join(lineas)
+    if h["nuevo"] in antes:          # ya usa los dos (una tabla de precios, por ejemplo): cambiar uno repetiría la clave
+        return None
     if ahora == antes or not sirve(h["archivo"], ahora) or (sirve(h["archivo"], antes) is False):
         return None
     cid = dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + h["id"].split(":")[1]
@@ -386,7 +395,42 @@ def cambiar(h, raices, mapa, reglas, hist):
 
 
 def historial():
-    return leer_json(estado("historial.json"), [])
+    """Si está y no se puede leer, es un error: tomarlo por vacío borraría el registro de lo cambiado."""
+    try:
+        with open(estado("historial.json"), encoding="utf-8") as f:
+            hist = json.load(f)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        raise NoSePuede("no pude leer el historial de cambios (%s): no cambio nada" % estado("historial.json"))
+    if not isinstance(hist, list):
+        raise NoSePuede("el historial de cambios no tiene la forma esperada: no cambio nada")
+    return hist
+
+
+class NoSePuede(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def turno():
+    """Una corrida por vez: dos juntas se pisarían el historial."""
+    ruta = estado("en-uso")
+    os.makedirs(os.path.dirname(ruta), mode=0o700, exist_ok=True)
+    try:
+        if time.time() - os.path.getmtime(ruta) > 600:        # quedó de una corrida que se cortó
+            os.unlink(ruta)
+    except OSError:
+        pass
+    try:
+        os.close(os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except OSError:
+        raise NoSePuede("hay otra revisión de piezas en curso: probá de nuevo en unos minutos")
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(ruta)
 
 
 def guardar(hist):
@@ -394,25 +438,30 @@ def guardar(hist):
 
 
 def recuperar(hist):
-    """Un cambio que se cortó antes de comprobarse vuelve atrás (si nadie tocó el archivo después)."""
+    """Un cambio que se cortó antes de comprobarse vuelve atrás. Si después alguien tocó el archivo no se pisa: queda en el registro y se cuenta."""
     for e in [x for x in hist if x.get("a_medias")]:
         try:
             with open(e["archivo"], "rb") as f:
                 actual = f.read()
+            with open(e["copia"], "rb") as f:
+                antes = f.read()
             if hashlib.sha256(actual).hexdigest() == e["huella"]:
-                with open(e["copia"], "rb") as f:
-                    escribir(e["archivo"], f.read(), os.stat(e["archivo"]).st_mode & 0o777)
+                escribir(e["archivo"], antes, os.stat(e["archivo"]).st_mode & 0o777)
+                actual = antes
         except OSError:
             continue
-        hist.remove(e)
+        if actual == antes:
+            hist.remove(e)
+        else:
+            del e["a_medias"]
         guardar(hist)
 
 
 def deshacer(cid):
     hist = historial()
-    e = next((x for x in hist if x["id"] == cid and not x.get("deshecho")), None)
+    e = next((x for x in hist if x["id"] == cid), None)
     if not e:
-        print("No encuentro ese cambio (o ya se deshizo).")
+        print("No encuentro ese cambio.")
         return 1
     try:
         with open(e["archivo"], "rb") as f:
@@ -422,12 +471,21 @@ def deshacer(cid):
     except OSError as ex:
         print("No pude leer el archivo o su copia (%s) ✗" % type(ex).__name__)
         return 1
+    if e.get("deshecho") and actual == antes:
+        print("Ese cambio ya se deshizo.")
+        return 1
     if hashlib.sha256(actual).hexdigest() != e["huella"]:
         print("El archivo cambió después: no lo piso. La copia está en %s ✗" % e["copia"])
         return 1
-    escribir(e["archivo"], antes, os.stat(e["archivo"]).st_mode & 0o777)
-    e["deshecho"] = hoy().isoformat()       # y no se vuelve a aplicar solo
+    e["deshecho"] = hoy().isoformat()       # primero la marca: así no se vuelve a aplicar solo aunque esto se corte
     guardar(hist)
+    try:
+        escribir(e["archivo"], antes, os.stat(e["archivo"]).st_mode & 0o777)
+    except OSError as ex:
+        del e["deshecho"]
+        guardar(hist)
+        print("No pude escribir el archivo (%s): queda como estaba ✗" % type(ex).__name__)
+        return 1
     print("Deshecho: %s vuelve a %s ✓" % (e["pieza"], e["de"]))
     return 0
 
@@ -449,6 +507,14 @@ def citas(reglas):
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except NoSePuede as ex:
+        print("%s ✗" % ex, file=sys.stderr)
+        return 2
+
+
+def _main(argv):
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("orden", choices=("ver", "ciclo", "mia", "deshacer", "citas"))
     ap.add_argument("id", nargs="?")
@@ -465,17 +531,26 @@ def main(argv=None):
         print("Anotada como tuya: %s ✓" % a.id)
         return 0
     if a.orden == "deshacer":
-        return deshacer(a.id or "")
+        with turno():
+            return deshacer(a.id or "")
     reglas = (leer_json(PRACTICAS, {}) or {}).get("reglas") or []
     if a.orden == "citas":
         perdidas, sin_dato = citas(reglas)
         print("Citas: %d reglas, %d sin respaldo%s, %d sin poder comprobar %s" % (
             len(reglas), len(perdidas), " (%s)" % ", ".join(perdidas) if perdidas else "", sin_dato, "✗" if perdidas else "✓"))
         return 1 if perdidas else 0
+    if a.orden == "ciclo":
+        with turno():
+            return mirar(a, reglas)
+    return mirar(a, reglas)
+
+
+def mirar(a, reglas):
+    """`ver` y `ciclo`: revisa, en `ciclo` cambia lo que se puede, y cuenta todo."""
     raices = [os.path.abspath(os.path.expanduser(r)) for r in (a.raiz or [config()])]
     mapa, bajada, sin = retiros(red=not a.sin_red)
     viejo = not bajada or bajada < (hoy() - dt.timedelta(days=DIAS_VIEJO)).isoformat()
-    hist, hechos = historial(), []
+    hist, hechos, trabados = historial(), [], set()
     if a.orden == "ciclo":
         recuperar(hist)
     hallazgos = revisar(raices, mapa, reglas)
@@ -485,7 +560,12 @@ def main(argv=None):
         cupo = CAMBIOS_MAX - sum(x["dia"] == hoy().isoformat() for x in hist)
         for h in sorted(hallazgos, key=lambda h: h.get("fecha", "")):
             if len(hechos) < cupo and aplicable(h, bajada, malas) and (h["archivo"], h["modelo"]) not in deshechos:
-                e = cambiar(h, raices, mapa, reglas, hist)
+                try:
+                    e = cambiar(h, raices, mapa, reglas, hist)
+                except OSError:                 # sin permiso, o abierto en Windows: se cuenta y se sigue con los demás
+                    recuperar(hist)
+                    trabados.add(h["id"])
+                    continue
                 if e:
                     hechos.append(e)
         if hechos:
@@ -495,15 +575,18 @@ def main(argv=None):
         desde = (hoy() - dt.timedelta(days=DIAS_CONTAR)).isoformat()
         filas_json = [{"id": "cambio:" + e["id"], "titulo": "Ya cambié %s: %s → %s. Para volver atrás: piezas-al-dia.py deshacer %s" % (
             nombre_limpio(e["pieza"]), e["de"], e["a"], e["id"]), "desde": e["dia"], "dueno": "tech"} for e in hist if not e.get("deshecho") and e["dia"] >= desde]
-        if sin or viejo:       # una lista vacía se leería como «todo bien»
-            print("sin datos al día de las páginas oficiales%s" % (" (%s)" % ", ".join(sin) if sin else ""), file=sys.stderr)
-            return 2
-        print(json.dumps(filas_json + [{"id": h["id"], "titulo": titulo(h), "desde": hoy().isoformat(), "dueno": "tech"} for h in hallazgos], ensure_ascii=False))
+        if sin or viejo:       # una lista vacía se leería como «todo bien»; y si hubo un cambio, eso se cuenta igual
+            falta = "Sin datos al día de las páginas oficiales%s" % (" (%s)" % ", ".join(sin) if sin else "")
+            if not filas_json:
+                print(falta, file=sys.stderr)
+                return 2
+            filas_json.append({"id": "sin-datos", "titulo": falta, "desde": hoy().isoformat(), "dueno": "tech"})
+        print(json.dumps(filas_json + [{"id": h["id"], "titulo": titulo(h) + (" · no pude escribir el archivo" if h["id"] in trabados else ""), "desde": hoy().isoformat(), "dueno": "tech"} for h in hallazgos], ensure_ascii=False))
         return 0
     for e in hechos:
         print("  ✓ %s: %s → %s (volver atrás: piezas-al-dia.py deshacer %s)" % (e["pieza"], e["de"], e["a"], e["id"]))
     for h in hallazgos:
-        print("  • " + titulo(h))
+        print("  • " + titulo(h) + (" · no pude escribir el archivo" if h["id"] in trabados else ""))
     if sin:
         print("  sin dato de: %s" % ", ".join(sin))
     if viejo:

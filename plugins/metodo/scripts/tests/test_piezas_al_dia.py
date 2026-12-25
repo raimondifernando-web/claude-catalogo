@@ -228,6 +228,87 @@ class Ciclo(Base):
         self.assertIn("sonnet-4-5", (d / "x.py").read_text(encoding="utf-8"))
         self.assertEqual(P.historial(), [])
 
+    def cortar(self, d):
+        """Deja un cambio escrito y sin comprobar, como si lo hubieran matado en ese momento."""
+        self.correr("ciclo")
+        hist = P.historial()
+        hist[0]["a_medias"] = True
+        P.guardar(hist)
+        self.assertIn("sonnet-5-6", (d / "x.py").read_text(encoding="utf-8"))
+
+    def test_cortado_y_editado_despues_no_se_pisa_y_se_sigue_contando(self):
+        d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        self.cortar(d)
+        with open(str(d / "x.py"), "a", encoding="utf-8") as f:
+            f.write("# mio\n")
+        s = json.loads(self.correr("ciclo", "--json")[1])
+        self.assertIn("# mio", (d / "x.py").read_text(encoding="utf-8"))
+        self.assertTrue([x for x in s if x["id"].startswith("cambio:")])
+
+    def test_si_falta_una_marca_el_cambio_se_cuenta_igual(self):
+        self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        r = P.leer_json(P.estado("retiros.json"), {})
+        del r["Google"]
+        P.escribir(P.estado("retiros.json"), json.dumps(r).encode())
+        c, s = self.correr("ciclo", "--json")
+        self.assertEqual((c, {x["id"].split(":")[0] for x in json.loads(s)}), (0, {"cambio", "sin-datos"}))
+
+    def test_dos_corridas_a_la_vez_no_se_pisan(self):
+        d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        with contextlib.redirect_stderr(io.StringIO()) as e:
+            with P.turno():
+                self.assertEqual(self.correr("ciclo", "--json"), (2, ""))
+        self.assertIn("otra revisión", e.getvalue())
+        self.assertIn("4-5", (d / "x.py").read_text(encoding="utf-8"))
+        P.escribir(P.estado("en-uso"), b"")
+        os.utime(P.estado("en-uso"), (1, 1))                                  # quedó de una corrida cortada
+        self.correr("ciclo")
+        self.assertIn("5-6", (d / "x.py").read_text(encoding="utf-8"))
+        self.assertFalse(os.path.exists(P.estado("en-uso")))
+
+    def test_un_archivo_que_no_se_puede_escribir_se_cuenta_y_no_frena_a_los_demas(self):
+        d = self.pieza("mia", {"a.py": "m = 'claude-sonnet-4-5'\n", "b.py": "m = 'claude-sonnet-4-5'\n"})
+        real = P.os.replace
+
+        def falla(de, a):
+            if str(a).endswith("a.py"):
+                raise PermissionError("en uso")
+            return real(de, a)
+        P.os.replace = falla
+        try:
+            s = json.loads(self.correr("ciclo", "--json")[1])
+        finally:
+            P.os.replace = real
+        self.assertIn("4-5", (d / "a.py").read_text(encoding="utf-8"))
+        self.assertIn("5-6", (d / "b.py").read_text(encoding="utf-8"))
+        self.assertEqual(len([x for x in s if "no pude escribir" in x["titulo"]]), 1)
+        self.assertEqual([e["archivo"][-4:] for e in P.historial()], ["b.py"])
+        self.assertFalse(list(d.glob("*.tmp*")))
+
+    def test_no_repite_la_clave_si_el_archivo_ya_usa_el_modelo_nuevo(self):
+        d = self.pieza("mia", {"x.py": "p = {'claude-sonnet-4-5': 3, 'claude-sonnet-5-6': 2}\n"})
+        self.correr("ciclo")
+        self.assertIn("4-5", (d / "x.py").read_text(encoding="utf-8"))
+
+    def test_historial_ilegible_no_se_pisa(self):
+        d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        P.escribir(P.estado("historial.json"), b"[{roto")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.correr("ciclo", "--json"), (2, ""))
+        self.assertIn("4-5", (d / "x.py").read_text(encoding="utf-8"))
+        with open(P.estado("historial.json"), "rb") as f:
+            self.assertEqual(f.read(), b"[{roto")
+
+    def test_deshacer_cortado_se_puede_terminar(self):
+        d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        self.correr("ciclo")
+        hist = P.historial()
+        hist[0]["deshecho"] = HOY.isoformat()                                 # marcó y se cortó antes de escribir
+        P.guardar(hist)
+        self.assertEqual(self.correr("deshacer", hist[0]["id"])[0], 0)
+        self.assertIn("4-5", (d / "x.py").read_text(encoding="utf-8"))
+        self.assertEqual(self.correr("deshacer", hist[0]["id"])[0], 1)
+
     def test_agentes_y_salida_para_el_circuito(self):
         (self.tmp / "agents").mkdir()
         (self.tmp / "agents" / "b.md").write_text("---\nname: b\nmodel: claude-opus-4-5\n---\nEscribí tu análisis en <thinking> antes.\n", encoding="utf-8")
