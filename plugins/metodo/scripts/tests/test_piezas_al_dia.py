@@ -71,6 +71,11 @@ class Paginas(unittest.TestCase):
               "<tr><td>`gemini-2.5-x`</td><td>May 1, 2025</td><td>January 30, 2027</td><td>[`gemini-3.8-x`](/docs/y)</td></tr></table>")
         self.assertEqual(P.leer_retiros(go, "Google"), {"gemini-2.5-x": {"fecha": "2027-01-30", "reemplazos": ["gemini-3.8-x"]}})
 
+    def test_una_tabla_de_lanzamientos_despues_no_marca_modelos_vivos(self):
+        md = ("| Model | Shutdown date | Recommended replacement |\n| -- | -- | -- |\n| `gemini-2-pro` | March 1, 2026 | `gemini-4-neon` |\n\n"
+              "| Model | Release date | Notes |\n| -- | -- | -- |\n| `gemini-4-neon` | December 1, 2026 | nuevo |\n")
+        self.assertEqual(list(P.leer_retiros(md, "Google")), ["gemini-2-pro"])
+
     def test_solo_baja_de_las_paginas_oficiales(self):
         for u in ("http://platform.claude.com/x", "https://evil.example/x", "file:///etc/hosts"):
             with self.assertRaises(Exception):
@@ -115,6 +120,21 @@ class Ciclo(Base):
         self.assertEqual((d / "x.py").read_bytes(), antes)
         self.correr("ciclo")                                                  # lo deshecho no se vuelve a aplicar solo
         self.assertEqual((d / "x.py").read_bytes(), antes)
+
+    def test_dos_archivos_con_el_mismo_nombre_se_cambian_y_se_deshacen_por_separado(self):
+        d = self.pieza("mia", {"a/run.py": "m = 'claude-sonnet-4-5'\n", "b/run.py": "x = 1\nm = 'claude-sonnet-4-5'\n"})
+        self.assertIn("Piezas al día ✓", self.correr("ciclo")[1])
+        self.assertEqual(len({e["copia"] for e in P.historial()}), 2)
+        for e in P.historial():
+            self.assertEqual(self.correr("deshacer", e["id"])[0], 0)
+        self.assertEqual((d / "a/run.py").read_text(encoding="utf-8"), "m = 'claude-sonnet-4-5'\n")
+        self.assertEqual((d / "b/run.py").read_text(encoding="utf-8"), "x = 1\nm = 'claude-sonnet-4-5'\n")
+
+    def test_no_migra_si_el_valor_va_en_una_variable_o_en_otro_renglon(self):
+        for i, resto in enumerate(("temperature=temp", "temperature=.2", "tool_choice={\n  'name': 'x',\n  'type': 'tool'}")):
+            d = self.pieza("v%d" % i, {"x.py": "c(model='claude-sonnet-4-5',\n  %s)\n" % resto})
+            self.correr("ciclo")
+            self.assertIn("claude-sonnet-4-5", (d / "x.py").read_text(encoding="utf-8"), resto)
 
     def test_deshacer_no_pisa_un_cambio_posterior(self):
         d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})

@@ -95,7 +95,7 @@ def bajar(url):
     if url.split("/")[2] not in HOSTS or not url.startswith("https://"):
         raise ValueError("dirección no permitida")
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "metodo-piezas"}), timeout=30) as r:
-        if r.geturl().split("/")[2] not in HOSTS:
+        if r.geturl().split("/")[2] not in HOSTS or not r.geturl().startswith("https://"):
             raise ValueError("redirige afuera")
         return r.read(3000000).decode("utf-8", "replace")
 
@@ -132,8 +132,8 @@ def leer_retiros(texto, marca):
                 cab["reemplazo"] = i
             elif re.fullmatch(r"(api model name|affected model|deprecated model|model)", c):
                 cab["modelo"] = i
-        if "fecha" in cab:
-            col = cab if "modelo" in cab else {}      # tabla de otra cosa (funciones, agentes): no se lee
+        if cab.keys() & {"fecha", "modelo"}:
+            col = cab if {"fecha", "modelo"} <= cab.keys() else {}      # tabla de otra cosa (funciones, lanzamientos): no se lee
             continue
         if not col or len(f) <= max(col.values()):
             continue
@@ -272,7 +272,7 @@ def revisar(raices, mapa, reglas):
     for nombre, pieza, archivos in piezas(raices):
         propia = es_propia(pieza)
         for a in archivos:
-            if not a.endswith(CODIGO + (".md",)) or SALTEAR.search(os.path.relpath(a, pieza) if a != pieza else os.path.basename(a)) or os.path.islink(a):
+            if not a.endswith(CODIGO + (".md",)) or SALTEAR.search(os.path.relpath(a, pieza).replace("\\", "/") if a != pieza else os.path.basename(a)) or os.path.islink(a):
                 continue
             try:
                 if os.path.getsize(a) > MAX_ARCHIVO:
@@ -298,12 +298,13 @@ def revisar(raices, mapa, reglas):
                 if r.get("con") and not re.search(r["con"], texto):
                     continue
                 donde = uso if r.get("solo_uso", True) else list(enumerate(texto.splitlines(), 1))
-                ns = [n for n, l in donde if re.search(r["patron"], l)]
+                junto = "\n".join(l for _, l in donde)         # una llamada puede estar partida en varios renglones
+                ns = sorted({donde[junto.count("\n", 0, m.start())][0] for m in re.finditer(r["patron"], junto)})
                 if ns:
                     out.append({"tipo": "practica", "pieza": nombre, "archivo": a, "lineas": ns, "propia": propia, "regla": r["id"],
                                 "marca": r["marca"], "que": r["que"], "arreglo": r["arreglo"], "fuente": r["guia"]})
     for h in out:
-        clave = "%s|%s|%s" % (h["pieza"], os.path.basename(h["archivo"]), h.get("modelo") or h["regla"])
+        clave = "%s|%s|%s" % (h["pieza"], h["archivo"], h.get("modelo") or h["regla"])
         h["id"] = "%s:%s" % (h["tipo"], hashlib.sha1(clave.encode()).hexdigest()[:10])
     return out
 
@@ -361,8 +362,7 @@ def cambiar(h, raices, mapa, reglas):
     escribir(copia, antes.encode("utf-8"))
     modo = os.stat(h["archivo"]).st_mode & 0o777
     escribir(h["archivo"], ahora.encode("utf-8"), modo)
-    if any(x["archivo"] == h["archivo"] and x["id"] != h["id"] and x["tipo"] == "practica" for x in revisar(raices, mapa, reglas)) or \
-            any(x["id"] == h["id"] for x in revisar(raices, mapa, reglas)):
+    if any(x["id"] == h["id"] or (x["archivo"] == h["archivo"] and x["tipo"] == "practica") for x in revisar(raices, mapa, reglas)):
         escribir(h["archivo"], antes.encode("utf-8"), modo)       # el modelo nuevo no acepta algo que el archivo hace: es una propuesta
         return None
     return {"id": cid, "dia": hoy().isoformat(), "archivo": h["archivo"], "de": h["modelo"], "a": h["nuevo"], "pieza": h["pieza"],

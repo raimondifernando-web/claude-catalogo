@@ -210,6 +210,12 @@ class TestMapaMinimo(Base):
         self.assertEqual(self.arranca(), "")
         self.assertIn("xlsx", self.arranca())
 
+    def test_ayudante_que_ya_trae_su_skill_no_se_lleva_la_linea_del_siguiente(self):
+        self.pide("usa la skill pdf para resumir este informe largo de hoy")
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        self.assertEqual(self.arranca(), "")
+        self.assertIn("xlsx", self.arranca())
+
     def test_ayudante_que_no_carga_skills_recibe_la_ruta(self):
         m = json.loads((self.cfg / "mapa" / "mapa.json").read_text(encoding="utf-8"))
         m["agentes"].append({"nombre": "sin-skill", "descripcion": "hace cosas", "herramientas": ["Read", "Bash"]})

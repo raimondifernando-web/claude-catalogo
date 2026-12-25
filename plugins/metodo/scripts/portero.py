@@ -363,7 +363,7 @@ def cargar_indice():
             lanzador = propio if os.path.isfile(propio) else os.path.join(CFG, "scripts", "mapa")
             if os.path.isfile(lanzador):
                 try:
-                    subprocess.run([sys.executable, lanzador, "actualizar"], timeout=25, capture_output=True)
+                    subprocess.run([sys.executable, lanzador, "actualizar"], timeout=8, capture_output=True)
                 except Exception as e:
                     log_error("mapa actualizar: %s" % e)
             mapa_ok = os.path.isfile(MAPA_JSON)
@@ -652,18 +652,23 @@ def pedir_ayudante(datos, sesion):
     ti = datos.get("tool_input")
     ti = ti if isinstance(ti, dict) else {}
     tipo, pedido = str(ti.get("subagent_type") or "general-purpose"), ti.get("prompt")
-    if not isinstance(pedido, str) or len(pedido.strip()) < MIN_PEDIDO or tipo.lower() in SIN_SUGERIR:
+    if not isinstance(pedido, str) or tipo.lower() in SIN_SUGERIR:
         return
     ind = cargar_indice()
-    if not ind or re.search(r"(?i)SKILL\.md|\bskills?\b", pedido[:20000]):
-        return                 # quien delega ya habló de skills: no se le suma otra opinión
-    res = linea_ayudante(ind, solo_la_tarea(pedido), tipo)
+    if not ind:
+        return
+    # si quien delega ya habló de skills no se le suma otra opinión
+    callar = len(pedido.strip()) < MIN_PEDIDO or re.search(r"(?i)SKILL\.md|\bskills?\b", pedido[:20000])
+    res = None if callar else linea_ayudante(ind, solo_la_tarea(pedido), tipo)
     base = _sala(sesion, tipo)
     asegurar_dir(os.path.dirname(base))
     ahora = time.time()
     for viejo in glob.glob(os.path.join(glob.escape(os.path.dirname(base)), "*.json")):
-        if ahora - os.path.getmtime(viejo) > VENCE_AYUDANTE:
-            os.unlink(viejo)
+        try:
+            if ahora - os.path.getmtime(viejo) > VENCE_AYUDANTE:
+                os.unlink(viejo)
+        except OSError:
+            pass               # otro ayudante lo limpió primero
     # También se anota «sin sugerencia»: si no, dos ayudantes iguales a la vez se cruzarían las líneas.
     huella = hashlib.sha1(pedido.encode("utf-8", "replace")).hexdigest()[:10]
     if not glob.glob(glob.escape(base) + "*-" + huella + ".json"):
@@ -724,7 +729,7 @@ def main():
     if nombra_pieza(p, set(ind["nombres"]) - RITUALES):
         return
     est = leer_estado(sesion)
-    cwd_words = set(palabras(os.path.basename(cwd.rstrip("/")))) if cwd else set()
+    cwd_words = set(palabras(os.path.basename(cwd.replace("\\", "/").rstrip("/")))) if cwd else set()
     res = linea_para(ind, p, est["vistas"], cwd_words)
     if res:
         linea, sugeridas, puntaje, hits = res

@@ -618,6 +618,26 @@ class TestGuiasYConsejos(Base):
         self.assertIn("algo útil", (consejos / "vaciado.md").read_text(encoding="utf-8"))
         self.assertNotIn("`", (consejos / "bueno.md").read_text(encoding="utf-8"))
 
+    def test_un_resumen_no_se_respalda_en_la_guia_de_otra_marca(self):
+        destino, consejos = self.tmp / "marcas", self.tmp / "salida-marcas"
+        (destino / "guias").mkdir(parents=True)
+        (destino / "consejos").mkdir()
+        (destino / "guias" / "c.md").write_text("claude usa effort", encoding="utf-8")
+        (destino / "guias" / "o.md").write_text("gpt usa service_tier", encoding="utf-8")
+        cabeza = "Fuente: https://platform.claude.com/docs/x.md (consultada %s)\n- Usar `service_tier`.\n"
+        antes = R.CONSEJOS_DIR, R._archivo_de_huellas
+        R.CONSEJOS_DIR, R._archivo_de_huellas = consejos, (lambda: self.tmp / "afuera2" / "h.json")
+        try:
+            R.escribir_huella_de_guias(destino, {"c.md": "platform.claude.com", "o.md": "developers.openai.com"})
+            (destino / "consejos" / "claude-x.md").write_text(cabeza % "2026-12-25", encoding="utf-8")
+            self.assertEqual(R.traer_consejos(destino, ["claude-x"]), 1)
+            (destino / "consejos" / "gpt-x.md").write_text(cabeza % "2026-99-99", encoding="utf-8")
+            self.assertEqual(R.traer_consejos(destino, ["gpt-x"]), 1)              # fecha imposible
+            (destino / "consejos" / "gpt-x.md").write_text(cabeza % "2026-12-25", encoding="utf-8")
+            self.assertEqual(R.traer_consejos(destino, ["gpt-x"]), 0)
+        finally:
+            R.CONSEJOS_DIR, R._archivo_de_huellas = antes
+
     def test_los_consejos_reales_cumplen_el_formato(self):
         radar = R.leer_yaml(YAML_REAL)
         for e in R.consejos_estado(radar):

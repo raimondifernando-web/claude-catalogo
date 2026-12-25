@@ -1720,6 +1720,9 @@ MAX_GUIAS_POR_MODELO = 5   # por proveedor
 HOSTS_GUIAS = ("platform.claude.com", "developers.openai.com", "aistudio.google.com", "ai.google.dev")
 
 
+SITIOS_DE_LA_MARCA = (("claude-", HOSTS_GUIAS[:1]), ("gpt-", HOSTS_GUIAS[1:2]), ("gemini-", HOSTS_GUIAS[2:]))   # lo de una marca no respalda lo de otra
+
+
 def _url_de_guia_valida(url):
     m = re.fullmatch(r"https://([a-z0-9.-]+)/[A-Za-z0-9._/%-]{1,300}", str(url or ""))
     return bool(m) and m.group(1) in HOSTS_GUIAS and ".." not in str(url)
@@ -1790,6 +1793,8 @@ def armar_consejos(radar, modelos, carpeta):
             return bajadas[url]
         try:
             _, cuerpo = abrir(url, timeout=40)
+            if url.endswith(".md") and re.match(rb"\s*<(!doctype|html)", cuerpo[:200], re.I):
+                raise ValueError("es una página de error, no la guía")
             (guias / nombre).write_bytes(cuerpo[:3000000])
             bajadas[url] = nombre
         except Exception as ex:
@@ -1826,9 +1831,9 @@ def armar_consejos(radar, modelos, carpeta):
         if actual.is_file():
             (carpeta / "consejos" / actual.name).write_bytes(actual.read_bytes())
     (carpeta / "pedido.txt").write_text(texto_pedido_consejos(modelos, generales, propias), encoding="utf-8")
-    escribir_huella_de_guias(carpeta)
+    escribir_huella_de_guias(carpeta, {n: u.split("/")[2] for u, n in bajadas.items() if n})
     for orden in (["init", "-q"], ["add", "-A"], ["-c", "user.name=radar", "-c", "user.email=radar@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "guias"]):
-        r = subprocess.run(["git", "-C", str(carpeta), "-c", "core.hooksPath=/dev/null"] + orden, capture_output=True, text=True)
+        r = subprocess.run(["git", "-C", str(carpeta), "-c", "core.hooksPath=/dev/null"] + orden, capture_output=True, encoding="utf-8", errors="replace")
         if r.returncode:
             print("Aviso: no pude dejar la carpeta como repo (%s)." % _limpio(r.stderr, 120))
             break
@@ -1852,11 +1857,11 @@ def _archivo_de_huellas():
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "metodo" / "radar" / "guias-armadas.json"
 
 
-def escribir_huella_de_guias(carpeta):
+def escribir_huella_de_guias(carpeta, sitios=None):
     """La otra IA trabaja en la misma carpeta que las guías: lo bajado se anota AFUERA para saber después si alguien lo tocó."""
     ruta = _archivo_de_huellas()
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_text(json.dumps({"carpeta": str(carpeta.resolve()), "guias": _huella_de_guias(carpeta)}), encoding="utf-8")
+    ruta.write_text(json.dumps({"carpeta": str(carpeta.resolve()), "guias": _huella_de_guias(carpeta), "sitios": sitios or {}}), encoding="utf-8")
 
 
 def revisar_consejo(texto, guias_planas):
@@ -1865,8 +1870,8 @@ def revisar_consejo(texto, guias_planas):
     if not lineas:
         return ["está vacío"]
     malos = []
-    m = re.match(r"Fuente: (\S+) \(consultada \d{4}-\d{2}-\d{2}\)", lineas[0])
-    if not m or not _url_de_guia_valida(m.group(1)):
+    m = re.fullmatch(r"Fuente: (\S+) \(consultada (\d{4}-\d{2}-\d{2})\)\.?", lineas[0].strip())
+    if not m or not _url_de_guia_valida(m.group(1)) or not a_fecha(m.group(2)):
         malos.append("la primera línea no es una fuente oficial con fecha")
     if not 1 <= len(lineas) - 1 <= MAX_LINEAS_CONSEJO or any(not x.startswith("- ") for x in lineas[1:]):
         malos.append("no son de 1 a %d líneas con «- »" % MAX_LINEAS_CONSEJO)
@@ -1882,7 +1887,7 @@ def revisar_consejo(texto, guias_planas):
 
 def traer_consejos(carpeta, modelos):
     """Copia los resúmenes que cambiaron y pasan la revisión. Lo que no pasa se dice y queda como estaba."""
-    guias = " ".join(g.read_text(encoding="utf-8", errors="replace").lower() for g in sorted((carpeta / "guias").glob("*.md")))
+    guias = {g.name: g.read_text(encoding="utf-8", errors="replace").lower() for g in sorted((carpeta / "guias").glob("*.md")) if not g.is_symlink()}
     if not guias:
         print("No hay guías en %s: armala con --armar." % carpeta)
         return 1
@@ -1904,7 +1909,8 @@ def traer_consejos(carpeta, modelos):
         if texto.replace("`", "").strip() == previo.strip():
             igual += 1
             continue
-        malos = revisar_consejo(texto, guias)
+        suyos = next((s for pre, s in SITIOS_DE_LA_MARCA if m.startswith(pre)), HOSTS_GUIAS)
+        malos = revisar_consejo(texto, " ".join(t for n, t in guias.items() if (anotado.get("sitios") or {}).get(n, suyos[0]) in suyos))
         if SIN_CONSEJOS[:40] in texto and previo and SIN_CONSEJOS[:40] not in previo:
             malos.append("vaciaría un resumen que ya tenía consejos")
         if malos:
