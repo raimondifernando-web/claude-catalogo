@@ -140,6 +140,48 @@ def tramo(ini, fin):
     return TEXTO[i:TEXTO.index(fin, i)]
 
 
+@unittest.skipIf(os.name == "nt", "al-dia.sh es un script de bash (en Windows lo reemplaza ajustes-windows.py)")
+class AlDiaPaquetesApagados(unittest.TestCase):
+    """Un paquete que la persona apagó a propósito no es «Falta: … ✗» ni se vuelve a instalar (2026-12-25)."""
+
+    CLAUDE = r"""#!/bin/bash
+D="$(dirname "$0")"
+[ "$2" = list ] && { cat "$D/lista"; exit 0; }
+echo "$2 $3" >> "$D/llamadas"
+"""
+
+    def correr(self, apagados_antes=""):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        py = d / "claude"
+        py.write_text(self.CLAUDE)
+        py.chmod(0o755)
+        (d / "llamadas").touch()
+        fila = "  ❯ %s@cat\n    Version: 1\n    Scope: user\n    Status: %s\n\n"
+        (d / "lista").write_text(fila % ("metodo", "✔ enabled") + fila % ("apagado", "✘ disabled") + fila % ("roto", "✘ failed to load"))
+        (d / "settings.json").write_text(json.dumps({"enabledPlugins": {
+            "metodo@cat": True, "apagado@cat": False, "apagado-sin-instalar@cat": False, "roto@cat": True}}))
+        bloque = TEXTO[TEXTO.index("# Los que la persona apagó a propósito"):TEXTO.index("# 5a. Los paquetes que tenías apagados")]
+        guion = ("f() {\n  local falta=() nuevos=() okp=0 p lista AUTO=0 AUTO_NUEVOS=1 INSTALADOS='' APAGADOS='%s' CAT=cat S='%s'\n"
+                 "  local paquetes=(metodo apagado apagado-sin-instalar roto ausente)\n%s\n  echo \"OK:$okp\"\n"
+                 "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n}\nf\n") % (apagados_antes, d / "settings.json", bloque)
+        r = subprocess.run(["bash", "-c", guion], capture_output=True, text=True,
+                           env={"PATH": "%s:/usr/bin:/bin" % d, "HOME": str(d), "LANG": "en_US.UTF-8"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.splitlines(), (d / "llamadas").read_text()
+
+    def test_apagado_a_proposito_no_falta_y_lo_roto_si(self):
+        salida, llamadas = self.correr()
+        self.assertEqual(salida, ["OK:1", "FALTA:roto", "FALTA:ausente"])
+        self.assertNotIn("install apagado-sin-instalar@cat", llamadas)
+        self.assertIn("install ausente@cat", llamadas)
+
+    def test_al_cambiar_de_rama_se_reinstalan_para_dejarlos_como_estaban(self):
+        salida, llamadas = self.correr("apagado-sin-instalar@cat")
+        self.assertNotIn("FALTA:apagado-sin-instalar", salida)
+        self.assertIn("install apagado-sin-instalar@cat", llamadas)
+
+
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("plutil"), "al-dia.sh es de Mac: usa plutil")
 class AlDiaAjustesL5(unittest.TestCase):
     """L5: settings.json se edita sobre una copia, se valida, queda una copia con fecha y se respeta el enlace simbólico."""
