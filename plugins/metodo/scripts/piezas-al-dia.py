@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""Mantiene al día las skills y agentes propios con lo que publican Anthropic, OpenAI y Google (plugin `metodo`).
+
+Disparador: encadenado — una familia «comando» de `circuito.py` (pasada diaria). Manual: `piezas-al-dia.py ver`.
+Prueba de disparo: `piezas-al-dia.py ver --sin-red` contesta una línea sin escribir nada.
+
+Qué mira, sin IA y sin gastar saldo:
+  1. modelos retirados o con fecha de apagado, en las páginas oficiales de cada marca (una bajada por día);
+  2. formas de usar un modelo que su guía oficial da por rotas o dañinas (radar/practicas.json: cada regla lleva la cita
+     textual de la guía y un ejemplo malo y uno bueno que la prueban).
+Solo cuenta el USO (código, `model:`, bloques de código), no la mención en un texto.
+
+Qué hace con lo que encuentra:
+  · pieza PROPIA + modelo que ya no anda o se apaga + un único reemplazo oficial → `ciclo` lo cambia solo: guarda copia,
+    cambia, vuelve a revisar; si algo no cierra, deja todo como estaba. Queda en el historial y `deshacer` lo revierte.
+  · pieza de un AUTOR EXTERNO → nunca se toca por dentro: avisa para traer la versión nueva o anotar un parche local.
+  · lo demás → propuesta, con la cita y el arreglo.
+Una pieza es propia solo si nada dice lo contrario (ORIGEN.txt, licencia de un tercero, enlace a otra carpeta).
+
+    piezas-al-dia.py ver [--json] [--raiz DIR]...      muestra; no cambia nada
+    piezas-al-dia.py ciclo [--json] [--raiz DIR]...    muestra y aplica lo propio sin riesgo (como mucho 5 por día)
+    piezas-al-dia.py deshacer <id>                     vuelve atrás un cambio del historial
+    piezas-al-dia.py citas                             comprueba en internet que cada cita siga en su guía
+
+Solo biblioteca estándar.
+"""
+import argparse
+import ast
+import datetime as dt
+import hashlib
+import html
+import json
+import os
+import re
+import sys
+import urllib.request
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+PRACTICAS = os.path.join(os.path.dirname(AQUI), "radar", "practicas.json")
+FUENTES = {
+    "Anthropic": "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
+    "OpenAI": "https://developers.openai.com/api/docs/deprecations.md",
+    "Google": "https://aistudio.google.com/docs/deprecations.md",
+}
+HOSTS = ("platform.claude.com", "code.claude.com", "developers.openai.com", "aistudio.google.com")
+AVISAR_DIAS = 120               # un apagado se avisa con esta anticipación
+CAMBIOS_MAX = 5                 # cambios solos por corrida
+DIAS_VIEJO = 14                 # con las páginas sin bajar hace más de esto no se aplica nada
+MAX_ARCHIVO = 400000
+CODIGO = (".py", ".js", ".mjs", ".ts", ".tsx", ".sh", ".json", ".yaml", ".yml", ".toml")
+SALTEAR = re.compile(r"(^|/)(node_modules|\.git|__pycache__|tests?|evals?|fixtures|parches-locales|_archivo)(/|$)|\.(test|spec)\.\w+$|(^|/)test_|changelog|migrat|ORIGEN|NOTA-LOCAL", re.I)
+HISTORIA = re.compile(r"deprecat|retir|legacy|shut ?down|no longer|sunset|obsolet|\bold\b|\bviej|\bantes\b|migr", re.I)
+TOKEN = re.compile(r"(?<![\w./-])[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+(?![\w/-])")
+MESES = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
+def config():
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+
+
+def estado(*x):
+    return os.path.join(config(), "metodo", "piezas", *x)
+
+
+def leer_json(ruta, defecto):
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return defecto
+
+
+def escribir(ruta, datos, modo=0o600):
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    tmp = "%s.tmp%d" % (ruta, os.getpid())
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, modo), "wb") as f:
+        f.write(datos)
+    os.replace(tmp, ruta)
+
+
+def hoy():
+    return dt.date.today()
+
+
+# ---------------------------------------------------------------- páginas oficiales
+
+def bajar(url):
+    if url.split("/")[2] not in HOSTS or not url.startswith("https://"):
+        raise ValueError("dirección no permitida")
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "metodo-piezas"}), timeout=30) as r:
+        if r.geturl().split("/")[2] not in HOSTS:
+            raise ValueError("redirige afuera")
+        return r.read(3000000).decode("utf-8", "replace")
+
+
+def fecha(texto):
+    m = re.match(r"\W*([A-Z][a-z]{2})[a-z]*\.? (\d{1,2}), (\d{4})", texto)
+    try:
+        return dt.date(int(m.group(3)), MESES[m.group(1).lower()], int(m.group(2))).isoformat()
+    except (AttributeError, KeyError, ValueError):
+        return None
+
+
+def filas(texto):
+    """Filas de las tablas markdown y HTML, en orden, con las celdas limpias."""
+    for m in re.finditer(r"^\|([^\n]+)\|[ \t]*$|<tr>(.*?)</tr>", texto, re.M | re.S):
+        if m.group(1) is not None:
+            celdas = re.split(r"(?<!\\)\|", m.group(1))
+        else:
+            celdas = re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", m.group(2), re.S)
+        yield [" ".join(html.unescape(re.sub(r"<[^>]+>|~~|\*\*", "", c)).split()) for c in celdas]
+
+
+def leer_retiros(texto):
+    """{id: {"fecha": AAAA-MM-DD, "reemplazos": [ids]}} de una página oficial de retiros."""
+    out, col = {}, {}
+    ids = lambda c: re.findall(r"`([a-z][a-z0-9]*(?:[.-][a-z0-9]+)+)`", c) or ([c] if re.fullmatch(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+", c) else [])
+    for f in filas(texto):
+        bajas = [c.lower() for c in f]
+        cab = {}
+        for i, c in enumerate(bajas):
+            if re.fullmatch(r"(shutdown|(tentative )?retirement) date", c):
+                cab["fecha"] = i
+            elif "replacement" in c and len(c) < 40:
+                cab["reemplazo"] = i
+            elif re.fullmatch(r"(api model name|affected model|deprecated model|model)", c):
+                cab["modelo"] = i
+        if "fecha" in cab:
+            col = cab if "modelo" in cab else {}      # tabla de otra cosa (funciones, agentes): no se lee
+            continue
+        if not col or len(f) <= max(col.values()):
+            continue
+        cuando = fecha(f[col["fecha"]])                # «Not sooner than…» o «No shutdown date» no son un retiro
+        if not cuando:
+            continue
+        for x in ids(f[col["modelo"]]):
+            v = out.setdefault(x, {"fecha": cuando, "reemplazos": []})
+            v["fecha"] = cuando
+            if "reemplazo" in col:
+                v["reemplazos"] = [r for r in dict.fromkeys(ids(f[col["reemplazo"]])) if r != x] or v["reemplazos"]
+    return out
+
+
+def retiros(red=True):
+    """(mapa id → datos, fecha de la bajada más vieja, marcas sin dato). Usa la copia del día; si falla la red, la última buena."""
+    cache = leer_json(estado("retiros.json"), {})
+    cambio = False
+    for marca, url in FUENTES.items():
+        c = cache.get(marca) or {}
+        if red and c.get("dia") != hoy().isoformat():
+            try:
+                r = leer_retiros(bajar(url))
+                if len(r) >= max(3, len(c.get("modelos") or {}) // 2):      # si la página cambió de forma, no se pierde lo bueno
+                    cache[marca] = {"dia": hoy().isoformat(), "modelos": r}
+                    cambio = True
+            except Exception:
+                pass
+    if cambio:
+        escribir(estado("retiros.json"), json.dumps(cache, ensure_ascii=False).encode())
+    todo = {}
+    for marca, c in cache.items():
+        for x, v in (c.get("modelos") or {}).items():
+            todo[x] = dict(v, marca=marca)
+            corto = re.sub(r"-20\d{6}$", "", x)
+            if marca == "Anthropic" and corto != x:
+                todo.setdefault(corto, dict(v, marca=marca))
+                todo.setdefault(corto + "-latest", dict(v, marca=marca))
+    dias = [c.get("dia", "") for c in cache.values()]
+    return todo, min(dias) if dias else "", [m for m in FUENTES if m not in cache]
+
+
+def reemplazo(modelo, mapa):
+    """El único reemplazo oficial vigente, o None si hay varios, ninguno, o el camino no termina."""
+    visto = set()
+    while modelo in mapa and modelo not in visto:
+        visto.add(modelo)
+        r = mapa[modelo]["reemplazos"]
+        if len(r) != 1:
+            return None
+        modelo = r[0]
+    return None if modelo in visto else modelo
+
+
+# ---------------------------------------------------------------- piezas
+
+def piezas(raices):
+    """[(nombre, carpeta o archivo, archivos)] de skills/ y agents/ de cada raíz."""
+    for raiz in raices:
+        base = os.path.join(raiz, "skills")
+        for n in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+            d = os.path.join(base, n)
+            if not n.startswith(("_", ".")) and os.path.isfile(os.path.join(d, "SKILL.md")):
+                arch = []
+                for c, subs, fs in os.walk(d):
+                    subs[:] = sorted(x for x in subs if not SALTEAR.search(x))
+                    arch += [os.path.join(c, f) for f in sorted(fs)]
+                yield "skill " + n, d, arch
+        base = os.path.join(raiz, "agents")
+        for c, subs, fs in os.walk(base):
+            subs[:] = [x for x in subs if not x.startswith(("_", "."))]
+            for f in sorted(fs):
+                if f.endswith(".md") and f != "README.md":
+                    yield "agente " + f[:-3], os.path.join(c, f), [os.path.join(c, f)]
+
+
+def es_propia(ruta):
+    if os.path.islink(ruta):
+        return False
+    n = os.path.basename(ruta)
+    for arriba in (os.path.dirname(os.path.dirname(ruta)), os.path.dirname(os.path.dirname(os.path.dirname(ruta)))):
+        try:                                  # un manifiesto CATALOGO.yaml al lado dice de quién es cada pieza
+            with open(os.path.join(arriba, "CATALOGO.yaml"), encoding="utf-8") as f:
+                if re.search(r"^\s*%s:.*origen: *[\"']?(github|npm|https?):" % re.escape(re.sub(r"\.md$", "", n)), f.read(), re.M):
+                    return False
+        except (OSError, UnicodeDecodeError):
+            pass
+    if os.path.isdir(ruta):
+        try:
+            with open(os.path.join(ruta, "ORIGEN.txt"), encoding="utf-8", errors="replace") as f:
+                return bool(re.match(r"origen:\s*(propi[ao]|local)\b", f.read(300), re.I))
+        except OSError:
+            pass
+        if any(x.upper().startswith(("LICENSE", "LICENCIA", "NOTICE", "COPYING")) for x in os.listdir(ruta)):
+            return False
+        ruta = os.path.join(ruta, "SKILL.md")
+    try:
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            m = re.match(r"---\n(.*?)\n---", f.read(20000), re.S)
+    except OSError:
+        return False
+    return not (m and re.search(r"^\s*(license|author|source|homepage|repository|origen):", m.group(1), re.M | re.I))
+
+
+def lineas_de_uso(ruta, texto):
+    """[(número, línea)] donde un nombre de modelo es USO: código, `model:` del encabezado o bloque de código de un .md."""
+    md = ruta.endswith(".md")
+    cerca, cabeza = False, md and texto.startswith("---")
+    for n, l in enumerate(texto.splitlines(), 1):
+        s = l.strip()
+        if md:
+            if cabeza:
+                cabeza = not (n > 1 and s == "---")
+                if s.startswith("model:"):
+                    yield n, l
+                continue
+            if s.startswith("```"):
+                cerca = not cerca
+                continue
+            if not cerca:
+                continue
+        if s.startswith(("#", "//", "*", "/*", "<!--")) or HISTORIA.search(s):
+            continue
+        yield n, l
+
+
+def revisar(raices, mapa, reglas):
+    limite = (hoy() + dt.timedelta(days=AVISAR_DIAS)).isoformat()
+    out = []
+    for nombre, pieza, archivos in piezas(raices):
+        propia = es_propia(pieza)
+        for a in archivos:
+            if not a.endswith(CODIGO + (".md",)) or SALTEAR.search(os.path.relpath(a, pieza) if a != pieza else os.path.basename(a)) or os.path.islink(a):
+                continue
+            try:
+                if os.path.getsize(a) > MAX_ARCHIVO:
+                    continue
+                with open(a, encoding="utf-8", newline="") as f:
+                    texto = f.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            uso = list(lineas_de_uso(a, texto))
+            vistos = {}
+            for n, l in uso:
+                for m in TOKEN.finditer(l):
+                    # entre comillas, o después de = : --model; suelto en una frase no es un uso
+                    antes = l[:m.start()]
+                    if m.group(0) in mapa and re.search(r"""["'`]$|[=:]\s*$|--?m(odel)?[ =]$""", antes) and mapa[m.group(0)]["fecha"] <= limite:
+                        vistos.setdefault(m.group(0), []).append(n)
+            for x, ns in vistos.items():
+                v = mapa[x]
+                out.append({"tipo": "retiro", "pieza": nombre, "archivo": a, "lineas": ns, "propia": propia, "modelo": x, "marca": v["marca"],
+                            "fecha": v["fecha"], "muerto": v["fecha"] <= hoy().isoformat(), "nuevo": reemplazo(x, mapa),
+                            "opciones": v["reemplazos"], "fuente": FUENTES[v["marca"]]})
+            for r in reglas:
+                if r.get("con") and not re.search(r["con"], texto):
+                    continue
+                donde = uso if r.get("solo_uso", True) else list(enumerate(texto.splitlines(), 1))
+                ns = [n for n, l in donde if re.search(r["patron"], l)]
+                if ns:
+                    out.append({"tipo": "practica", "pieza": nombre, "archivo": a, "lineas": ns, "propia": propia, "regla": r["id"],
+                                "marca": r["marca"], "que": r["que"], "arreglo": r["arreglo"], "fuente": r["guia"]})
+    for h in out:
+        clave = "%s|%s|%s" % (h["pieza"], os.path.basename(h["archivo"]), h.get("modelo") or h["regla"])
+        h["id"] = "%s:%s" % (h["tipo"], hashlib.sha1(clave.encode()).hexdigest()[:10])
+    return out
+
+
+def titulo(h):
+    donde = "%s (%s, línea %s)" % (h["pieza"], os.path.basename(h["archivo"]), ", ".join(map(str, h["lineas"][:3])))
+    if h["tipo"] == "retiro":
+        que = "usa %s, que %s el %s" % (h["modelo"], "dejó de andar" if h["muerto"] else "se apaga", h["fecha"])
+        sale = "pasar a %s" % (h["nuevo"] or " o ".join(h["opciones"]) or "otro modelo (la marca no nombra reemplazo)")
+    else:
+        que, sale = h["que"], h["arreglo"]
+    return "%s %s → %s%s" % (donde, que, sale, "" if h["propia"] else " · es de un autor externo: traer su versión nueva o anotar un parche local, sin editar adentro")
+
+
+# ---------------------------------------------------------------- cambios solos
+
+def sirve(ruta, texto):
+    """El archivo sigue siendo válido en su formato (lo que se puede comprobar sin ejecutar nada)."""
+    try:
+        if ruta.endswith(".py"):
+            ast.parse(texto)
+        elif ruta.endswith(".json"):
+            json.loads(texto)
+        elif ruta.endswith(".md") and texto.startswith("---"):
+            return bool(re.match(r"---\r?\n.*?\r?\n---", texto, re.S))
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
+def aplicable(h, bajada, practicas_malas):
+    """Propia, modelo con fecha de apagado, un único reemplazo de la misma marca, y sin otra cosa rota en el mismo archivo."""
+    return (h["tipo"] == "retiro" and h["propia"] and h["nuevo"] and bajada >= (hoy() - dt.timedelta(days=DIAS_VIEJO)).isoformat()
+            and h["nuevo"].split("-")[0] == h["modelo"].split("-")[0] and h["archivo"] not in practicas_malas)
+
+
+def cambiar(h, raices, mapa, reglas):
+    """Cambia un hallazgo y comprueba el resultado. Devuelve la entrada del historial, o None (y todo queda como estaba)."""
+    with open(h["archivo"], encoding="utf-8", newline="") as f:
+        antes = f.read()
+    lineas = antes.splitlines(True)
+    exacto = re.compile(r"(?<![\w./-])%s(?![\w./-])" % re.escape(h["modelo"]))
+    for n in h["lineas"]:
+        lineas[n - 1] = exacto.sub(h["nuevo"], lineas[n - 1])
+    ahora = "".join(lineas)
+    if ahora == antes or not sirve(h["archivo"], ahora) or (sirve(h["archivo"], antes) is False):
+        return None
+    cid = dt.datetime.now().strftime("%Y%m%d-%H%M%S-") + h["id"].split(":")[1]
+    copia = estado("copias", cid)
+    escribir(copia, antes.encode("utf-8"))
+    modo = os.stat(h["archivo"]).st_mode & 0o777
+    escribir(h["archivo"], ahora.encode("utf-8"), modo)
+    if any(x["archivo"] == h["archivo"] and x["id"] != h["id"] and x["tipo"] == "practica" for x in revisar(raices, mapa, reglas)) or \
+            any(x["id"] == h["id"] for x in revisar(raices, mapa, reglas)):
+        escribir(h["archivo"], antes.encode("utf-8"), modo)       # el modelo nuevo no acepta algo que el archivo hace: es una propuesta
+        return None
+    return {"id": cid, "dia": hoy().isoformat(), "archivo": h["archivo"], "de": h["modelo"], "a": h["nuevo"], "pieza": h["pieza"],
+            "fuente": h["fuente"], "copia": copia, "huella": hashlib.sha256(ahora.encode()).hexdigest()}
+
+
+def historial():
+    return leer_json(estado("historial.json"), [])
+
+
+def deshacer(cid):
+    hist = historial()
+    e = next((x for x in hist if x["id"] == cid and not x.get("deshecho")), None)
+    if not e:
+        print("No encuentro ese cambio (o ya se deshizo).")
+        return 1
+    try:
+        with open(e["archivo"], "rb") as f:
+            actual = f.read()
+        with open(e["copia"], "rb") as f:
+            antes = f.read()
+    except OSError as ex:
+        print("No pude leer el archivo o su copia (%s) ✗" % type(ex).__name__)
+        return 1
+    if hashlib.sha256(actual).hexdigest() != e["huella"]:
+        print("El archivo cambió después: no lo piso. La copia está en %s ✗" % e["copia"])
+        return 1
+    escribir(e["archivo"], antes, os.stat(e["archivo"]).st_mode & 0o777)
+    e["deshecho"] = hoy().isoformat()       # y no se vuelve a aplicar solo
+    escribir(estado("historial.json"), json.dumps(hist, ensure_ascii=False, indent=1).encode())
+    print("Deshecho: %s vuelve a %s ✓" % (e["pieza"], e["de"]))
+    return 0
+
+
+def citas(reglas):
+    """Cada regla sigue respaldada por su guía. Una cita que ya no está = regla a rehacer, no una regla que se sigue usando."""
+    paginas, perdidas, sin_dato = {}, [], 0
+    limpio = lambda t: " ".join(re.sub(r"[`*_\\]|\[([^\]]*)\]\([^)]*\)", lambda m: m.group(1) or "", t).split()).lower()
+    for r in reglas:
+        try:
+            if r["guia"] not in paginas:
+                paginas[r["guia"]] = limpio(bajar(r["guia"]))
+        except Exception:
+            sin_dato += 1
+            continue
+        if limpio(r["cita"]) not in paginas[r["guia"]]:
+            perdidas.append(r["id"])
+    return perdidas, sin_dato
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("orden", choices=("ver", "ciclo", "deshacer", "citas"))
+    ap.add_argument("id", nargs="?")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--raiz", action="append", help="carpeta con skills/ y agents/ (se puede repetir; por defecto, tu configuración)")
+    ap.add_argument("--sin-red", action="store_true")
+    a = ap.parse_args(argv)
+    if a.orden == "deshacer":
+        return deshacer(a.id or "")
+    reglas = (leer_json(PRACTICAS, {}) or {}).get("reglas") or []
+    if a.orden == "citas":
+        perdidas, sin_dato = citas(reglas)
+        print("Citas: %d reglas, %d sin respaldo%s, %d sin poder comprobar %s" % (
+            len(reglas), len(perdidas), " (%s)" % ", ".join(perdidas) if perdidas else "", sin_dato, "✗" if perdidas else "✓"))
+        return 1 if perdidas else 0
+    raices = [os.path.abspath(os.path.expanduser(r)) for r in (a.raiz or [config()])]
+    mapa, bajada, sin = retiros(red=not a.sin_red)
+    hallazgos = revisar(raices, mapa, reglas)
+    hechos = []
+    if a.orden == "ciclo":
+        hist = historial()
+        deshechos = {(x["archivo"], x["de"]) for x in hist if x.get("deshecho")}
+        malas = {h["archivo"] for h in hallazgos if h["tipo"] == "practica"}
+        cupo = CAMBIOS_MAX - sum(x["dia"] == hoy().isoformat() for x in hist)
+        for h in sorted(hallazgos, key=lambda h: h.get("fecha", "")):
+            if len(hechos) < cupo and aplicable(h, bajada, malas) and (h["archivo"], h["modelo"]) not in deshechos:
+                e = cambiar(h, raices, mapa, reglas)
+                if e:
+                    hechos.append(e)
+                    escribir(estado("historial.json"), json.dumps(hist + hechos, ensure_ascii=False, indent=1).encode())
+        if hechos:
+            hallazgos = revisar(raices, mapa, reglas)
+    if a.json:
+        print(json.dumps([{"id": h["id"], "titulo": titulo(h), "desde": hoy().isoformat(), "dueno": "tech"} for h in hallazgos], ensure_ascii=False))
+        return 0
+    for e in hechos:
+        print("  ✓ %s: %s → %s (volver atrás: piezas-al-dia.py deshacer %s)" % (e["pieza"], e["de"], e["a"], e["id"]))
+    for h in hallazgos:
+        print("  • " + titulo(h))
+    if sin:
+        print("  sin dato de: %s" % ", ".join(sin))
+    print("Piezas al día ✓" if not hallazgos and not sin else "Piezas: %d para mirar ⚠" % len(hallazgos))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

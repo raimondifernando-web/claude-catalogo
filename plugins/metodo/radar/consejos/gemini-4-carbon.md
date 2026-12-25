@@ -1,5 +1,8 @@
-Fuente: https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon.md.txt (consultada 2026-12-22)
-- thinking_level: medium es el default y sirve para casi todo, incluso código y agentes; high para lo más difícil; low puede bajar la calidad.
-- Gasta más tokens de pensamiento por turno para explorar y verificar: usalo cuando el problema lo pide.
-- Contexto unificado de 1M tokens; max_output_tokens limita pensamiento más respuesta (65.536 por defecto).
-- En la API, solo plan pago. Reemplaza a Gemini 4 Argon, que Google dio de baja.
+Fuente: https://aistudio.google.com/docs/whats-new-gemini-4-carbon.md (consultada 2026-12-25)
+- Es el Gemini de mayor razonamiento: usalo en arquitectura, depuración de causa raíz, documentos densos, ciencia y seguridad. En flujos multiagente conviene que Carbon planifique y delegue ediciones o pruebas a Hydrogen o Helium.
+- Gasta más tokens de pensamiento por turno para explorar hipótesis y verificar casos borde, por eso tarda y cuesta más por turno: cuando necesites más velocidad de cierre, pasá a Neon o Hydrogen.
+- Como max_output_tokens cubre pensamiento más respuesta (default 65.536; 32.768 sin streaming), un límite bajo puede cortar la respuesta: subilo al menos a 32.768 si tenías menos, y para gastar menos bajá thinking_level.
+- En prompts difíciles puede tardar varios minutos: activá background: true o subí los timeouts HTTP a al menos 15 minutos. Ya razona internamente, así que no hace falta pedirle detallar sus pasos.
+- Esfuerzo (thinking_level): admite low (ahorro, puede bajar calidad en lo difícil), medium (default, para casi todo, código y agentes) y high (matemática, ciencia y problemas extremos). Probá los tres y elegí el mínimo que cumpla.
+- API: gemini-4-carbon solo funciona en plan pago (reemplaza a gemini-4-argon, ya dado de baja). No soporta caché explícito (cachedContents, caches.create, cached_content): quitalo (el caché implícito corre desde 4.096 tokens).
+- API: quitá temperature, top_p y top_k (top_k o valores fuera de rango dan error 400). Para salidas >64K poné background: true y max_output_tokens >65.536 (uní los pasos model_output); usá previous_interaction_id en charlas.

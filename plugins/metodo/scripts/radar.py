@@ -26,9 +26,9 @@ Comandos (los corre Claude desde la skill `radar`; el usuario no toca la termina
                                          que usamos; nunca falla el arranque
     hoy                                  5-6 líneas para empezar la sesión: modelos vigentes, ruteo por tipo de tarea, cupo de
                                          las 3 IA y avisos. SIN red y SIN comandos lentos (solo cachés locales); nunca falla
-    consejos [--pedido RUTA] [--todo]    estado de los resúmenes de consejos de uso (radar/consejos/<modelo>.md, ≤10 líneas con la
-                                         fuente arriba). --pedido baja las guías oficiales y deja el texto para que la IA más
-                                         barata escriba los que faltan (con --todo, todos). No usa IA por sí mismo
+    consejos [--armar CARPETA [--todo | --modelos a,b] | --traer CARPETA]    estado de los resúmenes de consejos de uso (radar/consejos/<modelo>.md, ≤10 líneas con la
+                                         fuente arriba). --armar baja las guías oficiales a una carpeta nueva con el pedido para la
+                                         IA más barata; --traer revisa lo que escribió y copia lo que pasa. No usa IA por sí mismo
     ruteo [<etapa o tarea>] [--sensible] sin nada: tabla de IA/modelo/esfuerzo por etapa del desarrollo; con una etapa, la decide
                                          con el cupo de hoy y da la línea «Ruteo: …» que va en el pedido a una hija o subagente
     recordar                             (lo llama el hook PreToolUse de Agent / start_session; lee el JSON del hook por stdin)
@@ -1685,26 +1685,28 @@ def guias_cambiadas_sin_resumir(radar, estado):
     return sorted(out)
 
 
-def texto_pedido_consejos(radar, modelos, carpeta_guias, extras=()):
-    """Texto del pedido para la IA barata. `extras`: [(url, nombre de archivo)] de guías por modelo que se bajaron aparte."""
-    guias = (radar.get("fuentes_auto") or {}).get("guias") or {}
-    filas = ["- %s — %s (%s): archivo %s/%s.md" % (g.get("proveedor"), g.get("titulo"), g.get("url"), carpeta_guias, gid)
-             for gid, g in sorted(guias.items())]
-    filas += ["- Guía de un modelo (%s): archivo %s/%s" % (url, carpeta_guias, nombre) for url, nombre in extras]
-    pedir = "\n".join("- plugins/metodo/radar/consejos/%s.md" % m for m in modelos)
-    return ("Tarea: escribir resúmenes cortos de CÓMO USAR cada modelo, a partir de las guías oficiales de prompting y de migración "
-            "que ya están bajadas como archivos de texto (leelas desde el disco; no uses internet).\n\n"
-            "Archivos a crear (uno por modelo; si existen, reemplazalos):\n%s\n\n"
-            "Guías (leé solo estas):\n%s\n\n"
+def texto_pedido_consejos(modelos, generales, propias):
+    """Pedido para la IA barata. `generales`: [(título, url, archivo)]; `propias`: {modelo: [(url, archivo)]}. Rutas de la carpeta de trabajo."""
+    filas = ["- %s (%s): guias/%s" % g for g in generales]
+    pedir = []
+    for m in modelos:
+        suyas = propias.get(m) or []
+        pedir.append("- consejos/%s.md — %s" % (m, "guías propias: " + ", ".join("guias/%s (%s)" % (n, u) for u, n in suyas) if suyas
+                                                else "sin guía propia: buscá qué dicen de este modelo las generales de su marca"))
+    return ("Tarea: escribir resúmenes cortos de CÓMO USAR cada modelo, a partir de las guías oficiales que ya están bajadas en guias/ "
+            "(leelas del disco; no uses internet).\n\n"
+            "Archivos a escribir (uno por modelo; si existen, reemplazalos):\n%s\n\n"
+            "Guías generales de cada marca:\n%s\n\n"
             "Formato exacto de cada archivo:\n"
-            "  - Línea 1: `Fuente: <URL de la guía de donde sale> (consultada %s)`\n"
-            "  - Después, de 3 a %d líneas, cada una empieza con `- ` y dice UNA cosa concreta que cambia en cómo usar ESE modelo "
-            "(qué conviene escribir o configurar, qué dejó de andar, qué esfuerzo o parámetro usar, qué evitar).\n"
-            "Reglas: máximo %d líneas en total después de la Fuente; solo lo que dicen las guías, sin inventar ni completar de memoria; "
-            "si las guías no dicen nada propio de ese modelo, una sola línea `- La guía oficial no trae consejos propios para este "
-            "modelo; ver la guía de la familia.` más la fuente; castellano simple; no copies párrafos enteros; no escribas claves ni "
-            "datos personales. No toques ningún otro archivo y no corras comandos.\n" % (
-                pedir, "\n".join(filas), hoy().isoformat(), MAX_LINEAS_CONSEJO, MAX_LINEAS_CONSEJO))
+            "  - Línea 1: `Fuente: <URL de la guía principal de donde sale> (consultada %s)`\n"
+            "  - Después, de 3 a %d líneas; cada una empieza con `- `, dice UNA cosa concreta y no pasa de 260 caracteres.\n"
+            "Para quién es: una persona que NO programa y trabaja con agentes. Orden de importancia: (1) cómo pedirle las cosas y qué "
+            "problemas conocidos tiene, con el texto que recomienda la guía para corregirlos; (2) qué esfuerzo usar y cuándo; (3) recién al "
+            "final, y en 3 líneas como mucho, lo que rompe una llamada a su API.\n"
+            "Reglas: solo lo que dicen las guías, sin inventar ni completar de memoria; los nombres técnicos van entre comillas invertidas y "
+            "tal cual figuran en la guía; si las guías no dicen nada propio de un modelo, NO toques su archivo si ya existe, y si no existe "
+            "escribí una sola línea `%s` más la fuente; castellano simple; no copies párrafos enteros. No toques ningún otro archivo y no "
+            "corras comandos.\n" % ("\n".join(pedir), "\n".join(filas), hoy().isoformat(), MAX_LINEAS_CONSEJO, SIN_CONSEJOS))
 
 
 # Guías por modelo que las páginas índice apuntan (se bajan junto con las generales para que la IA las lea del disco).
@@ -1749,6 +1751,150 @@ def guias_por_modelo(textos):
     return out
 
 
+SIN_CONSEJOS = "- La guía oficial no trae consejos propios para este modelo; ver la guía de la familia."
+DE_CLAUDE_CODE = "claude_code_"    # páginas del programa, no de un modelo: las sigue el vigía de arneses
+
+
+def paginas_del_modelo(api):
+    """Direcciones donde cada marca publica cómo usar ESE modelo (se prueban; la que no existe se saltea)."""
+    if not ID_MODELO.match(str(api)):
+        return []
+    if api.startswith("claude-"):
+        corto = api[len("claude-"):]
+        return ["https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-%s.md" % api,
+                "https://platform.claude.com/docs/en/models/%s/migration-guide.md" % corto]
+    if api.startswith("gpt-"):
+        version = re.match(r"gpt-\d+(?:\.\d+)?(?=-)", api)
+        return ["https://developers.openai.com/api/docs/%s.md" % x
+                for x in ["guides/latest-model/" + api] + (["guides/latest-model/" + version.group(0)] if version else []) + ["models/" + api]]
+    if api.startswith("gemini-"):
+        resto = api[len("gemini-"):]
+        version = re.match(r"\d+(?:\.\d+)?(?=-)", resto)
+        return ["https://aistudio.google.com/docs/whats-new-gemini-%s.md" % x for x in dict.fromkeys([resto] + ([version.group(0)] if version else []))] + [
+            "https://aistudio.google.com/docs/models/%s.md" % api]
+    return []
+
+
+def armar_consejos(radar, modelos, carpeta):
+    """Deja en `carpeta` (nueva) un repo chico con las guías públicas, los resúmenes de hoy y el pedido: a la otra IA no le viaja nada más."""
+    if carpeta.exists() and any(carpeta.iterdir()):
+        print("La carpeta %s no está vacía: elegí una nueva." % carpeta)
+        return 1
+    guias = carpeta / "guias"
+    guias.mkdir(parents=True, exist_ok=True)
+    (carpeta / "consejos").mkdir(exist_ok=True)
+    bajadas = {}
+
+    def bajar(url, nombre, avisar):
+        if url in bajadas:
+            return bajadas[url]
+        try:
+            _, cuerpo = abrir(url, timeout=40)
+            (guias / nombre).write_bytes(cuerpo[:3000000])
+            bajadas[url] = nombre
+        except Exception as ex:
+            bajadas[url] = None
+            if avisar:
+                print("Aviso: no pude bajar %s (%s)." % (url, type(ex).__name__))
+        return bajadas[url]
+
+    generales, perdidas = [], 0
+    for gid, g in sorted(((radar.get("fuentes_auto") or {}).get("guias") or {}).items()):
+        if str(gid).startswith(DE_CLAUDE_CODE):
+            continue
+        if not re.fullmatch(r"[a-z0-9_]{1,40}", str(gid)) or not _url_de_guia_valida(g.get("url")):
+            print("Aviso: la guía %s no tiene un id o una dirección válidos; la salteo." % _limpio(gid, 40))
+            continue
+        if bajar(g["url"], "%s.md" % gid, True):
+            generales.append(("%s — %s" % (g.get("proveedor"), g.get("titulo")), g["url"], "%s.md" % gid))
+        else:
+            perdidas += 1
+    if not generales:
+        print("No se pudo bajar ninguna guía: no escribo el pedido (la IA inventaría de memoria). Probá de nuevo con internet.")
+        return 1
+    propias = {}
+    for m in modelos:
+        for n, url in enumerate(paginas_del_modelo(m)):
+            if _url_de_guia_valida(url) and bajar(url, "propia_%s_%d.md" % (re.sub(r"[^a-z0-9.-]+", "_", m), n), False):
+                propias.setdefault(m, []).append((url, bajadas[url]))
+    # la guía de otros modelos nuevos que enlazan las generales también sirve (un modelo se explica en la página de su hermano)
+    for url, nombre in guias_por_modelo([(guias / g[2]).read_text(encoding="utf-8", errors="replace") for g in generales]):
+        if url not in bajadas and bajar(url, nombre, False):
+            generales.append(("Guía de otro modelo", url, nombre))
+    for m in modelos:
+        actual = CONSEJOS_DIR / (m + ".md")
+        if actual.is_file():
+            (carpeta / "consejos" / actual.name).write_bytes(actual.read_bytes())
+    (carpeta / "pedido.txt").write_text(texto_pedido_consejos(modelos, generales, propias), encoding="utf-8")
+    for orden in (["init", "-q"], ["add", "-A"], ["-c", "user.name=radar", "-c", "user.email=radar@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "guias"]):
+        r = subprocess.run(["git", "-C", str(carpeta), "-c", "core.hooksPath=/dev/null"] + orden, capture_output=True, text=True)
+        if r.returncode:
+            print("Aviso: no pude dejar la carpeta como repo (%s)." % _limpio(r.stderr, 120))
+            break
+    sin = [m for m in modelos if m not in propias]
+    print("Listo: %d guías en %s y el pedido para %d modelo(s)." % (sum(bool(x) for x in bajadas.values()), carpeta, len(modelos)))
+    if sin:
+        print("Sin página propia (se conserva lo que ya había): %s." % ", ".join(sin))
+    if perdidas:
+        print("OJO: %d guía(s) general(es) no se pudieron bajar; los resúmenes pueden quedar incompletos." % perdidas)
+    print("Siguiente: python3 %s desarrollo %s %s --archivo   (elige Codex o Gemini según el cupo). Después: radar.py consejos --traer %s" % (
+        AQUI / "delegar.py", carpeta, carpeta / "pedido.txt", carpeta))
+    return 0
+
+
+def revisar_consejo(texto, guias_planas):
+    """Motivos por los que un resumen NO entra (lista vacía = entra). Sin IA: forma, fuente y que lo técnico exista en las guías."""
+    lineas = [x for x in texto.strip().splitlines() if x.strip()]
+    if not lineas:
+        return ["está vacío"]
+    malos = []
+    m = re.match(r"Fuente: (\S+) \(consultada \d{4}-\d{2}-\d{2}\)", lineas[0])
+    if not m or not _url_de_guia_valida(m.group(1)):
+        malos.append("la primera línea no es una fuente oficial con fecha")
+    if not 1 <= len(lineas) - 1 <= MAX_LINEAS_CONSEJO or any(not x.startswith("- ") for x in lineas[1:]):
+        malos.append("no son de 1 a %d líneas con «- »" % MAX_LINEAS_CONSEJO)
+    if len(texto) > 6000:
+        malos.append("es demasiado largo")
+    for termino in re.findall(r"`([^`\n]{2,200})`", "\n".join(lineas[1:])):
+        partes = [x for x in re.findall(r"[A-Za-z][A-Za-z0-9_.\-]{3,}", termino)]
+        faltan = [x for x in partes if x.lower().rstrip(".") not in guias_planas]
+        if faltan:
+            malos.append("«%s» no figura en las guías" % _limpio(faltan[0], 50))
+    return malos
+
+
+def traer_consejos(carpeta, modelos):
+    """Copia los resúmenes que cambiaron y pasan la revisión. Lo que no pasa se dice y queda como estaba."""
+    guias = " ".join(g.read_text(encoding="utf-8", errors="replace").lower() for g in sorted((carpeta / "guias").glob("*.md")))
+    if not guias:
+        print("No hay guías en %s: armala con --armar." % carpeta)
+        return 1
+    entraron = igual = 0
+    rechazados = []
+    for m in modelos:
+        nuevo, actual = carpeta / "consejos" / (m + ".md"), CONSEJOS_DIR / (m + ".md")
+        if not nuevo.is_file() or nuevo.is_symlink():
+            continue
+        texto = nuevo.read_text(encoding="utf-8", errors="replace")
+        previo = actual.read_text(encoding="utf-8") if actual.is_file() else ""
+        if texto.replace("`", "").strip() == previo.strip():
+            igual += 1
+            continue
+        malos = revisar_consejo(texto, guias)
+        if SIN_CONSEJOS[:40] in texto and previo and SIN_CONSEJOS[:40] not in previo:
+            malos.append("vaciaría un resumen que ya tenía consejos")
+        if malos:
+            rechazados.append((m, malos))
+            continue
+        CONSEJOS_DIR.mkdir(parents=True, exist_ok=True)
+        actual.write_text(texto.replace("`", "").strip() + "\n", encoding="utf-8")   # las comillas eran para poder revisarlo
+        entraron += 1
+    for m, malos in rechazados:
+        print("  ✗ %s no entra: %s" % (m, "; ".join(dict.fromkeys(malos))))
+    print("Consejos: %d entraron, %d sin cambios, %d rechazados%s" % (entraron, igual, len(rechazados), " ✗" if rechazados else " ✓"))
+    return 1 if rechazados else 0
+
+
 def cmd_consejos(a):
     radar, _ = cargar()
     estado = consejos_estado(radar)
@@ -1760,60 +1906,22 @@ def cmd_consejos(a):
         print("  guía cambiada: «%s — %s» cambió el %s y los resúmenes de %s son anteriores: rehacerlos con --todo" % (prov, titulo, cambio, prov))
     for nombre, v, vig in skills_de_prompting_viejas(radar):
         print("  skill vieja: %s es de la versión %s y la vigente es %s: actualizala o apagala (regla 19)" % (nombre, v, vig))
-    if not a.pedido:
+    if a.traer:
+        return traer_consejos(Path(a.traer), [e["modelo"] for e in estado])
+    if not a.armar:
         if faltan or a.todo:
-            print("Para que la IA más barata los escriba: radar.py consejos --pedido pedido-consejos.txt%s" % (" --todo" if a.todo else ""))
+            print("Para que la IA más barata los escriba: radar.py consejos --armar <carpeta nueva>%s" % (" --todo" if a.todo else ""))
         return 0
-    modelos = [e["modelo"] for e in (estado if a.todo else faltan)]
+    pedidos = [x for x in (a.modelos or "").split(",") if x]
+    raros = [x for x in pedidos if x not in {e["modelo"] for e in estado}]
+    if raros:
+        print("No es un modelo vigente: %s" % ", ".join(_limpio(x, 40) for x in raros))
+        return 1
+    modelos = pedidos or [e["modelo"] for e in (estado if a.todo else faltan)]
     if not modelos:
         print("No falta ninguno (con --todo se rehacen todos).")
         return 0
-    carpeta = CONSEJOS_DIR / "_guias"
-    carpeta.mkdir(parents=True, exist_ok=True)
-    for viejo in carpeta.glob("*.md"):   # solo lo que bajó este comando en otra corrida: nunca una guía vieja en el pedido nuevo
-        try:
-            viejo.unlink()
-        except OSError:
-            pass
-    ok, textos, generales = 0, [], {}
-    for gid, g in sorted(((radar.get("fuentes_auto") or {}).get("guias") or {}).items()):
-        if not re.fullmatch(r"[a-z0-9_]{1,40}", str(gid)) or not _url_de_guia_valida(g.get("url")):
-            print("Aviso: la guía %s no tiene un id o una dirección válidos; la salteo." % _limpio(gid, 40))
-            continue
-        try:
-            _, cuerpo = abrir(g["url"], timeout=40)
-            (carpeta / ("%s.md" % gid)).write_bytes(cuerpo[:3000000])
-            textos.append(cuerpo[:3000000].decode("utf-8", "replace"))
-            generales[gid] = g
-            ok += 1
-        except Exception as ex:
-            print("Aviso: no pude bajar la guía %s (%s)." % (gid, type(ex).__name__))
-    if not ok:
-        print("No se pudo bajar ninguna guía: no escribo el pedido (la IA inventaría de memoria). Probá de nuevo con internet.")
-        return 1
-    extras = []
-    for url, nombre in guias_por_modelo(textos):
-        try:
-            _, cuerpo = abrir(url, timeout=40)
-            (carpeta / nombre).write_bytes(cuerpo[:3000000])
-            extras.append((url, nombre))
-        except Exception as ex:
-            print("Aviso: no pude bajar %s (%s)." % (url, type(ex).__name__))
-    ruta = Path(a.pedido)
-    try:
-        mostrar = os.path.relpath(str(carpeta))
-        if mostrar.startswith(".."):
-            mostrar = str(carpeta)
-    except ValueError:
-        mostrar = str(carpeta)
-    sin_bajar = len((radar.get("fuentes_auto") or {}).get("guias") or {}) - len(generales)
-    ruta.write_text(texto_pedido_consejos(dict(radar, fuentes_auto={"guias": generales}), modelos, mostrar, extras), encoding="utf-8")
-    print("Listo: %d guías bajadas en %s y el pedido para %d modelo(s) en %s." % (ok + len(extras), carpeta, len(modelos), ruta))
-    if sin_bajar:
-        print("OJO: %d guía(s) general(es) no se pudieron bajar y no están en el pedido; los resúmenes pueden quedar incompletos." % sin_bajar)
-    print("Siguiente: python3 plugins/metodo/scripts/delegar.py desarrollo . %s --archivo   (elige Codex o Gemini según el cupo; "
-          "si solo queda Claude: un subagente con model haiku y effort low; nunca Opus). Después revisá cada archivo contra su fuente." % ruta)
-    return 0
+    return armar_consejos(radar, modelos, Path(a.armar))
 
 
 def a_json(radar):
@@ -2485,7 +2593,7 @@ def main(argv=None):
     s = sub.add_parser("comparar"); s.add_argument("a"); s.add_argument("b"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_comparar)
     sub.add_parser("aviso").set_defaults(f=cmd_aviso)
     sub.add_parser("hoy").set_defaults(f=cmd_hoy)
-    s = sub.add_parser("consejos"); s.add_argument("--pedido"); s.add_argument("--todo", action="store_true"); s.set_defaults(f=cmd_consejos)
+    s = sub.add_parser("consejos"); s.add_argument("--armar", metavar="CARPETA"); s.add_argument("--modelos", help="solo estos, separados por coma"); s.add_argument("--traer", metavar="CARPETA"); s.add_argument("--todo", action="store_true"); s.set_defaults(f=cmd_consejos)
     sub.add_parser("recordar").set_defaults(f=cmd_recordar)
     s = sub.add_parser("ruteo"); s.add_argument("tarea", nargs="*"); s.add_argument("--sensible", action="store_true")
     s.add_argument("--json", action="store_true"); s.add_argument("--si", type=int, default=None)

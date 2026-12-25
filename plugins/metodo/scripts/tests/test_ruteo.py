@@ -509,7 +509,7 @@ class TestGuiasYConsejos(Base):
         nuevo, motivos = FU.analizar(self.radar(), fuentes_de(guias={"anthropic_prompting": "bbbb"}))
         self.assertTrue(any("Cambió la guía oficial" in m and "Anthropic" in m for m in motivos), motivos)
         ultimo = motivos[-1]
-        for esperado in ("radar.py consejos --pedido", "delegar.py desarrollo", "haiku", "effort low", "nunca Opus"):
+        for esperado in ("radar.py consejos --armar", "delegar.py desarrollo", "--traer", "haiku", "effort low", "nunca Opus"):
             self.assertIn(esperado, ultimo)
         self.assertEqual(nuevo["fuentes_auto"]["guias"]["anthropic_prompting"]["hash"], "bbbb")
 
@@ -563,29 +563,52 @@ class TestGuiasYConsejos(Base):
         self.assertIn(("codex:gpt-5-4-prompting", "5.4", "6.1"), viejas)
         self.assertNotIn("claude-5-5-prompting", [x[0] for x in viejas])
 
-    def test_pedido_de_consejos_baja_las_guias_y_no_usa_ia(self):
-        carpeta = self.tmp / "consejos"
-        guia = "# Guía\n" + "texto de la guía " * 40
-        pedidos = []
-        antes, antes_dir = R.abrir, R.CONSEJOS_DIR
-        R.abrir = lambda url, **k: pedidos.append(url) or (200, guia.encode())
-        R.CONSEJOS_DIR = carpeta
-        yaml_falso = radar_con_versiones()
-        yaml_falso["fuentes_auto"]["guias"] = self.guias()
-        cargar = R.cargar
-        R.cargar = lambda: (yaml_falso, "plugin")
+    def test_armar_consejos_baja_la_pagina_de_cada_modelo_y_no_usa_ia(self):
+        propia = "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5.md"
+        self.assertEqual(R.paginas_del_modelo("claude-haiku-5-5")[0], propia)
+        self.assertEqual(R.paginas_del_modelo("gemini-3.8-flash"), ["https://aistudio.google.com/docs/%s.md" % x for x in ("whats-new-gemini-3.8-flash", "whats-new-gemini-3.8", "models/gemini-3.8-flash")])
+        self.assertEqual(R.paginas_del_modelo("gpt-6.3-astra"), ["https://developers.openai.com/api/docs/%s.md" % x for x in ("guides/latest-model/gpt-6.3-astra", "guides/latest-model/gpt-6.3", "models/gpt-6.3-astra")])
+        self.assertEqual(R.paginas_del_modelo("../x"), [])
+        radar = radar_con_versiones()
+        radar["fuentes_auto"]["guias"] = dict(self.guias(), claude_code_hooks={"proveedor": "Anthropic", "titulo": "Hooks", "url": "https://code.claude.com/x.md"})
+        pedidos, destino, consejos = [], self.tmp / "trabajo", self.tmp / "consejos"
+        antes = (R.abrir, R.CONSEJOS_DIR, R.cargar)
+        R.abrir = lambda url, **k: pedidos.append(url) or (200, b"# Guia\n" + b"usa effort medium " * 40)
+        R.CONSEJOS_DIR, R.cargar = consejos, (lambda: (radar, "plugin"))
         try:
-            salida_pedido = self.tmp / "pedido.txt"
-            codigo, salida = self.correr("consejos", "--pedido", str(salida_pedido))
+            codigo, salida = self.correr("consejos", "--armar", str(destino))
+            otra_vez, _ = self.correr("consejos", "--armar", str(destino))
         finally:
-            R.abrir, R.CONSEJOS_DIR, R.cargar = antes, antes_dir, cargar
-        self.assertEqual(codigo, 0)
-        self.assertEqual(pedidos, ["https://platform.claude.com/p.md"])
-        self.assertTrue((carpeta / "_guias" / "anthropic_prompting.md").is_file())
-        texto = salida_pedido.read_text(encoding="utf-8")
-        for esperado in ("claude-haiku-5-5.md", "Fuente:", "máximo 10 líneas", "sin inventar", "no uses internet"):
+            R.abrir, R.CONSEJOS_DIR, R.cargar = antes
+        self.assertEqual((codigo, otra_vez), (0, 1))                      # no pisa una carpeta con cosas
+        self.assertIn("https://platform.claude.com/p.md", pedidos)
+        self.assertIn(propia, pedidos)                                    # la de CÓMO PEDIRLE, no solo la de migración
+        self.assertFalse([u for u in pedidos if "code.claude.com" in u])
+        self.assertNotIn("claude_code_hooks", salida)                     # no es de un modelo: ni se baja ni ensucia con un aviso
+        texto = (destino / "pedido.txt").read_text(encoding="utf-8")
+        for esperado in ("consejos/claude-haiku-5-5.md", propia, "Fuente:", "de 3 a 10 líneas", "sin inventar", "no uses internet"):
             self.assertIn(esperado, texto)
-        self.assertIn("nunca Opus", salida)
+
+    def test_traer_consejos_solo_deja_entrar_lo_que_figura_en_las_guias(self):
+        destino, consejos = self.tmp / "trabajo", self.tmp / "consejos"
+        for c in (destino / "guias", destino / "consejos", consejos):
+            c.mkdir(parents=True)
+        (destino / "guias" / "g.md").write_text("Use `output_config.effort` at medium.", encoding="utf-8")
+        cab = "Fuente: https://platform.claude.com/p.md (consultada 2026-12-25)\n"
+        bueno, vacio = cab + "- Usá `output_config.effort` en medium.\n", cab + R.SIN_CONSEJOS + "\n"
+        casos = {"bueno": bueno, "inventado": cab + "- Usá `turbo_mode_9000`.\n", "vaciado": vacio, "sin-fuente": "- hola\n",
+                 "otra-fuente": bueno.replace("platform.claude.com", "evil.example"), "largo": cab + "- a\n" * 11}
+        for m, texto in casos.items():
+            (destino / "consejos" / (m + ".md")).write_text(texto, encoding="utf-8")
+        (consejos / "vaciado.md").write_text(cab + "- algo útil que ya estaba\n", encoding="utf-8")
+        antes, R.CONSEJOS_DIR = R.CONSEJOS_DIR, consejos
+        try:
+            self.assertEqual(R.traer_consejos(destino, sorted(casos)), 1)
+        finally:
+            R.CONSEJOS_DIR = antes
+        self.assertEqual(sorted(x.name for x in consejos.iterdir()), ["bueno.md", "vaciado.md"])
+        self.assertIn("algo útil", (consejos / "vaciado.md").read_text(encoding="utf-8"))
+        self.assertNotIn("`", (consejos / "bueno.md").read_text(encoding="utf-8"))
 
     def test_los_consejos_reales_cumplen_el_formato(self):
         radar = R.leer_yaml(YAML_REAL)
@@ -662,8 +685,8 @@ class TestSegundaRevision(Base):
         antes = (R.abrir, R.CONSEJOS_DIR, R.cargar)
         R.abrir, R.CONSEJOS_DIR, R.cargar = abrir_falso, carpeta, (lambda: (radar, "plugin"))
         try:
-            pedido = self.tmp / "pedido.txt"
-            codigo, salida = self.correr("consejos", "--pedido", str(pedido))
+            pedido = self.tmp / "trabajo" / "pedido.txt"
+            codigo, salida = self.correr("consejos", "--armar", str(pedido.parent))
         finally:
             R.abrir, R.CONSEJOS_DIR, R.cargar = antes
         return codigo, salida, pedido, carpeta
@@ -677,14 +700,11 @@ class TestSegundaRevision(Base):
         self.assertEqual((codigo, pedidos, pedido.exists()), (1, [], False))
         self.assertIn("no escribo el pedido", salida)
 
-    def test_si_falla_una_guia_el_pedido_no_la_lista_y_la_carpeta_se_limpia(self):
+    def test_si_falla_una_guia_el_pedido_no_la_lista_y_lo_dice(self):
         radar = radar_con_versiones()
         radar["fuentes_auto"]["guias"] = {
             "a_uno": {"proveedor": "Anthropic", "titulo": "Uno", "url": "https://platform.claude.com/uno.md"},
             "a_dos": {"proveedor": "Anthropic", "titulo": "Dos", "url": "https://platform.claude.com/dos.md"}}
-        carpeta = self.tmp / "consejos" / "_guias"
-        carpeta.mkdir(parents=True)
-        (carpeta / "vieja.md").write_text("guía de otra corrida", encoding="utf-8")
 
         def abrir(url, **k):
             if url.endswith("dos.md"):
@@ -692,7 +712,6 @@ class TestSegundaRevision(Base):
             return 200, ("texto " * 200).encode()
         codigo, salida, pedido, _ = self.correr_consejos(radar, abrir)
         self.assertEqual(codigo, 0)
-        self.assertFalse((carpeta / "vieja.md").exists())
         texto = pedido.read_text(encoding="utf-8")
         self.assertIn("a_uno.md", texto)
         self.assertNotIn("a_dos.md", texto)

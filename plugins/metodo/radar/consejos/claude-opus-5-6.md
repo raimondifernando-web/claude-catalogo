@@ -1,8 +1,11 @@
-Fuente: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6.md (consultada 2026-12-22)
-- Conservá los prompts de Opus 5.5 y tocá solo donde veas una conducta nueva. Cambiá el system prompt solo en conversaciones nuevas: editarlo a mitad da error 400.
-- Arrancá en effort medium (default) y probá tus niveles: un mismo nivel no piensa lo mismo que en 5.5.
-- Escribe más corto: para trabajo detallado (legal, informes completos) pedí que no omita puntos; no lo pongas por defecto, alarga y encarece.
-- Fuera de código puede leer de más: pedile salidas de herramientas chicas y búsquedas acotadas.
-- Puede usar herramientas antes de contar el plan: si lo querés primero, pedí una o dos frases de plan y avisos en cada parte grande.
-- Si frena a preguntar de más, decí cuándo seguir y cuándo consultar; lo que deba cumplirse siempre, controlalo además en la aplicación.
-- API: pide retención de datos de 30 días (salvo ZDR habilitado), y puede terminar con stop_reason schema_enforcement_failed en salidas estructuradas.
+Fuente: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6.md (consultada 2026-12-25)
+- Mantené tus prompts de Opus 5.5 y ajustá solo conductas que veas. Quitá reglas viejas que recorten gramática para que escriba claro; si entrega visuales simples (web, gráficos, 3D), sumá «Make visuals look better.» en el mensaje de usuario.
+- Escribe más breve que Opus 5.5: en revisiones detalladas (como legales), agregá que no se fije tope de extensión ni omita puntos porque el lector no releerá fuentes (no lo pongas por defecto: encarece 15-25 %).
+- Fuera de código puede investigar de más: sumá al inicio del prompt de sistema usar búsquedas acotadas, salidas chicas y ampliar solo si falla. En estimaciones de tiempo, aclará si el trabajo lo harán personas (si no, asume que lo hace él).
+- Si llama herramientas antes de contar el plan, pedile decir en 1-2 frases qué hará y dar avisos breves en cada etapa nueva o paso lento. Para mostrar avisos largos, usá thinking: {"type": "adaptive", "display": "updates"}.
+- Si pregunta demasiado o frena por avisos de otros agentes, pedile tratar advertencias ajenas como puntos a chequear (no reglas), terminar lo pedido y consultar solo ante daños graves. Lo obligatorio aseguralo además en tu app.
+- Ajustes puntuales: para límites estrictos de palabras pedile apuntar al 70 %; si falla números sueltos en low/medium, pedile calcular paso a paso; si un comando tarda >15 s, mandale un mensaje de sistema pidiendo paralelizar sin riesgo.
+- Si un filtro corta su respuesta y seguís la charla, puede decir que fue un error: avisale en un mensaje de usuario que fue un control automático de seguridad, que lo asuma correcto y no repita ni especule sobre el motivo.
+- Esfuerzo (output_config.effort): empezá en medium (default) y probá hasta low (no piensan igual que en 5.5). Poné max_tokens en 128.000 con streaming en código, y >=16.000 en compaction (>=64.000 en xhigh/max).
+- API: exige retención de 30 días (error 400/403 sin ZDR habilitado). Dan error 400 editar system, tools o turnos previos con bloques thinking, disabled/between_tools, budget_tokens, prefill y tool_choice any/tool.
+- API: quitá temperature, top_p, top_k, nullable en esquemas y computer_20251124 (usar computer_toolset_20260801). Manejá schema_enforcement_failed y stop_reason: "refusal" (evitá pedir razonamiento escrito); lotes <=128.000 tokens.

@@ -1,5 +1,15 @@
 # metodo — qué cambia para vos
 
+## 0.96.0 — 2026-12-25
+**Claude encuentra más seguido la skill que sirve, y las skills avisan cuando usan algo que se apagó.** Llega solo con el paquete.
+- **Qué faltaba:** cuando hay muchas skills instaladas, Claude ve la explicación de unas pocas; del resto ve el nombre. Por eso hacía a mano cosas para las que ya tenía una skill.
+- **Qué cambia al pedir algo:** antes de empezar, Claude recibe hasta cuatro skills o ayudantes que podrían servir, con una línea de para qué es cada uno, y elige. Antes recibía un solo nombre, muchas veces equivocado.
+- **Los ayudantes también:** cuando Claude reparte trabajo, cada ayudante recibe la skill de su tarea. Antes no se enteraba de que existían.
+- **Medido:** en 38 pedidos de prueba, Claude Sonnet abrió la correcta en 22; antes, en 11. En 26 pedidos reales que nadie había mirado, 5 contra 2: mejora, pero con tan pocos casos puede ser azar. Falta camino.
+- **Resúmenes de cómo pedirle a cada IA, rehechos** para los modelos vigentes de Claude, OpenAI y Google. Ahora salen de la página donde cada empresa explica cómo pedirle a ese modelo, no solo de la que explica cómo cambiarse. Un control sin IA rechaza el resumen que nombra algo que no está en la guía.
+- **Programa nuevo que revisa tus skills y ayudantes:** `piezas-al-dia.py` lee las páginas oficiales donde las tres empresas anuncian qué modelos se apagan y busca quién los usa. No usa IA y no gasta saldo. Por ahora corre cuando se lo pedís a Claude («¿mis skills están al día?»); no corre solo.
+- **Qué toca y qué no:** si se lo pedís, cambia skills tuyas cuando hay un único reemplazo oficial, guarda una copia y se puede deshacer. Las de otros autores no las toca: te avisa.
+
 ## 0.95.0 — 2026-12-24
 **Para programar, el radar elige con mediciones del día.** Llega solo con el paquete.
 - **Qué faltaba:** el orden de las IA se escribía a mano y comparaba puntajes a esfuerzo máximo, aunque después se trabaja a esfuerzo medio o alto.

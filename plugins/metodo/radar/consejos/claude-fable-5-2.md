@@ -1,11 +1,11 @@
-Fuente: https://platform.claude.com/docs/en/models/fable-5-2/migration-guide.md (consultada 2026-11-17)
-- Usá el ID claude-fable-5-2. claude-mythos-5-2 tiene las mismas capacidades, pero solo para organizaciones verificadas.
-- El pensamiento adaptativo siempre está activo: disabled y budget_tokens dan error 400. El effort (cinco niveles, default high; en Opus 5.5 era medium) marca la profundidad: fijalo explícito y rehacé tu prueba de niveles.
-- Una línea del prompt como «respondé directo sin deliberar» no lo frena con effort medium o más: sacala y bajá el effort. Como piensa igual, un max_tokens chico puede dejarlo sin lugar para el texto: subilo o bajá el effort.
-- Con xhigh o max puede lanzar subagentes para revisar su propio trabajo, y eso puede ser buena parte del costo: ponele expectativas en el prompt.
-- tool_choice any o tool da error 400: usá auto. Tampoco prefill ni temperature, top_p, top_k.
-- Si armás tu propio historial, mantenelo solo para agregar: cambiar system, tools o turnos anteriores y devolver bloques de pensamiento da error 400. Fable 5.1 no lee sus bloques de pensamiento.
-- Exige retención de datos de 30 días: sin eso, cada pedido da error 400 (no sirve con ZDR salvo autorización de Anthropic). No entra en Priority Tier.
-- Cuesta US$8 de entrada y US$40 de salida por millón (Fable 5.1: 10 y 50); lectura de caché US$0,20. Tiene fast mode (speed: "fast") al doble de precio.
-- Tiene límite de uso propio. Un ejecutor Fable 5.2 con la herramienta advisor solo acepta como asesor a Fable 5.2 o Mythos 5.2.
-- Manejá todas las categorías de stop_reason: "refusal"; los fallbacks permitidos son Opus 4.8 y Opus 5, sin los bloques de pensamiento.
+Fuente: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md (consultada 2026-12-25)
+- En tareas largas (más en low/medium) puede frenar antes de terminar: pedile en el prompt de sistema sortear obstáculos comunes y parar solo ante bloqueos reales o pasos riesgosos. Al aprobar, decí la acción exacta, no solo «seguí».
+- Presta atención al dueño del código: si querés que consolide duplicados, sumá «You are the owner and long-term maintainer of this codebase, and its design is up to you.» (sube tokens 70-80 % y hace extras; omitilo si querés cambios mínimos).
+- En turnos largos suele trabajar en silencio: activá display: "updates" (o "summarized") y pedile una línea inicial, avisos breves cada varias herramientas y un cierre autocontenido con lo hallado, lo hecho y lo siguiente.
+- Sigue prohibiciones al pie de la letra («nunca» es absoluto) y acumula cautela en memorias o notas: borrá reglas viejas, listá acciones rutinarias sin aprobación, quitá presupuestos de tokens del texto y sacá reglas rígidas de estilo.
+- En xhigh y max puede crear subagentes para revisar su trabajo y disparar el costo: revisá instrucciones que inviten a delegar y, si abusa, aclará en la herramienta de subagentes cuánto cuesta cada uno y cuándo vale la pena.
+- Para informes o entregas tras tareas largas, pedile escribir para alguien que no vio las herramientas ni archivos: puntos clave al principio, lenguaje simple, oraciones cortas y sin siglas ni términos inventados.
+- Esfuerzo (effort): el default es high (donde está el mayor salto de calidad, ideal para agentes y código duro); low para tareas rápidas o subagentes; medium para trabajo diario; xhigh si medís ganancia; max solo en problemas abiertos.
+- En high piensa incluso ante saludos, y pedirle en el prompt responder sin deliberar no funciona en medium o más: sacá esas frases y bajá el esfuerzo (en beta podés variar el esfuerzo por mensaje). Subí max_tokens si corta sin texto.
+- API: exige retención de 30 días (error 400 sin permiso ZDR). Dan 400 disabled/budget_tokens, prefill, temperature/top_p/top_k, tool_choice any/tool y computer_20251124 (salvo Bedrock; usar computer_toolset_20260801).
+- API: editar system, tools o turnos previos con bloques thinking da error 400. El asesor solo puede ser claude-fable-5-2 o claude-mythos-5-2; con CMEK no admite strict: true ni salidas estructuradas. Manejá stop_reason: "refusal".
