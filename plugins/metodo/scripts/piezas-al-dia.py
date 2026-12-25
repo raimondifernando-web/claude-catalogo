@@ -15,10 +15,12 @@ Qué hace con lo que encuentra:
     cambia, vuelve a revisar; si algo no cierra, deja todo como estaba. Queda en el historial y `deshacer` lo revierte.
   · pieza de un AUTOR EXTERNO → nunca se toca por dentro: avisa para traer la versión nueva o anotar un parche local.
   · lo demás → propuesta, con la cita y el arreglo.
-Una pieza es propia solo si nada dice lo contrario (ORIGEN.txt, licencia de un tercero, enlace a otra carpeta).
+Una pieza es propia SOLO si consta: `piezas-al-dia.py mia <nombre>`, un ORIGEN.txt que lo diga o un CATALOGO.yaml al lado con «origen: propia».
+Sin eso, o con señales de otro autor, no se toca.
 
     piezas-al-dia.py ver [--json] [--raiz DIR]...      muestra; no cambia nada
     piezas-al-dia.py ciclo [--json] [--raiz DIR]...    muestra y aplica lo propio sin riesgo (como mucho 5 por día)
+    piezas-al-dia.py mia <nombre>                      anota que esa skill o ayudante es tuyo (se puede cambiar solo)
     piezas-al-dia.py deshacer <id>                     vuelve atrás un cambio del historial
     piezas-al-dia.py citas                             comprueba en internet que cada cita siga en su guía
 
@@ -41,6 +43,11 @@ FUENTES = {
     "Anthropic": "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
     "OpenAI": "https://developers.openai.com/api/docs/deprecations.md",
     "Google": "https://aistudio.google.com/docs/deprecations.md",
+}
+DE_LA_MARCA = {                # lo único que puede salir de cada página: nombres de modelos de esa marca (una página rota no cambia otra cosa)
+    "Anthropic": re.compile(r"claude-[a-z0-9.-]{2,60}"),
+    "OpenAI": re.compile(r"(gpt|o\d|whisper|tts|codex|dall-e|sora|chatgpt|text-embedding|omni)-[a-z0-9.-]{1,60}"),
+    "Google": re.compile(r"(gemini|gemma|imagen|veo|lyria)-[a-z0-9.-]{1,60}"),
 }
 HOSTS = ("platform.claude.com", "code.claude.com", "developers.openai.com", "aistudio.google.com")
 AVISAR_DIAS = 120               # un apagado se avisa con esta anticipación
@@ -111,7 +118,7 @@ def filas(texto):
         yield [" ".join(html.unescape(re.sub(r"<[^>]+>|~~|\*\*", "", c)).split()) for c in celdas]
 
 
-def leer_retiros(texto):
+def leer_retiros(texto, marca):
     """{id: {"fecha": AAAA-MM-DD, "reemplazos": [ids]}} de una página oficial de retiros."""
     out, col = {}, {}
     ids = lambda c: re.findall(r"`([a-z][a-z0-9]*(?:[.-][a-z0-9]+)+)`", c) or ([c] if re.fullmatch(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+", c) else [])
@@ -134,10 +141,12 @@ def leer_retiros(texto):
         if not cuando:
             continue
         for x in ids(f[col["modelo"]]):
+            if not DE_LA_MARCA[marca].fullmatch(x):
+                continue
             v = out.setdefault(x, {"fecha": cuando, "reemplazos": []})
             v["fecha"] = cuando
             if "reemplazo" in col:
-                v["reemplazos"] = [r for r in dict.fromkeys(ids(f[col["reemplazo"]])) if r != x] or v["reemplazos"]
+                v["reemplazos"] = [r for r in dict.fromkeys(ids(f[col["reemplazo"]])) if r != x and DE_LA_MARCA[marca].fullmatch(r)] or v["reemplazos"]
     return out
 
 
@@ -149,7 +158,7 @@ def retiros(red=True):
         c = cache.get(marca) or {}
         if red and c.get("dia") != hoy().isoformat():
             try:
-                r = leer_retiros(bajar(url))
+                r = leer_retiros(bajar(url), marca)
                 if len(r) >= max(3, len(c.get("modelos") or {}) // 2):      # si la página cambió de forma, no se pierde lo bueno
                     cache[marca] = {"dia": hoy().isoformat(), "modelos": r}
                     cambio = True
@@ -203,32 +212,36 @@ def piezas(raices):
                     yield "agente " + f[:-3], os.path.join(c, f), [os.path.join(c, f)]
 
 
+def propias():
+    try:
+        with open(estado("propias.txt"), encoding="utf-8") as f:
+            return [x.strip() for x in f if x.strip()]
+    except OSError:
+        return []
+
+
 def es_propia(ruta):
+    """Solo si consta. Una skill copiada de afuera sin licencia ni origen no se distingue de una tuya mirándola."""
     if os.path.islink(ruta):
         return False
-    n = os.path.basename(ruta)
-    for arriba in (os.path.dirname(os.path.dirname(ruta)), os.path.dirname(os.path.dirname(os.path.dirname(ruta)))):
-        try:                                  # un manifiesto CATALOGO.yaml al lado dice de quién es cada pieza
-            with open(os.path.join(arriba, "CATALOGO.yaml"), encoding="utf-8") as f:
-                if re.search(r"^\s*%s:.*origen: *[\"']?(github|npm|https?):" % re.escape(re.sub(r"\.md$", "", n)), f.read(), re.M):
-                    return False
-        except (OSError, UnicodeDecodeError):
-            pass
+    nombre = re.sub(r"\.md$", "", os.path.basename(ruta))
+    consta = nombre in propias()
     if os.path.isdir(ruta):
         try:
             with open(os.path.join(ruta, "ORIGEN.txt"), encoding="utf-8", errors="replace") as f:
-                return bool(re.match(r"origen:\s*(propi[ao]|local)\b", f.read(300), re.I))
+                return bool(re.match(r"origen:\s*(propi[ao]|local)\b", f.read(300), re.I))     # el origen escrito manda
         except OSError:
             pass
-        if any(x.upper().startswith(("LICENSE", "LICENCIA", "NOTICE", "COPYING")) for x in os.listdir(ruta)):
-            return False
-        ruta = os.path.join(ruta, "SKILL.md")
-    try:
-        with open(ruta, encoding="utf-8", errors="replace") as f:
-            m = re.match(r"---\n(.*?)\n---", f.read(20000), re.S)
-    except OSError:
-        return False
-    return not (m and re.search(r"^\s*(license|author|source|homepage|repository|origen):", m.group(1), re.M | re.I))
+    arriba = os.path.dirname(os.path.dirname(ruta))
+    for d in (arriba, os.path.dirname(arriba)):
+        try:
+            with open(os.path.join(d, "CATALOGO.yaml"), encoding="utf-8") as f:
+                m = re.search(r"^\s*%s:.*?origen: *[\"']?(\w+)" % re.escape(nombre), f.read(), re.M)
+        except (OSError, UnicodeDecodeError):
+            continue
+        if m:
+            return m.group(1).lower() == "propia"
+    return consta
 
 
 def lineas_de_uso(ruta, texto):
@@ -273,7 +286,7 @@ def revisar(raices, mapa, reglas):
             for n, l in uso:
                 for m in TOKEN.finditer(l):
                     # entre comillas, o después de = : --model; suelto en una frase no es un uso
-                    antes = l[:m.start()]
+                    antes = l[max(0, m.start() - 20):m.start()]
                     if m.group(0) in mapa and re.search(r"""["'`]$|[=:]\s*$|--?m(odel)?[ =]$""", antes) and mapa[m.group(0)]["fecha"] <= limite:
                         vistos.setdefault(m.group(0), []).append(n)
             for x, ns in vistos.items():
@@ -295,14 +308,19 @@ def revisar(raices, mapa, reglas):
     return out
 
 
+def nombre_limpio(texto):
+    """El nombre de una carpeta o archivo ajeno lo lee Claude: sin símbolos ni saltos y corto."""
+    return re.sub(r"[^\w.:/-]+", " ", texto, flags=re.UNICODE).strip()[:60]
+
+
 def titulo(h):
-    donde = "%s (%s, línea %s)" % (h["pieza"], os.path.basename(h["archivo"]), ", ".join(map(str, h["lineas"][:3])))
+    donde = "%s (%s, línea %s)" % (nombre_limpio(h["pieza"]), nombre_limpio(os.path.basename(h["archivo"])), ", ".join(map(str, h["lineas"][:3])))
     if h["tipo"] == "retiro":
         que = "usa %s, que %s el %s" % (h["modelo"], "dejó de andar" if h["muerto"] else "se apaga", h["fecha"])
         sale = "pasar a %s" % (h["nuevo"] or " o ".join(h["opciones"]) or "otro modelo (la marca no nombra reemplazo)")
     else:
         que, sale = h["que"], h["arreglo"]
-    return "%s %s → %s%s" % (donde, que, sale, "" if h["propia"] else " · es de un autor externo: traer su versión nueva o anotar un parche local, sin editar adentro")
+    return "%s %s → %s%s" % (donde, que, sale, "" if h["propia"] else " · no figura como tuya: si es de otro autor, traer su versión nueva o anotar un parche local; si es tuya, `piezas-al-dia.py mia <nombre>`")
 
 
 # ---------------------------------------------------------------- cambios solos
@@ -397,12 +415,20 @@ def citas(reglas):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("orden", choices=("ver", "ciclo", "deshacer", "citas"))
+    ap.add_argument("orden", choices=("ver", "ciclo", "mia", "deshacer", "citas"))
     ap.add_argument("id", nargs="?")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--raiz", action="append", help="carpeta con skills/ y agents/ (se puede repetir; por defecto, tu configuración)")
     ap.add_argument("--sin-red", action="store_true")
     a = ap.parse_args(argv)
+    if a.orden == "mia":
+        if not re.fullmatch(r"[\w.-]{1,80}", a.id or ""):
+            print("Decime el nombre de la skill o del ayudante, tal cual figura en su carpeta ✗")
+            return 1
+        lista = sorted(set(propias()) | {a.id})
+        escribir(estado("propias.txt"), ("\n".join(lista) + "\n").encode("utf-8"))
+        print("Anotada como tuya: %s ✓" % a.id)
+        return 0
     if a.orden == "deshacer":
         return deshacer(a.id or "")
     reglas = (leer_json(PRACTICAS, {}) or {}).get("reglas") or []

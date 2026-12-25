@@ -8,7 +8,7 @@
 - **Medido:** en 38 pedidos de prueba, Claude Sonnet abrió la correcta en 22; antes, en 11. En 26 pedidos reales que nadie había mirado, 5 contra 2: mejora, pero con tan pocos casos puede ser azar. Falta camino.
 - **Resúmenes de cómo pedirle a cada IA, rehechos** para los modelos vigentes de Claude, OpenAI y Google. Ahora salen de la página donde cada empresa explica cómo pedirle a ese modelo, no solo de la que explica cómo cambiarse. Un control sin IA rechaza el resumen que nombra algo que no está en la guía.
 - **Programa nuevo que revisa tus skills y ayudantes:** `piezas-al-dia.py` lee las páginas oficiales donde las tres empresas anuncian qué modelos se apagan y busca quién los usa. No usa IA y no gasta saldo. Por ahora corre cuando se lo pedís a Claude («¿mis skills están al día?»); no corre solo.
-- **Qué toca y qué no:** si se lo pedís, cambia skills tuyas cuando hay un único reemplazo oficial, guarda una copia y se puede deshacer. Las de otros autores no las toca: te avisa.
+- **Qué toca y qué no:** solo las skills que le dijiste a Claude que son tuyas, si se lo pedís y si hay un único reemplazo oficial. Guarda una copia y se puede deshacer. Las demás no las toca: te avisa.
 
 ## 0.95.0 — 2026-12-24
 **Para programar, el radar elige con mediciones del día.** Llega solo con el paquete.

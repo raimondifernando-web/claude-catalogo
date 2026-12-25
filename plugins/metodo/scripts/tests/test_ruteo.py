@@ -575,6 +575,8 @@ class TestGuiasYConsejos(Base):
         antes = (R.abrir, R.CONSEJOS_DIR, R.cargar)
         R.abrir = lambda url, **k: pedidos.append(url) or (200, b"# Guia\n" + b"usa effort medium " * 40)
         R.CONSEJOS_DIR, R.cargar = consejos, (lambda: (radar, "plugin"))
+        huellas, R._archivo_de_huellas = R._archivo_de_huellas, (lambda: self.tmp / "afuera" / "h.json")
+        self.addCleanup(setattr, R, "_archivo_de_huellas", huellas)
         try:
             codigo, salida = self.correr("consejos", "--armar", str(destino))
             otra_vez, _ = self.correr("consejos", "--armar", str(destino))
@@ -601,11 +603,17 @@ class TestGuiasYConsejos(Base):
         for m, texto in casos.items():
             (destino / "consejos" / (m + ".md")).write_text(texto, encoding="utf-8")
         (consejos / "vaciado.md").write_text(cab + "- algo útil que ya estaba\n", encoding="utf-8")
-        antes, R.CONSEJOS_DIR = R.CONSEJOS_DIR, consejos
+        antes, huellas, R.CONSEJOS_DIR = R.CONSEJOS_DIR, R._archivo_de_huellas, consejos
+        R._archivo_de_huellas = lambda: self.tmp / "afuera" / "h.json"
         try:
+            self.assertEqual(R.traer_consejos(destino, sorted(casos)), 1)          # sin la huella de lo bajado, no entra nada
+            self.assertEqual([x.name for x in consejos.iterdir()], ["vaciado.md"])
+            R.escribir_huella_de_guias(destino)
             self.assertEqual(R.traer_consejos(destino, sorted(casos)), 1)
+            (destino / "guias" / "g.md").write_text("ahora dice turbo_mode_9000", encoding="utf-8")
+            self.assertEqual(R.traer_consejos(destino, ["inventado"]), 1)
         finally:
-            R.CONSEJOS_DIR = antes
+            R.CONSEJOS_DIR, R._archivo_de_huellas = antes, huellas
         self.assertEqual(sorted(x.name for x in consejos.iterdir()), ["bueno.md", "vaciado.md"])
         self.assertIn("algo útil", (consejos / "vaciado.md").read_text(encoding="utf-8"))
         self.assertNotIn("`", (consejos / "bueno.md").read_text(encoding="utf-8"))
@@ -684,6 +692,8 @@ class TestSegundaRevision(Base):
         carpeta = self.tmp / "consejos"
         antes = (R.abrir, R.CONSEJOS_DIR, R.cargar)
         R.abrir, R.CONSEJOS_DIR, R.cargar = abrir_falso, carpeta, (lambda: (radar, "plugin"))
+        huellas, R._archivo_de_huellas = R._archivo_de_huellas, (lambda: self.tmp / "afuera" / "h.json")
+        self.addCleanup(setattr, R, "_archivo_de_huellas", huellas)
         try:
             pedido = self.tmp / "trabajo" / "pedido.txt"
             codigo, salida = self.correr("consejos", "--armar", str(pedido.parent))

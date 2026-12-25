@@ -1826,6 +1826,7 @@ def armar_consejos(radar, modelos, carpeta):
         if actual.is_file():
             (carpeta / "consejos" / actual.name).write_bytes(actual.read_bytes())
     (carpeta / "pedido.txt").write_text(texto_pedido_consejos(modelos, generales, propias), encoding="utf-8")
+    escribir_huella_de_guias(carpeta)
     for orden in (["init", "-q"], ["add", "-A"], ["-c", "user.name=radar", "-c", "user.email=radar@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "guias"]):
         r = subprocess.run(["git", "-C", str(carpeta), "-c", "core.hooksPath=/dev/null"] + orden, capture_output=True, text=True)
         if r.returncode:
@@ -1840,6 +1841,22 @@ def armar_consejos(radar, modelos, carpeta):
     print("Siguiente: python3 %s desarrollo %s %s --archivo   (elige Codex o Gemini según el cupo). Después: radar.py consejos --traer %s" % (
         AQUI / "delegar.py", carpeta, carpeta / "pedido.txt", carpeta))
     return 0
+
+
+def _huella_de_guias(carpeta):
+    import hashlib
+    return {g.name: hashlib.sha256(g.read_bytes()).hexdigest() for g in sorted((carpeta / "guias").glob("*")) if g.is_file() and not g.is_symlink()}
+
+
+def _archivo_de_huellas():
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "metodo" / "radar" / "guias-armadas.json"
+
+
+def escribir_huella_de_guias(carpeta):
+    """La otra IA trabaja en la misma carpeta que las guías: lo bajado se anota AFUERA para saber después si alguien lo tocó."""
+    ruta = _archivo_de_huellas()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps({"carpeta": str(carpeta.resolve()), "guias": _huella_de_guias(carpeta)}), encoding="utf-8")
 
 
 def revisar_consejo(texto, guias_planas):
@@ -1868,6 +1885,13 @@ def traer_consejos(carpeta, modelos):
     guias = " ".join(g.read_text(encoding="utf-8", errors="replace").lower() for g in sorted((carpeta / "guias").glob("*.md")))
     if not guias:
         print("No hay guías en %s: armala con --armar." % carpeta)
+        return 1
+    try:
+        anotado = json.loads(_archivo_de_huellas().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        anotado = {}
+    if anotado.get("carpeta") != str(carpeta.resolve()) or anotado.get("guias") != _huella_de_guias(carpeta):
+        print("Las guías de esa carpeta no son las que se bajaron (o no la armó este programa): no traigo nada ✗")
         return 1
     entraron = igual = 0
     rechazados = []

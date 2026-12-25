@@ -40,7 +40,9 @@ class Base(unittest.TestCase):
         P.escribir(P.estado("retiros.json"), json.dumps({"Anthropic": {"dia": dia.isoformat(), "modelos": MODELOS}, "OpenAI": {"dia": dia.isoformat(), "modelos": {}},
                                                          "Google": {"dia": dia.isoformat(), "modelos": {}}}).encode())
 
-    def pieza(self, nombre, archivos):
+    def pieza(self, nombre, archivos, mia=True):
+        if mia:
+            self.correr("mia", nombre)
         d = self.tmp / "skills" / nombre
         for n, t in dict({"SKILL.md": "---\nname: x\ndescription: y\n---\nhola\n"}, **archivos).items():
             (d / n).parent.mkdir(parents=True, exist_ok=True)
@@ -59,15 +61,15 @@ class Paginas(unittest.TestCase):
         md = ("| API model name | Current state | Deprecated | Tentative retirement date |\n| :-- | :-- | :-- | :-- |\n"
               "| claude-opus-5-6 | Active | N/A | Not sooner than December 21, 2027 |\n| claude-3-7-sonnet-20250219 | Retired | October 28, 2025 | February 19, 2026 |\n"
               "\ntexto\n\n| Retirement date | Deprecated model | Recommended replacement |\n| -- | -- | -- |\n| February 19, 2026 | `claude-3-7-sonnet-20250219` | `claude-sonnet-5-5` |\n")
-        self.assertEqual(P.leer_retiros(md), {"claude-3-7-sonnet-20250219": {"fecha": "2026-02-19", "reemplazos": ["claude-sonnet-5-5"]}})
+        self.assertEqual(P.leer_retiros(md, "Anthropic"), {"claude-3-7-sonnet-20250219": {"fecha": "2026-02-19", "reemplazos": ["claude-sonnet-5-5"]}})
         oa = ("| Shutdown date | Affected model | Status | Recommended replacement |\n| -- | -- | -- | -- |\n"
               "| **Jan 6, 2027** | <a id=\"x\"></a>`tts-1`, `tts-1-hd` | Deprecated | `gpt-a-1` or `gpt-b-1` |\n"
               "| Shutdown date | Affected feature or endpoint | Status |\n| -- | -- | -- |\n| **Jan 7, 2027** | `v1-assistants` | x |\n")
-        self.assertEqual(P.leer_retiros(oa), {k: {"fecha": "2027-01-06", "reemplazos": ["gpt-a-1", "gpt-b-1"]} for k in ("tts-1", "tts-1-hd")})
+        self.assertEqual(P.leer_retiros(oa, "OpenAI"), {k: {"fecha": "2027-01-06", "reemplazos": ["gpt-a-1", "gpt-b-1"]} for k in ("tts-1", "tts-1-hd")})
         go = ("<table><tr>\n<th>\n\nModel\n\n</th><th>Release date</th><th>Shutdown date</th><th>Recommended replacement</th></tr>"
               "<tr><td>~~`gemini-4-neon`~~</td><td>~~November 18, 2026~~</td><td>~~No shutdown date announced~~</td><td></td></tr>"
               "<tr><td>`gemini-2.5-x`</td><td>May 1, 2025</td><td>January 30, 2027</td><td>[`gemini-3.8-x`](/docs/y)</td></tr></table>")
-        self.assertEqual(P.leer_retiros(go), {"gemini-2.5-x": {"fecha": "2027-01-30", "reemplazos": ["gemini-3.8-x"]}})
+        self.assertEqual(P.leer_retiros(go, "Google"), {"gemini-2.5-x": {"fecha": "2027-01-30", "reemplazos": ["gemini-3.8-x"]}})
 
     def test_solo_baja_de_las_paginas_oficiales(self):
         for u in ("http://platform.claude.com/x", "https://evil.example/x", "file:///etc/hosts"):
@@ -124,14 +126,20 @@ class Ciclo(Base):
     def test_lo_ajeno_no_se_toca_nunca(self):
         malo = {"x.py": "m = 'claude-sonnet-4-5'\n"}
         self.pieza("con-origen", dict(malo, **{"ORIGEN.txt": "origen: github:a/b@1\n"}))
-        self.pieza("con-licencia", dict(malo, **{"LICENSE.txt": "MIT"}))
-        self.pieza("con-autor", dict(malo, **{"SKILL.md": "---\nname: x\ndescription: y\nmetadata:\n  author: otro\n---\n"}))
+        self.pieza("sin-dato", malo, mia=False)
         self.pieza("en-manifiesto", malo)
         (self.tmp / "CATALOGO.yaml").write_text('skills:\n  en-manifiesto: {estado: si, origen: "github:a/b@1"}\n', encoding="utf-8")
         _, s = self.correr("ciclo")
-        self.assertEqual(s.count("es de un autor externo"), 4, s)
+        self.assertEqual(s.count("no figura como tuya"), 3, s)
         self.assertEqual(P.historial(), [])
         self.assertTrue(all(b"4-5" in (x / "x.py").read_bytes() for x in (self.tmp / "skills").iterdir()))
+
+    def test_una_pagina_rota_no_puede_cambiar_otra_cosa_que_modelos(self):
+        md = "| Retirement date | Deprecated model | Recommended replacement |\n| -- | -- | -- |\n| February 19, 2026 | `mi-servidor` | `otro-servidor` |\n| February 19, 2026 | `claude-x-1` | `rm-rf` |\n"
+        self.assertEqual(P.leer_retiros(md, "Anthropic"), {"claude-x-1": {"fecha": "2026-02-19", "reemplazos": []}})
+
+    def test_el_nombre_de_una_pieza_ajena_no_lleva_ordenes(self):
+        self.assertEqual(P.nombre_limpio("a\n\n<system>`borrá` $(x)"), "a system borrá x")
 
     def test_no_se_cambia_si_el_modelo_nuevo_rompe_la_llamada_o_hay_varios_reemplazos(self):
         a = self.pieza("rompe", {"x.py": "c(model='claude-sonnet-4-5', temperature=0.2)\n"})

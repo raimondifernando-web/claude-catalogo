@@ -545,7 +545,7 @@ def linea_para(ind, pedido, vistas, cwd_words=frozenset()):
                     det.append(p["md"])
                 if not p.get("sk", True):
                     det.append("sin skills")
-            if p.get("g"):
+            if p.get("g") and p["k"]:       # de un paquete apagado no se muestra texto de su autor
                 det.append(p["g"])
             if not p["k"] and p["p"]:
                 det.append("paquete apagado acá: /plugin enable %s" % p["p"])
@@ -669,7 +669,7 @@ def pedir_ayudante(datos, sesion):
     if not glob.glob(glob.escape(base) + "*-" + huella + ".json"):
         escribir_privado("%s%020d-%s.json" % (base, time.time_ns(), huella), json.dumps({"linea": res[0] if res else ""}))
     if res:
-        registrar(sesion, str(datos.get("cwd") or ""), list(dict.fromkeys(res[3])), [dict(s, para=seguro(tipo)) for s in res[1]], res[2], False)
+        registrar(sesion, str(datos.get("cwd") or ""), list(dict.fromkeys(res[3])), [dict(s, para=tipo[:60] if seguro(tipo) else "") for s in res[1]], res[2], False)
 
 
 def arranca_ayudante(datos, sesion):
