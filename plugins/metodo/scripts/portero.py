@@ -34,14 +34,20 @@ CFG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
 MAPA_DIR = os.path.join(CFG, "mapa")
 MAPA_JSON = os.path.join(MAPA_DIR, "mapa.json")
 INDICE = os.path.join(MAPA_DIR, "portero-indice.json")
-SINONIMOS = os.path.join(MAPA_DIR, "portero-sinonimos.json")
 ESTADO = os.environ.get("PORTERO_ESTADO") or os.path.join(CFG, "state", "portero")
 
-UMBRAL = 5.0          # puntaje de texto mínimo para sugerir una pieza
-MAX_LINEA = 220
+UMBRAL = 2.5          # puntaje mínimo de la mejor pieza para hablar
+RELATIVO = 0.45       # una candidata se muestra si llega a esta parte del puntaje de la mejor
+MAX_SKILLS, MAX_AGENTES, MAX_VECES = 4, 1, 2      # por mensaje, y veces que una misma pieza se muestra en la sesión
+MAX_GLOSA = 80
+MAX_LINEA = 800
+# El tope del listado deja casi todas las skills sin descripción, y la sesión no las mira sola: se le pide que mire y se le muestra qué hacen.
+PEDIDO_DE_MIRAR = ("Antes de hacerlo a mano, mirá tu lista de skills y ayudantes: si una es del oficio de este pedido, abrila con la "
+                   "herramienta Skill. Si ninguna cambia cómo se hace, seguí sin nombrarlas. Para esto: ")
 MIN_PEDIDO = 25
 MAX_LECTURA = 500_000  # tope antes de buscar etiquetas: un pegado enorme no demora el mensaje (B16)
-VERSION_INDICE = 2
+VERSION_INDICE = 3
+RITUALES = {"arrancar", "cerrar", "fable-start", "otra-sesion"}
 
 ETIQUETAS = ("<task-notification", "<command-", "<cross-session-message", "<system-reminder", "<side-sessions-event", "<ci-monitor-event", "<agent-message", "<local-command", "<bash-input", "<bash-stdout")
 
@@ -69,7 +75,20 @@ GENERICAS = {"usar", "uso", "cuando", "when", "use", "user", "para", "this", "th
              "tengo", "tenes", "tiene", "esta", "este", "estos", "estas", "todo", "toda", "todos", "todas", "nuevo",
              "nueva", "otro", "otra", "como", "pero", "porque", "luego", "antes", "despues", "mismo", "misma",
              "cada", "cual", "donde", "quien", "hay", "ser", "son", "fue", "van", "vamos", "sobre", "entre", "momento",
-             "hora", "horas", "dia", "dias", "vez", "veces"}
+             "hora", "horas", "dia", "dias", "vez", "veces"} | set("""
+about aca across agent agente agentes ahora algo all alla also and antes any archivo archivos
+are asi asks based bien build cada cambio cambios can carpeta claude code como con cosa
+cosas create cual cuales cuando dato del desde despues dia dias donde ejemplo entre esta estas
+este esto estos etc favor fer fernando fila file files for from fue hace hacer hacia
+haiku hasta hay hecho help high hora including into its las linea lineas lista listo los
+low luego make mas medium misma mismo momento muy necesito need needs new nombre not nueva
+nuevo onto opus otra otro para parte partes paso pasos pedido pedidos pero poder podes por
+porque project projects proyecto proyectos puedes punto puntos que quien quiero ruteo say says segun ser
+sesion sesiones sin sino sirve skill skills sobre sola solo son sonnet such tambien tarea tareas
+task tasks tech tenes tengo texto that the their them these this those through tiene toda
+todas todo todos tras una unas unos usala usalo usar use used user users using uso
+vamos van veces vez via wants when with work working you your
+""".split())
 
 _PALABRAS_VACIAS = {"de", "la", "el", "los", "las", "un", "una", "unos", "unas", "para", "con", "por", "sin", "sobre",
                     "entre", "tras", "hacia", "desde", "hasta", "del", "al", "que", "como", "cual", "cuales", "the",
@@ -83,64 +102,113 @@ def _normalizar_local(texto):
     return "".join(c for c in nfd if unicodedata.category(c) != "Mn")
 
 
-def _extraer_local(tema):
-    tokens = re.findall(r"[a-z0-9_-]+", _normalizar_local(tema))
-    palabras = [t for t in tokens if len(t) >= 3 and t not in _PALABRAS_VACIAS]
-    if not palabras and tokens:
-        palabras = [t for t in tokens if t not in _PALABRAS_VACIAS]
-    return palabras
-
-
-def _cargar_mapa_py():
-    """normalizar_texto / extraer_palabras_busqueda de mapa.py (plugin metodo, la versión más nueva); sin él, copia local."""
-    try:
-        propio = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa.py")
-        rutas = [propio] if os.path.isfile(propio) else []
-        rutas += glob.glob(os.path.join(CFG, "plugins", "cache", "claude-catalogo", "metodo", "*", "scripts", "mapa.py"))
-
-        def ver(r):
-            m = re.search(r"metodo[/\\](\d+(?:\.\d+)*)[/\\]", r)
-            return tuple(int(x) for x in m.group(1).split(".")) if m else (0,)
-        if rutas:
-            r = rutas[0] if rutas[0] == propio else sorted(rutas, key=ver)[-1]
-            sp = importlib.util.spec_from_file_location("mapa_portero", r)
-            mod = importlib.util.module_from_spec(sp)
-            sp.loader.exec_module(mod)
-            return mod.normalizar_texto, mod.extraer_palabras_busqueda
-    except Exception as e:
-        log_error("cargar mapa.py: %r" % e)
-    return _normalizar_local, _extraer_local
-
-
-normalizar_texto, extraer_palabras_busqueda = _normalizar_local, _extraer_local
-
-
 def raiz(p):
-    """Quita el plural básico para que 'reportes' y 'reporte' coincidan."""
-    return p[:-1] if len(p) > 4 and p.endswith("s") and not p.endswith("ss") else p
+    """Raíz corta, para que 'planificar' y 'planificación', o 'reportes' y 'reporte', coincidan."""
+    for s in ("amientos", "amiento", "aciones", "acion", "iendo", "ando", "arla", "arlo", "ing", "es", "s"):
+        if p.endswith(s) and len(p) - len(s) >= 4:
+            return p[:-len(s)]
+    return p
 
 
 def palabras(texto):
     out = []
-    for p in extraer_palabras_busqueda(texto):
-        for q in re.split(r"[-_]", p):
-            if len(q) >= 3 and q not in GENERICAS and q not in _PALABRAS_VACIAS:
-                out.append(raiz(q))
+    for w in re.findall(r"[a-z0-9]+", _normalizar_local(texto)):
+        if len(w) >= 3 and w not in GENERICAS and w not in _PALABRAS_VACIAS and not w.isdigit():
+            out.append(raiz(w))
     return out
 
 
-# Las descripciones de muchas piezas están en inglés: alias mínimos para los pedidos en castellano (el resto lo aprenden los sinónimos).
-ALIAS = {"mail": ["email"], "correo": ["email"], "presentacion": ["slide", "presentation"], "anuncio": ["ads", "ad"],
-         "planilla": ["spreadsheet", "excel"], "seguridad": ["security"], "informe": ["report"], "diseno": ["design"],
-         "traduccion": ["translation"], "factura": ["invoice"], "vuelo": ["flight"], "mapa": ["map"],
-         "grafico": ["chart"], "reunion": ["meeting"], "contrato": ["contract"], "licitacion": ["tender"]}
+# Las descripciones están en castellano o en inglés: cada renglón es una idea y todas sus formas valen por igual.
+PARES = """
+mail correo email emails newsletter
+presentacion diapositiva slide deck pptx powerpoint
+anuncio pauta campana ads campaign ppc
+planilla excel spreadsheet xlsx
+seguridad vulnerabilidad agujero security vulnerability owasp
+informe reporte report
+diseno disena disenar design ui interfaz pantalla boton visual
+celular movil mobile responsive
+traducir traduccion translation
+factura facturacion invoice billing
+grafico graficos chart graph dataviz visualization
+tablero dashboard panel
+reunion reuniones meeting minuta
+contrato contract clausula nda
+precio precios pricing
+prueba pruebas test tests testing tdd
+error falla fallo bug roto rompe debug debugging diagnosticar traceback
+arreglar arregla corregir fix
+revisar revisa review auditar audita audit
+codigo code
+publicar desplegar deploy deployment hosting launch
+servidor server vps backend
+base datos database sql postgres postgresql
+rendimiento lento lenta velocidad performance slow
+accesibilidad accessibility wcag
+investigar investigacion research
+plan planear planea planificar planning
+criticar critica critique critic
+escribir redactar redacta writing copywriting copy
+humanizar humaniza humanizalo humanize
+buscador posicionamiento seo
+tienda ecommerce shop shopify
+cliente clientes customer
+venta ventas vender sales
+prospecto lead leads prospecting
+legal ley socio socios sociedad srl law
+impuesto impuestos tax
+broker acciones bolsa stock ibkr trading inversion inversiones
+presupuesto gastos patrimonio finanzas finance finances budget
+auto automotor vehiculo
+nota notas vault obsidian
+video videos animacion animation motion
+imagen imagenes foto fotos image photo
+marca brand branding
+automatizar automatizacion automation workflow n8n zapier
+conector conectores mcp connector
+permiso permisos permission permissions
+hook hooks aviso avisos
+documento documentacion documentation docs
+word docx
+pdf
+libro notebook notebooklm cuaderno
+mapa mapas maps map gis
+rama ramas unir commit merge branch git
+respaldo backup
+modelo modelos model models
+precision esfuerzo radar
+vigia novedades
+transcribir audio transcribe transcripcion
+whatsapp chat chats mensaje mensajes
+python script scripts
+app aplicacion application
+navegador chrome browser
+encuesta encuestas survey
+inventario stock inventory reposicion
+runway caja cash cfo
+odoo erp
+api endpoint
+arquitectura architecture sistema
+refactor simplificar simplify
+"""
+PAR = {}
+for _g in PARES.strip().splitlines():
+    for _w in _g.split():
+        PAR.setdefault(raiz(_w), set()).update(raiz(x) for x in _g.split())
+
+_INICIO_TAREA = re.compile(r"(?:^|\n)[ \t]*(?:task|tarea)[ \t]*(?:\([^)\n]{0,80}\))?:[ \t]*", re.I)
+_NO_ES_TAREA = re.compile(r"[ \t]*(?:ruteo|limites?|no toques|no tocar)\b")
 
 
-def expandir(qw):
-    extra = []
-    for w in qw:
-        extra += ALIAS.get(w, [])
-    return qw + extra
+def solo_la_tarea(pedido):
+    """De un encargo de otra sesión, solo lo que hay que hacer: sin los antecedentes, la línea de ruteo ni lo que no se toca.
+    Sin la marca «Task:» queda el pedido entero."""
+    m = _INICIO_TAREA.search(pedido[:20000])
+    if m and len(pedido) - m.end() >= MIN_PEDIDO:
+        pedido = pedido[m.end():]
+    renglones = [r for r in pedido[:4000].split("\n") if not _NO_ES_TAREA.match(_normalizar_local(r))]
+    texto = re.sub(r"https?://\S+|`[^`\n]{25,}`|~?/[\w./~-]{12,}", " ", "\n".join(renglones))
+    return texto.strip()[:1500]
 
 
 SEGURO = re.compile(r"[A-Za-z0-9_:.\-/~ ]+")
@@ -219,16 +287,13 @@ def construir_indice():
     piezas = []
 
     def add(tipo, nombre, corto, desc, usos, **extra):
-        pal = []
-        vistas = set()
-        for w in palabras(desc):
-            if w not in vistas:
-                vistas.add(w)
-                pal.append(w)
-            if len(pal) >= 30:
-                break
-        nom = sorted(set(palabras(corto) + palabras(nombre)))
-        piezas.append(dict(t=tipo, n=nombre, c=corto, nw=nom, w=pal, u=int(usos or 0), **extra))
+        if corto in RITUALES:
+            return             # arrancar y cerrar los pide la persona o la apertura: no son el oficio de ningún pedido
+        veces = {}
+        for w in palabras(str(desc)[:3000]):
+            veces[w] = veces.get(w, 0) + 1
+        nom = sorted(set(palabras(corto.replace("-", " ").replace("_", " "))))
+        piezas.append(dict(t=tipo, n=nombre, c=corto, nw=nom, w=veces, l=sum(veces.values()), g=limpiar_glosa(desc), u=int(usos or 0), **extra))
 
     for s in m.get("skills_personales", []):
         add("skill", s["nombre"], s["nombre"], s.get("descripcion", ""), s.get("usos_90d"), k=True, p="")
@@ -261,6 +326,7 @@ def construir_indice():
             df[w] = df.get(w, 0) + 1
     nombres = sorted({p["c"].lower() for p in piezas} | {p["n"].lower() for p in piezas})
     indice = {"v": VERSION_INDICE, "mapa_mtime": os.path.getmtime(MAPA_JSON), "N": len(piezas), "df": df,
+              "medio": sum(p["l"] for p in piezas) / max(1, len(piezas)),
               "piezas": piezas, "nombres": nombres}
     tmp = INDICE + ".tmp%d" % os.getpid()
     escribir_privado(tmp, json.dumps(indice, ensure_ascii=False, separators=(",", ":")))
@@ -270,12 +336,12 @@ def construir_indice():
 
 def indice_valido(ind):
     try:
-        if not (isinstance(ind, dict) and isinstance(ind["N"], int) and isinstance(ind["df"], dict)
+        if not (isinstance(ind, dict) and isinstance(ind["N"], int) and isinstance(ind.get("medio"), (int, float)) and isinstance(ind["df"], dict)
                 and isinstance(ind["piezas"], list) and isinstance(ind["nombres"], list)):
             return False
         for p in ind["piezas"]:
             if not (isinstance(p["n"], str) and isinstance(p["c"], str) and isinstance(p["nw"], list)
-                    and isinstance(p["w"], list) and p["t"] in ("skill", "agente", "mcp")):
+                    and isinstance(p["w"], dict) and isinstance(p["l"], int) and p["t"] in ("skill", "agente", "mcp")):
                 return False
         return True
     except (KeyError, TypeError):
@@ -323,136 +389,171 @@ def cargar_indice():
 
 
 # ---------------------------------------------------------------- puntaje
+# BM25 por campos (nombre y descripción), con el puntaje dividido por el largo del pedido: un encargo largo no suma por largo.
+# Medido 2026-12-25 con pedidos reales etiquetados: ver Tech/docs/2026-12-25-skills-vivas.md y tests/test_portero.py.
 
-def puntuar(ind, qw, sinonimos, ya, cwd_words=frozenset()):
-    N = max(ind["N"], 1)
-    df = ind["df"]
-    tope_df = max(12, int(N * 0.10))
-    pesos = {}
-    for w in set(qw):
-        d = df.get(w, 0)
-        if d == 0 or d > tope_df:
-            continue
-        pesos[w] = math.log((N + 1) / (d + 1))
-    resultados = {"skill": [], "agente": [], "mcp": []}
-    sin_por_pieza = {}
-    for w in set(qw):
-        for pieza in sinonimos.get(w, ()):
-            if isinstance(pieza, str) and pieza:
-                sin_por_pieza.setdefault(pieza.lower(), []).append(w)
+# Tipo de trabajo → piezas que cambian cómo se hace, aunque el pedido no comparta palabras con su descripción (un arreglo de código no
+# dice «test-driven»). Se muestra la primera que exista en esta computadora. Orden: de lo más específico a lo más general.
+OFICIOS = [
+    (r"(skill|habilidad)\w* (nueva|propia)|(crear|armar|mejorar|optimizar|puntuar)\w* (una |la |esta |mi )?(skill|habilidad)|skill\b.{0,40}\b(resumen|que me)", ("skill-creator",)),
+    (r"(agente|ayudante) nuevo|(crear|armar)\w* (un |el )?(agente|ayudante)", ("agent-creator", "crear-agente")),
+    (r"(encontr|baj|instal|busc|vi)\w* .{0,40}\b(skill|habilidad)", ("buscar-skill-externa",)),
+    (r"\b(dud|decid|elegi|convien|opcion)\w*.{0,80}\b(o|entre|versus|vs)\b", ("council", "decisiones-tecnicas")),
+    (r"\b(plane|planific|plan de trabajo|como encarar|disena la solucion|arquitectura)\w*", ("fable-plan", "planear")),
+    (r"\b(critic|destrui|que le falta|abogado del diablo)\w*", ("fable-critic", "criticar")),
+    (r"\b(seguridad|vulnerab|permisos|credencial|acceso)\w*", ("security-and-hardening", "revision-seguridad")),
+    (r"\b(pantalla|interfaz|boton|celular|se ve|diseno web|landing|maqueta|ux)\b", ("frontend-ui-engineering", "frontend-design")),
+    (r"\b(error|falla|fallo|bug|rompe|rompio|roto|no anda|no funciona|causa|diagnostic)\w*", ("debugging-and-error-recovery",)),
+    (r"\b(implement|program|codigo|funcion|script|endpoint|refactor|prueba automatica|pruebas|tests?)\w*", ("test-driven-development",)),
+    (r"\b(lento|lenta|tarda|rendimiento|velocidad)\b", ("performance-optimization",)),
+    (r"\b(investig|averigu|compar|fuentes)\w*", ("research-deep-dive", "deep-research")),
+    (r"\b(mail|correo|mensaje|propuesta|posteo|carta|respuesta|texto)\b.{0,60}\b(cliente|proveedor|socio|publicar|mandar|enviar|suen|human)\w*", ("humanizalo",)),
+]
+OFICIOS = [(re.compile(rx), cortos) for rx, cortos in OFICIOS]
+MAX_OFICIOS = 2
+
+
+def de_oficio(ind, pedido):
+    """Hasta MAX_OFICIOS skills por el tipo de trabajo. Mira el comienzo, que es donde se dice qué hacer."""
+    texto = _normalizar_local(pedido[:900]).replace("\n", " ")
+    propias = {}
     for p in ind["piezas"]:
-        if p["n"] in ya or not seguro(p["n"]) or (p.get("p", "") and not seguro(p["p"])):
+        if p["t"] == "skill" and p["k"] and seguro(p["n"]):
+            c = p["c"].lower()
+            if c not in propias or (propias[c]["p"] and not p["p"]):
+                propias[c] = p
+    out = []
+    for rx, cortos in OFICIOS:
+        if rx.search(texto):
+            p = next((propias[c] for c in cortos if c in propias), None)
+            if p and p not in out:
+                out.append(p)
+        if len(out) >= MAX_OFICIOS:
+            break
+    return out
+
+
+def largo_pedido(n):
+    return math.sqrt(max(4, min(n, 60)))
+
+
+def grupos_de(pedido):
+    """[(formas {palabra: factor}, peso)]: cada idea del pedido con sus pares en el otro idioma. Lo primero que se pide pesa más."""
+    q = {}
+    for i, w in enumerate(palabras(pedido)):
+        q.setdefault(w, 1.0 if i < 40 else 0.6)
+    grupos, vistos = [], set()
+    for w, peso in q.items():
+        if w in vistos:
             continue
-        nw = set(p["nw"])
-        dw = set(p["w"])
-        s = 0.0
-        hit = []
-        en_nombre = False
-        raro_en_nombre = False
-        for w, idf in pesos.items():
-            if w in nw:
-                s += 2.0 * idf
-                hit.append(w)
-                en_nombre = True
-                raro_en_nombre = raro_en_nombre or idf >= 3.5
-            elif w in dw:
-                s += idf
-                hit.append(w)
-        sin = False
-        for clave in {p["c"].lower(), p["n"].lower()}:
-            for w in sin_por_pieza.get(clave, ()):
-                s += 6.0
-                hit.append(w)
-                sin = True
-        # una sola palabra suelta no alcanza (salvo sinónimo aprendido): evita sugerir por coincidencias casuales
-        propia_o_usada = p["p"] == "" or p.get("u", 0) > 0
-        if len(set(hit)) < 2 and not sin and not (raro_en_nombre and propia_o_usada):
+        formas = {w: 1.0}
+        for x in PAR.get(w, ()):
+            formas[x] = 1.0 if x in q else 0.7
+            if x in q:
+                vistos.add(x)
+        grupos.append((formas, peso))
+    return grupos
+
+
+def puntuar(ind, grupos, cwd_words=frozenset()):
+    """{tipo: [(puntaje, pieza, palabras que coincidieron)]} ordenado; las copias de una pieza cuentan una vez (gana la propia)."""
+    N, df, medio = max(ind["N"], 1), ind["df"], ind["medio"] or 1
+    divisor = largo_pedido(len(grupos))
+    res = {"skill": [], "agente": [], "mcp": []}
+    for p in ind["piezas"]:
+        if not seguro(p["n"]) or (p.get("p", "") and not seguro(p["p"])):
             continue
-        if p["p"] and not p.get("u") and not sin and (len(set(hit)) < 3 or not en_nombre):
-            continue           # una pieza de plugin que nunca se usó necesita 3 coincidencias y una en el nombre
+        nw, dw = p["nw"], p["w"]
+        s, hit, en_nombre = 0.0, [], 0
+        for formas, peso in grupos:
+            mejor_forma, fue, por_nombre = 0.0, "", False
+            for w, factor in formas.items():
+                n = df.get(w)
+                if not n:
+                    continue
+                idf = math.log(1 + (N - n + 0.5) / (n + 0.5))
+                v = 0.0
+                tf = dw.get(w, 0)
+                if tf:
+                    v = idf * tf * 2.2 / (tf + 1.2 * (0.5 + 0.5 * p["l"] / medio))
+                if w in nw:
+                    v += 1.6 * idf
+                if v * factor > mejor_forma:
+                    mejor_forma, fue, por_nombre = v * factor, w, w in nw
+            if mejor_forma:
+                s += mejor_forma * peso
+                hit.append(fue)
+                en_nombre += por_nombre
+        de_la_carpeta = p["t"] == "agente" and bool(cwd_words & set(nw))
+        if p.get("pm") and not (en_nombre or de_la_carpeta):
+            continue           # un jefe de proyecto solo si el pedido lo nombra o se trabaja en su carpeta
         if p["t"] == "mcp" and (not en_nombre or p.get("u", 0) <= 0):
             continue
-        if p.get("pm") and not (en_nombre or (cwd_words & nw)):
-            continue           # un jefe de proyecto solo si el pedido lo nombra o se trabaja en su carpeta
-        if cwd_words & nw and p["t"] == "agente":
-            s += 4.0           # el agente del proyecto de esta carpeta (pm-explorer en Explorer)
-        if s <= 0:
-            continue
-        resultados[p["t"]].append((s, p, hit))
-    return resultados
-
-
-def mejor(lista):
-    """Mejor pieza; ante un duplicado (copia fr-cowork:/rubro-*:/escala-*: de una propia) gana la propia y luego la cargada."""
-    if not lista:
-        return None
-    lista.sort(key=lambda x: (-round(x[0], 3), 0 if x[1]["p"] == "" else 1, 0 if x[1]["k"] else 1))
-    top = lista[0]
-    # si hay una copia propia del mismo nombre corto con puntaje parecido, mostrar la propia
-    for s, p, h in lista:
-        if p["c"] == top[1]["c"] and p["p"] == "" and s >= top[0] * 0.8:
-            return (s, p, h)
-    return top
-
-
-def con_uso(s, p):
-    """El uso real a 90 días desempata; las piezas de plugin nunca usadas pesan menos que las propias."""
-    base = s + 0.8 * math.log1p(p.get("u", 0))
-    return base * (0.85 if p["p"] and not p.get("u") else 1.0)
-
-
-def linea_para(ind, qw, sinonimos, ya, cwd_words=frozenset()):
-    res = puntuar(ind, qw, sinonimos, ya, cwd_words)
-    elegidas = {}
-    mejor_puntaje = 0.0
-    hits = []
+        if not hit or (len(hit) < 2 and not en_nombre):
+            continue           # una sola palabra suelta de la descripción es casualidad
+        s = s / divisor * (1 + 0.04 * math.log1p(p.get("u", 0))) + (2.0 if de_la_carpeta else 0.0)
+        res[p["t"]].append((s, p, hit))
     for tipo, lista in res.items():
-        # el puntaje de texto decide el umbral; el uso desempata entre candidatas parecidas
-        cand = [(con_uso(s, p), p, h, s) for s, p, h in lista if s >= UMBRAL]
-        if not cand:
-            continue
-        cand.sort(key=lambda x: (-x[0], 0 if x[1]["p"] == "" else 1, 0 if x[1]["k"] else 1))
-        top = cand[0]
-        for c in cand:
-            if c[1]["c"] == top[1]["c"] and c[1]["p"] == "" and c[3] >= top[3] * 0.8:
-                top = c
-                break
-        elegidas[tipo] = top
-        mejor_puntaje = max(mejor_puntaje, top[3])
-        hits += top[2]
-    if not elegidas:
+        lista.sort(key=lambda x: (-round(x[0], 3), 0 if x[1]["p"] == "" else 1, 0 if x[1]["k"] else 1))
+        por_corto = {}
+        for x in lista:
+            c = x[1]["c"]
+            ya = por_corto.get(c)
+            if ya is None:
+                por_corto[c] = x
+            elif (ya[1]["p"] and not x[1]["p"] and x[0] >= ya[0] * 0.8) or (not ya[1]["k"] and x[1]["k"]):
+                por_corto[c] = (max(ya[0], x[0]), x[1], x[2])
+        res[tipo] = sorted(por_corto.values(), key=lambda x: -x[0])
+    return res
+
+
+def limpiar_glosa(desc):
+    """Qué hace la pieza, corto y con lista blanca: la descripción puede venir de un paquete ajeno."""
+    d = re.sub(r"[^\w ,;./+\-]", " ", str(desc or ""), flags=re.UNICODE)
+    d = re.sub(r"\s+", " ", d).strip()
+    d = re.sub(r"^(?:usala|usalo|use this (?:skill|agent)?|use)\b ?(?:when|cuando|si|to|para)? ?", "", d, flags=re.I)
+    if len(d) > MAX_GLOSA:
+        d = d[:MAX_GLOSA].rsplit(" ", 1)[0]
+    return d.strip(" ,;.-")
+
+
+def linea_para(ind, pedido, vistas, cwd_words=frozenset()):
+    """(línea, sugeridas, puntaje, palabras) o None. `vistas`: {pieza: veces que ya se mostró en la sesión}."""
+    res = puntuar(ind, grupos_de(pedido), cwd_words)
+    oficio = [p for p in de_oficio(ind, pedido) if vistas.get(p["n"], 0) < MAX_VECES]
+    topes = [l[0][0] for t, l in res.items() if l and t != "mcp"] or [0.0]
+    if max(topes) < UMBRAL and not oficio:
         return None
-    partes, sugeridas, extra = [], [], []
-    if "skill" in elegidas:
-        _, p, _, _ = elegidas["skill"]
-        partes.append("skill %s" % p["n"])
-        sugeridas.append({"nombre": p["n"], "tipo": "skill"})
-        if not p["k"] and p["p"]:
-            extra.append("plugin %s apagado acá: /plugin enable %s" % (p["p"], p["p"]))
-            sugeridas[-1]["tipo"] = "plugin"
-    if "agente" in elegidas:
-        _, p, _, _ = elegidas["agente"]
-        det = p.get("md") or ""
-        det = det if MODELO.fullmatch(det) else ""
-        if not p.get("sk", True):
-            det = (det + ", sin skills").strip(", ")
-        partes.append("agente %s%s" % (p["n"], " (%s)" % det if det else ""))
-        sugeridas.append({"nombre": p["n"], "tipo": "agente"})
-        if not p["k"]:
-            if p["p"]:
-                extra.append("plugin %s apagado acá: /plugin enable %s" % (p["p"], p["p"]))
-            sugeridas[-1]["tipo"] = "plugin"
-    if "mcp" in elegidas:
-        _, p, _, _ = elegidas["mcp"]
-        partes.append("conector %s" % p["n"])
-        sugeridas.append({"nombre": p["n"], "tipo": "mcp"})
-    linea = "Para esto: " + " · ".join(partes)
-    for e in extra:
-        if len(linea) + 3 + len(e) <= MAX_LINEA:
-            linea += " · " + e
-        elif extra.index(e) == 0:
-            linea = linea[:MAX_LINEA - 3 - len(e)].rstrip(" ·") + " · " + e if len(e) < 120 else linea
-    return linea[:MAX_LINEA], sugeridas, mejor_puntaje, hits
+    corte = max(UMBRAL * 0.8, max(topes) * RELATIVO)
+    # un paquete apagado solo vale la pena si le gana claro a todo lo que ya está prendido
+    prendida = max([x[0] for l in res.values() for x in l if x[1]["k"]] or [0.0])
+    for tipo in res:
+        res[tipo] = [x for x in res[tipo] if x[1]["k"] or x[0] >= max(UMBRAL, prendida * 1.3)]
+    cortos = {p["c"] for p in oficio}
+    res["skill"] = [(corte, p, []) for p in oficio] + [x for x in res["skill"] if x[1]["c"] not in cortos]
+    partes, sugeridas, hits = [], [], []
+    for tipo, cuantas in (("skill", MAX_SKILLS), ("agente", MAX_AGENTES), ("mcp", 1)):
+        elegidas = [x for x in res[tipo] if x[0] >= corte and vistas.get(x[1]["n"], 0) < MAX_VECES][:cuantas]
+        for _, p, h in elegidas:
+            det = []
+            if tipo == "agente":
+                if MODELO.fullmatch(p.get("md") or ""):
+                    det.append(p["md"])
+                if not p.get("sk", True):
+                    det.append("sin skills")
+            if p.get("g"):
+                det.append(p["g"])
+            if not p["k"] and p["p"]:
+                det.append("paquete apagado acá: /plugin enable %s" % p["p"])
+            parte = "%s %s%s" % ("conector" if tipo == "mcp" else tipo, p["n"], " (%s)" % "; ".join(det) if det else "")
+            if len(PEDIDO_DE_MIRAR) + sum(len(x) + 3 for x in partes) + len(parte) > MAX_LINEA:
+                continue
+            partes.append(parte)
+            sugeridas.append({"nombre": p["n"], "tipo": tipo if p["k"] or not p["p"] else "plugin"})
+            hits += h
+    if not any(s["tipo"] != "mcp" for s in sugeridas):
+        return None
+    return PEDIDO_DE_MIRAR + " · ".join(partes), sugeridas, max(topes), hits
 
 
 # ---------------------------------------------------------------- hook
@@ -480,9 +581,10 @@ def leer_estado(sesion):
     try:
         with open(os.path.join(ESTADO, "%s.json" % sesion), encoding="utf-8") as f:
             e = json.load(f)
-        return {"sugeridas": list(e.get("sugeridas", [])), "hueco": bool(e.get("hueco"))}
+        vistas = {str(k): int(v) for k, v in dict(e.get("vistas") or {}).items()}
+        return {"vistas": vistas, "hueco": bool(e.get("hueco"))}
     except Exception:
-        return {"sugeridas": [], "hueco": False}
+        return {"vistas": {}, "hueco": False}
 
 
 def guardar_estado(sesion, est):
@@ -508,31 +610,25 @@ def main():
         return
     # C276: las hijas reciben una nota <system-reminder> en CADA mensaje; antes eso callaba al portero siempre.
     # Ahora se quitan los bloques de sistema y se evalúa lo que queda (si no queda pedido, calla igual).
-    prompt = quitar_etiquetas(prompt)[:2000]
+    prompt = quitar_etiquetas(prompt)
     p = prompt.strip()
-    if len(p) < MIN_PEDIDO or p.startswith("/") or any(e in prompt for e in ETIQUETAS) or es_confirmacion(p):
+    if len(p) < MIN_PEDIDO or p.startswith("/") or any(e in prompt for e in ETIQUETAS) or es_confirmacion(p[:2000]):
         return
+    p = solo_la_tarea(p)
     sesion = re.sub(r"[^\w.-]", "_", str(datos.get("session_id") or "sin-sesion"))[:80]
     cwd = str(datos.get("cwd") or "")
-    normalizar_texto, extraer_palabras_busqueda = _cargar_mapa_py()
     ind = cargar_indice()
     if not ind:
         return
-    if nombra_pieza(p, set(ind["nombres"])):
+    if nombra_pieza(p, set(ind["nombres"]) - RITUALES):
         return
-    sinonimos = {}
-    try:
-        with open(SINONIMOS, encoding="utf-8") as f:
-            sinonimos = {normalizar_texto(k): v for k, v in json.load(f).items()}
-    except Exception:
-        pass
-    qw = list(dict.fromkeys(expandir(palabras(p))))[:60]
     est = leer_estado(sesion)
     cwd_words = set(palabras(os.path.basename(cwd.rstrip("/")))) if cwd else set()
-    res = linea_para(ind, qw, sinonimos, set(est["sugeridas"]), cwd_words)
+    res = linea_para(ind, p, est["vistas"], cwd_words)
     if res:
         linea, sugeridas, puntaje, hits = res
-        est["sugeridas"] += [s["nombre"] for s in sugeridas]
+        for s in sugeridas:
+            est["vistas"][s["nombre"]] = est["vistas"].get(s["nombre"], 0) + 1
         guardar_estado(sesion, est)
         registrar(sesion, cwd, list(dict.fromkeys(hits)), sugeridas, puntaje, False)
         print(linea)
