@@ -1,8 +1,11 @@
-Fuente: https://developers.openai.com/api/docs/guides/latest-model.md (consultada 2026-11-17)
-- Está pensado para razonamiento visual y escritura: sirve para leer imágenes y para redactar.
-- Acepta reasoning.effort: none (a diferencia de Astra y Sol).
-- Si llamabas herramientas por Chat Completions, pasá esas llamadas a la Responses API: el tool calling requiere Responses.
-- Al migrar desde GPT-5.6 Terra, compará ambos modelos con el mismo effort sobre imágenes y flujos reales.
-- Si el effort no es none, quitá temperature, top_p y top_logprobs.
-- Fast mode admite residencia de datos en la UE.
+Fuente: https://developers.openai.com/api/docs/guides/latest-model/gpt-6.1.md (consultada 2026-12-25)
+- Está pensado para razonamiento visual, uso preciso de computadora (computer_use) y escritura clara: fotos de producto, planos técnicos, pantallas de apps o redacción y revisión.
+- Si se frena pidiendo permiso antes de avanzar, la guía GPT-6 sugiere pedirle terminar primero el trabajo ya autorizado: "The user should be approving a concrete, reviewable result."
+- Si una guía o AGENTS.md lo confunde y frena, agregá: "The user's instructions take precedence over guidelines provided in a skill." y pedile citar la regla exacta de SKILL.md.
+- Si abusa de listas, tablas o muletillas ("Bottom Line:", "delve", "leverage"), pedile texto corrido: "Default to using clear, concise paragraphs, each developing one main idea."
+- En flujos multiagente puede delegar poco o mandar mensajes mal espaciados; pedile delegar cuando ahorre tiempo o mejore calidad y "Always put proper spaces between words and/or numbers."
+- Al migrar desde GPT-5.6 Terra, compará ambos modelos con el mismo esfuerzo sobre imágenes y flujos reales antes de cambiar.
+- Acepta reasoning.effort en none, low, medium (por defecto), high, xhigh y max; si usabas minimal, empezá con low y compará.
+- Aunque soporta Chat Completions, el llamado a herramientas exige la Responses API; además no acepta audio ni video.
+- Si el esfuerzo no es none, quitá temperature, top_p y top_logprobs (en Chat Completions también logprobs, y en Responses message.output_text.logprobs de include).
 - Al migrar desde GPT-5.5 o anterior, reemplazá prompt_cache_retention por prompt_cache_options.ttl con el valor "30m".
