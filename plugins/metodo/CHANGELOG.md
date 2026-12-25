@@ -10,6 +10,11 @@
 - **Programa nuevo que revisa tus skills y ayudantes:** `piezas-al-dia.py` lee las páginas oficiales donde las tres empresas anuncian qué modelos se apagan y busca quién los usa. No usa IA y no gasta saldo. Por ahora corre cuando se lo pedís a Claude («¿mis skills están al día?»); no corre solo.
 - **Qué toca y qué no:** solo las skills que le dijiste a Claude que son tuyas, si se lo pedís y si hay un único reemplazo oficial. Guarda una copia y se puede deshacer. Las demás no las toca: te avisa.
 
+## 0.95.1 — 2026-12-25
+**Un paquete que apagaste a propósito ya no figura como «Falta».** Llega solo con el paquete.
+- **Qué pasaba:** la puesta al día terminaba todos los días en «Falta: … ✗» si tenías paquetes apagados, y ese aviso repetido tapaba las faltas de verdad.
+- **Qué cambia:** lo que apagaste queda apagado, no se vuelve a instalar y se nombra aparte («apagados por vos: …»). Lo que falta o no carga se sigue avisando igual.
+
 ## 0.95.0 — 2026-12-24
 **Para programar, el radar elige con mediciones del día.** Llega solo con el paquete.
 - **Qué faltaba:** el orden de las IA se escribía a mano y comparaba puntajes a esfuerzo máximo, aunque después se trabaja a esfuerzo medio o alto.
