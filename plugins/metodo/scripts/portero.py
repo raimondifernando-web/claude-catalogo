@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
-"""portero — hook UserPromptSubmit, sin IA: ante un pedido de trabajo avisa qué skill, agente o conector del ecosistema encaja.
+"""portero — hook UserPromptSubmit, sin IA: ante un pedido de trabajo muestra qué skill, ayudante o conector encaja y qué hace.
 
-Qué hace: lee el JSON del hook (stdin: prompt, session_id, cwd), cruza las palabras del pedido contra un índice compacto
-(~/.claude/mapa/portero-indice.json, armado desde ~/.claude/mapa/mapa.json) e imprime UNA línea (≤220 caracteres) por stdout:
-  Para esto: skill xlsx · agente analista-de-bi (sonnet) · conector Notion
-Si la mejor pieza está en un plugin apagado agrega cómo prenderla o cómo leerla; si parece tarea y no hay nada que encaje,
-sugiere /metodo:buscar-skill-externa una sola vez por sesión. Es un aviso consultivo (stdout con código 0), nunca frena nada.
+Por qué existe: con muchas skills instaladas, Claude Code recorta el listado y la sesión ve casi todas solo por el nombre.
+Qué hace: lee el JSON del hook (stdin: prompt, session_id, cwd), se queda con la tarea (en el encargo de otra sesión, lo que
+sigue a «Task:»), la cruza con un índice (~/.claude/mapa/portero-indice.json, armado desde ~/.claude/mapa/mapa.json) y con una
+tabla de tipos de trabajo (OFICIOS), e imprime UNA línea (hasta 800 caracteres) por stdout:
+  … Para esto: skill xlsx (planillas con fórmulas) · agente analista-de-bi (sonnet; tableros) · conector Notion
+Es un aviso consultivo (código 0), nunca frena nada. Si parece tarea y no hay nada que encaje, sugiere
+/metodo:buscar-skill-externa una sola vez por sesión. Una misma pieza se muestra hasta 2 veces por sesión.
 Calla ante: pedidos de menos de 25 caracteres, "/comando", confirmaciones (sí/ok/dale…), etiquetas de sistema, pedidos que ya
-nombran una skill o agente, o con el apagado puesto. El texto del pedido no sale de acá ni se guarda: el registro lleva solo
-≤6 palabras normalizadas.
+nombran una skill o agente (arrancar y cerrar no cuentan), o con el apagado puesto. El texto del pedido no sale de acá ni se
+guarda: el registro lleva solo ≤6 palabras normalizadas.
+Ya no lee ~/.claude/mapa/portero-sinonimos.json: lo aprendido por coincidencia empeoraba el acierto (medido 2026-12-25).
 
-Archivos: índice ~/.claude/mapa/portero-indice.json (se rehace solo si mapa.json es más nuevo) · sinónimos opcionales
-~/.claude/mapa/portero-sinonimos.json ({"palabra": ["pieza", …]}) · estado por sesión ~/.claude/state/portero/<sesión>.json ·
-registro ~/.claude/state/portero/registro.jsonl (formato fijo, lo lee el ciclo semanal) · errores en errores.log.
+Archivos: índice ~/.claude/mapa/portero-indice.json (se rehace solo si mapa.json es más nuevo) · estado por sesión
+~/.claude/state/portero/<sesión>.json · registro ~/.claude/state/portero/registro.jsonl (formato fijo, lo lee el ciclo semanal) ·
+errores en errores.log.
 
 Disparador: automático (UserPromptSubmit). Apagado: PORTERO_OFF=1 o ~/.claude/state/portero/apagado
 Probar: echo '{"prompt":"armame un Excel de gastos del mes","session_id":"x","cwd":"/tmp"}' | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/portero.py"
 Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero.py" -v (desde la raíz del repo)
 """
 import glob
-import importlib.util
 import json
 import math
 import os
