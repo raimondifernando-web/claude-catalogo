@@ -180,6 +180,60 @@ class TestMapaMinimo(Base):
         self.correr("armame una planilla excel " + "palabra%d " * 1 * 0 + " ".join("p%d" % i for i in range(20000)))
         self.assertLess(time.perf_counter() - t, 5)
 
+    # --- ayudantes: el pedido se ve al crearlos (PreToolUse) y la línea se entrega cuando arrancan (SubagentStart)
+    def hook(self, **d):
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_ESTADO=str(self.cfg / "state" / "portero"))
+        r = subprocess.run([sys.executable, str(PORTERO)], input=json.dumps(dict(dict(session_id="ay", cwd="/tmp"), **d)),
+                           capture_output=True, text=True, encoding="utf-8", env=env)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
+
+    def pide(self, prompt, tipo="general-purpose", **k):
+        self.assertEqual(self.hook(hook_event_name="PreToolUse", tool_name="Agent", tool_input={"subagent_type": tipo, "prompt": prompt}, **k), "")
+
+    def arranca(self, tipo="general-purpose", **k):
+        return self.hook(hook_event_name="SubagentStart", agent_type=tipo, agent_id="a", **k)
+
+    def test_ayudante_recibe_la_skill_de_su_encargo_una_vez(self):
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        self.assertEqual(self.arranca("otro-tipo"), "")
+        self.assertEqual(self.arranca(session_id="otra"), "")
+        out = self.arranca()
+        self.assertIn("xlsx", out)
+        self.assertIn("herramienta Skill", out)
+        self.assertNotIn("agente ", out)
+        self.assertEqual(self.arranca(), "")
+
+    def test_ayudantes_iguales_en_paralelo_no_se_cruzan(self):
+        self.pide("contame que hora es en la ciudad de tokio ahora mismo")
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        self.assertEqual(self.arranca(), "")
+        self.assertIn("xlsx", self.arranca())
+
+    def test_ayudante_que_no_carga_skills_recibe_la_ruta(self):
+        m = json.loads((self.cfg / "mapa" / "mapa.json").read_text(encoding="utf-8"))
+        m["agentes"].append({"nombre": "sin-skill", "descripcion": "hace cosas", "herramientas": ["Read", "Bash"]})
+        (self.cfg / "mapa" / "mapa.json").write_text(json.dumps(m), encoding="utf-8")
+        self.pide("armar una planilla excel con formulas y totales por mes", "sin-skill")
+        self.assertEqual(self.arranca("sin-skill"), "")          # la skill no está en el disco: no se inventa una ruta
+        ruta = self.cfg / "skills" / "xlsx" / "SKILL.md"
+        ruta.parent.mkdir(parents=True)
+        ruta.write_text("guia", encoding="utf-8")
+        self.pide("armar una planilla excel con formulas y totales por anio", "sin-skill")
+        out = self.arranca("sin-skill")
+        self.assertIn(str(ruta), out)
+        self.assertIn("Read", out)
+
+    def test_ayudante_calla_cuando_corresponde(self):
+        self.pide("usa la skill xlsx para armar una planilla excel con formulas")   # quien delega ya eligió
+        self.assertEqual(self.arranca(), "")
+        self.pide("buscar donde esta la planilla excel con formulas y totales", "Explore")
+        self.assertEqual(self.arranca("Explore"), "")
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        for f in (self.cfg / "state" / "portero" / "ayudantes").glob("*.json"):
+            os.utime(f, (1, 1))
+        self.assertEqual(self.arranca(), "")                      # vencida: es de un ayudante que no llegó a arrancar
+
     def test_los_sinonimos_aprendidos_no_se_leen(self):
         # Se aprendían por coincidencia («anuncio» → revisor de código) y empeoraban el acierto: medido 2026-12-25.
         (self.cfg / "mapa" / "portero-sinonimos.json").write_text(json.dumps({"hojita": ["xlsx"]}), encoding="utf-8")

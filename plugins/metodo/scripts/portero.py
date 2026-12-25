@@ -17,17 +17,19 @@ Archivos: índice ~/.claude/mapa/portero-indice.json (se rehace solo si mapa.jso
 ~/.claude/state/portero/<sesión>.json · registro ~/.claude/state/portero/registro.jsonl (formato fijo, lo lee el ciclo semanal) ·
 errores en errores.log.
 
-Disparador: automático (UserPromptSubmit). Apagado: PORTERO_OFF=1 o ~/.claude/state/portero/apagado
+Disparador: automático (UserPromptSubmit; PreToolUse de Agent|Task + SubagentStart para los ayudantes). Apagado: PORTERO_OFF=1 o ~/.claude/state/portero/apagado
 Probar: echo '{"prompt":"armame un Excel de gastos del mes","session_id":"x","cwd":"/tmp"}' | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/portero.py"
 Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero.py" -v (desde la raíz del repo)
 """
 import glob
+import hashlib
 import json
 import math
 import os
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
 
@@ -599,6 +601,96 @@ def registrar(sesion, cwd, pal, sugeridas, puntaje, hueco):
     anexar(os.path.join(ESTADO, "registro.jsonl"), json.dumps(fila, ensure_ascii=False) + "\n")
 
 
+# ---------------------------------------------------------------- ayudantes
+
+SIN_SUGERIR = {"explore", "plan", "fork", "web-fetch", "claude-code-guide", "statusline-setup"}  # buscan o responden: no hacen un oficio
+VENCE_AYUDANTE = 120   # segundos entre que se pide el ayudante y arranca
+MAX_AYUDANTE = 3
+
+
+def _ruta_skill(nombre):
+    """Dónde está el SKILL.md de una pieza (para el ayudante que no puede cargarla y la lee con Read)."""
+    paquete, _, corto = nombre.rpartition(":")
+    e = glob.escape
+    if paquete:
+        hits = glob.glob(os.path.join(e(CFG), "plugins", "cache", "*", e(paquete), "*", "skills", e(corto), "SKILL.md"))
+        return max(hits, key=os.path.getmtime) if hits else ""
+    ruta = os.path.join(CFG, "skills", corto, "SKILL.md")
+    return ruta if os.path.isfile(ruta) else ""
+
+
+def linea_ayudante(ind, pedido, tipo):
+    """(línea, sugeridas, puntaje, palabras) o None: solo skills prendidas, con la ruta si ese ayudante no las puede cargar."""
+    solo = dict(ind, piezas=[p for p in ind["piezas"] if p["t"] == "skill" and p["k"]])
+    res = linea_para(solo, pedido, {})
+    if not res:
+        return None
+    fichas = [p for p in ind["piezas"] if p["t"] == "agente" and tipo in (p["n"], p["c"])]
+    carga = all(p.get("sk", True) for p in fichas if p["n"] == tipo) if any(p["n"] == tipo for p in fichas) else all(p.get("sk", True) for p in fichas)
+    glosas = {p["n"]: p.get("g") or "" for p in solo["piezas"]}
+    partes, sugeridas = [], []
+    for s in res[1][:MAX_AYUDANTE]:
+        ruta = "" if carga else _ruta_skill(s["nombre"])
+        if not carga and not ruta:
+            continue
+        g = glosas.get(s["nombre"])
+        partes.append("%s%s%s" % (s["nombre"], " (%s)" % g if g else "", " → " + ruta if ruta else ""))
+        sugeridas.append(s)
+    if not partes:
+        return None
+    como = "abrila con la herramienta Skill" if carga else "leé su guía con Read"
+    return ("Antes de hacerlo a mano: si una de estas es del oficio de este encargo, %s; si ninguna cambia cómo se hace, seguí sin nombrarlas. "
+            "Posibles: %s" % (como, " · ".join(partes)), sugeridas, res[2], res[3])
+
+
+def _sala(sesion, tipo):
+    return os.path.join(ESTADO, "ayudantes", "%s-%s-" % (sesion, hashlib.sha1(tipo.encode("utf-8", "replace")).hexdigest()[:10]))
+
+
+def pedir_ayudante(datos, sesion):
+    """PreToolUse de Agent: el arranque del ayudante no trae el pedido, así que se deja preparada la línea."""
+    ti = datos.get("tool_input")
+    ti = ti if isinstance(ti, dict) else {}
+    tipo, pedido = str(ti.get("subagent_type") or "general-purpose"), ti.get("prompt")
+    if not isinstance(pedido, str) or len(pedido.strip()) < MIN_PEDIDO or tipo.lower() in SIN_SUGERIR:
+        return
+    ind = cargar_indice()
+    if not ind or re.search(r"(?i)SKILL\.md|\bskills?\b", pedido[:20000]):
+        return                 # quien delega ya habló de skills: no se le suma otra opinión
+    res = linea_ayudante(ind, solo_la_tarea(pedido), tipo)
+    base = _sala(sesion, tipo)
+    asegurar_dir(os.path.dirname(base))
+    ahora = time.time()
+    for viejo in glob.glob(os.path.join(glob.escape(os.path.dirname(base)), "*.json")):
+        if ahora - os.path.getmtime(viejo) > VENCE_AYUDANTE:
+            os.unlink(viejo)
+    # También se anota «sin sugerencia»: si no, dos ayudantes iguales a la vez se cruzarían las líneas.
+    huella = hashlib.sha1(pedido.encode("utf-8", "replace")).hexdigest()[:10]
+    if not glob.glob(glob.escape(base) + "*-" + huella + ".json"):
+        escribir_privado("%s%020d-%s.json" % (base, time.time_ns(), huella), json.dumps({"linea": res[0] if res else ""}))
+    if res:
+        registrar(sesion, str(datos.get("cwd") or ""), list(dict.fromkeys(res[3])), [dict(s, para=seguro(tipo)) for s in res[1]], res[2], False)
+
+
+def arranca_ayudante(datos, sesion):
+    """SubagentStart: entrega la línea más vieja preparada para ese tipo de ayudante, una sola vez."""
+    for ruta in sorted(glob.glob(glob.escape(_sala(sesion, str(datos.get("agent_type") or ""))) + "*.json")):
+        mia = ruta + ".mia%d" % os.getpid()
+        try:
+            vieja = time.time() - os.path.getmtime(ruta) > VENCE_AYUDANTE
+            os.rename(ruta, mia)          # si dos arrancan juntos, solo uno se la lleva
+            with open(mia, encoding="utf-8") as f:
+                linea = json.load(f).get("linea")
+            os.unlink(mia)
+        except OSError:
+            continue
+        if vieja:
+            continue
+        if linea:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": linea}}, ensure_ascii=False))
+        return
+
+
 def main():
     global normalizar_texto, extraer_palabras_busqueda
     if os.environ.get("PORTERO_OFF") == "1" or os.path.exists(os.path.join(ESTADO, "apagado")):
@@ -607,6 +699,14 @@ def main():
         datos = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
     except Exception:
         return
+    if not isinstance(datos, dict):
+        return
+    sesion = re.sub(r"[^\w.-]", "_", str(datos.get("session_id") or "sin-sesion"))[:80]
+    evento = datos.get("hook_event_name")
+    if evento == "PreToolUse":
+        return pedir_ayudante(datos, sesion) if datos.get("tool_name") in ("Agent", "Task") else None
+    if evento == "SubagentStart":
+        return arranca_ayudante(datos, sesion)
     prompt = datos.get("prompt") or ""
     if not isinstance(prompt, str):
         return
@@ -617,7 +717,6 @@ def main():
     if len(p) < MIN_PEDIDO or p.startswith("/") or any(e in prompt for e in ETIQUETAS) or es_confirmacion(p[:2000]):
         return
     p = solo_la_tarea(p)
-    sesion = re.sub(r"[^\w.-]", "_", str(datos.get("session_id") or "sin-sesion"))[:80]
     cwd = str(datos.get("cwd") or "")
     ind = cargar_indice()
     if not ind:
