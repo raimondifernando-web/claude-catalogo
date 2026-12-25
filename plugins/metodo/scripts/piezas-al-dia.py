@@ -424,8 +424,10 @@ def turno():
         pass
     try:
         os.close(os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-    except OSError:
+    except FileExistsError:
         raise NoSePuede("hay otra revisión de piezas en curso: probá de nuevo en unos minutos")
+    except OSError as ex:
+        raise NoSePuede("no pude escribir en %s (%s)" % (os.path.dirname(ruta), type(ex).__name__))
     try:
         yield
     finally:
@@ -477,6 +479,7 @@ def deshacer(cid):
     if hashlib.sha256(actual).hexdigest() != e["huella"]:
         print("El archivo cambió después: no lo piso. La copia está en %s ✗" % e["copia"])
         return 1
+    e.pop("a_medias", None)
     e["deshecho"] = hoy().isoformat()       # primero la marca: así no se vuelve a aplicar solo aunque esto se corte
     guardar(hist)
     try:

@@ -290,6 +290,13 @@ class Ciclo(Base):
         self.correr("ciclo")
         self.assertIn("4-5", (d / "x.py").read_text(encoding="utf-8"))
 
+    def test_deshacer_uno_a_medias_no_se_vuelve_a_aplicar(self):
+        d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        self.cortar(d)
+        self.correr("deshacer", P.historial()[0]["id"])
+        self.correr("ciclo")
+        self.assertIn("4-5", (d / "x.py").read_text(encoding="utf-8"))
+
     def test_historial_ilegible_no_se_pisa(self):
         d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
         P.escribir(P.estado("historial.json"), b"[{roto")
