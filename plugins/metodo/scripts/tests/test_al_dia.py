@@ -144,6 +144,7 @@ def tramo(ini, fin):
 class AlDiaPaquetesApagados(unittest.TestCase):
     """Un paquete que la persona apagó a propósito no es «Falta: … ✗» ni se vuelve a instalar (2026-12-25)."""
 
+    metodo_apagado = False
     CLAUDE = r"""#!/bin/bash
 D="$(dirname "$0")"
 [ "$2" = list ] && { cat "$D/lista"; exit 0; }
@@ -158,12 +159,13 @@ echo "$2 $3" >> "$D/llamadas"
         py.chmod(0o755)
         (d / "llamadas").touch()
         fila = "  ❯ %s@cat\n    Version: 1\n    Scope: user\n    Status: %s\n\n"
-        (d / "lista").write_text(fila % ("metodo", "✔ enabled") + fila % ("apagado", "✘ disabled") + fila % ("roto", "✘ failed to load"))
+        sano = "" if self.metodo_apagado else fila % ("metodo", "✔ enabled")
+        (d / "lista").write_text(sano + fila % ("apagado", "✘ disabled") + fila % ("roto", "✘ failed to load"))
         (d / "settings.json").write_text(json.dumps({"enabledPlugins": {
-            "metodo@cat": True, "apagado@cat": False, "apagado-sin-instalar@cat": False, "roto@cat": True}}))
+            "metodo@cat": not self.metodo_apagado, "apagado@cat": False, "apagado-sin-instalar@cat": False, "roto@cat": True}}))
         bloque = TEXTO[TEXTO.index("# Los que la persona apagó a propósito"):TEXTO.index("# 5a. Los paquetes que tenías apagados")]
-        guion = ("f() {\n  local falta=() nuevos=() okp=0 p lista AUTO=0 AUTO_NUEVOS=1 INSTALADOS='' APAGADOS='%s' CAT=cat S='%s'\n"
-                 "  local paquetes=(metodo apagado apagado-sin-instalar roto ausente)\n%s\n  echo \"OK:$okp\"\n"
+        guion = ("f() {\n  local falta=() nuevos=() okp=0 apag='' p lista AUTO=0 AUTO_NUEVOS=1 INSTALADOS='' APAGADOS='%s' CAT=cat S='%s'\n"
+                 "  local paquetes=(metodo apagado apagado-sin-instalar roto ausente)\n%s\n  echo \"OK:$okp APAGADOS:$apag\"\n"
                  "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n}\nf\n") % (apagados_antes, d / "settings.json", bloque)
         r = subprocess.run(["bash", "-c", guion], capture_output=True, text=True,
                            env={"PATH": "%s:/usr/bin:/bin" % d, "HOME": str(d), "LANG": "en_US.UTF-8"})
@@ -172,9 +174,15 @@ echo "$2 $3" >> "$D/llamadas"
 
     def test_apagado_a_proposito_no_falta_y_lo_roto_si(self):
         salida, llamadas = self.correr()
-        self.assertEqual(salida, ["OK:1", "FALTA:roto", "FALTA:ausente"])
+        self.assertEqual(salida, ["OK:1 APAGADOS:apagado, apagado-sin-instalar", "FALTA:roto", "FALTA:ausente"])
         self.assertNotIn("install apagado-sin-instalar@cat", llamadas)
         self.assertIn("install ausente@cat", llamadas)
+
+    def test_metodo_apagado_y_sin_instalar_se_vuelve_a_instalar(self):
+        self.metodo_apagado = True
+        salida, llamadas = self.correr()
+        self.assertIn("install metodo@cat", llamadas)
+        self.assertIn("FALTA:metodo", salida)
 
     def test_al_cambiar_de_rama_se_reinstalan_para_dejarlos_como_estaban(self):
         salida, llamadas = self.correr("apagado-sin-instalar@cat")
