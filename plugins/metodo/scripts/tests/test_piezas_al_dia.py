@@ -76,6 +76,14 @@ class Paginas(unittest.TestCase):
               "| Model | Release date | Notes |\n| -- | -- | -- |\n| `gemini-4-neon` | December 1, 2026 | nuevo |\n")
         self.assertEqual(list(P.leer_retiros(md, "Google")), ["gemini-2-pro"])
 
+    def test_sigue_una_mudanza_308_solo_dentro_de_los_sitios_oficiales(self):
+        sitio = sorted(P.HOSTS)[0]
+        h, req = P._MismosSitios(), P.urllib.request.Request("https://%s/a" % sitio)
+        self.assertEqual(h.redirect_request(req, None, 308, "", {}, "https://%s/b" % sitio).full_url, "https://%s/b" % sitio)
+        for malo in ("https://otro.example/b", "http://%s/b" % sitio):
+            with self.assertRaises(ValueError):
+                h.redirect_request(req, None, 308, "", {}, malo)
+
     def test_solo_baja_de_las_paginas_oficiales(self):
         for u in ("http://platform.claude.com/x", "https://evil.example/x", "file:///etc/hosts"):
             with self.assertRaises(Exception):
@@ -181,6 +189,44 @@ class Ciclo(Base):
         self.correr("ciclo")
         self.correr("ciclo")
         self.assertEqual(len(P.historial()), P.CAMBIOS_MAX)
+
+    def test_el_circuito_se_entera_de_lo_que_se_cambio_solo(self):
+        self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        for _ in range(2):                                                    # también en la vuelta siguiente
+            d = json.loads(self.correr("ciclo", "--json")[1])
+            self.assertEqual(len(d), 1)
+            self.assertIn("deshacer " + P.historial()[0]["id"], d[0]["titulo"])
+        self.correr("deshacer", P.historial()[0]["id"])
+        self.assertFalse([x for x in json.loads(self.correr("ciclo", "--json")[1]) if x["id"].startswith("cambio:")])
+
+    def test_sin_datos_al_dia_es_un_error_y_no_una_lista_vacia(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.bajada(HOY - dt.timedelta(days=P.DIAS_VIEJO + 1))
+            self.assertEqual(self.correr("ciclo", "--json"), (2, ""))
+            P.escribir(P.estado("retiros.json"), b"{}")
+            self.assertEqual(self.correr("ciclo", "--json"), (2, ""))
+        self.assertNotIn("✓", self.correr("ver")[1])
+
+    def test_un_cambio_cortado_a_mitad_vuelve_atras(self):
+        d = self.pieza("mia", {"x.py": "m = 'claude-sonnet-4-5'\n"})
+        real, vueltas = P.revisar, []
+
+        def corta(*a):
+            vueltas.append(1)
+            if len(vueltas) == 2:                                             # ya escribió el archivo y todavía no lo comprobó
+                raise KeyboardInterrupt
+            return real(*a)
+        P.revisar = corta
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                self.correr("ciclo")
+        finally:
+            P.revisar = real
+        self.assertIn("sonnet-5-6", (d / "x.py").read_text(encoding="utf-8"))
+        self.assertTrue(P.historial()[0]["a_medias"])
+        P.recuperar(P.historial())
+        self.assertIn("sonnet-4-5", (d / "x.py").read_text(encoding="utf-8"))
+        self.assertEqual(P.historial(), [])
 
     def test_agentes_y_salida_para_el_circuito(self):
         (self.tmp / "agents").mkdir()

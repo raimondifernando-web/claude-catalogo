@@ -53,6 +53,7 @@ HOSTS = ("platform.claude.com", "code.claude.com", "developers.openai.com", "ais
 AVISAR_DIAS = 120               # un apagado se avisa con esta anticipación
 CAMBIOS_MAX = 5                 # cambios solos por corrida
 DIAS_VIEJO = 14                 # con las páginas sin bajar hace más de esto no se aplica nada
+DIAS_CONTAR = 7              # cuánto se sigue contando un cambio hecho solo
 MAX_ARCHIVO = 400000
 CODIGO = (".py", ".js", ".mjs", ".ts", ".tsx", ".sh", ".json", ".yaml", ".yml", ".toml")
 SALTEAR = re.compile(r"(^|/)(node_modules|\.git|__pycache__|tests?|evals?|fixtures|parches-locales|_archivo)(/|$)|\.(test|spec)\.\w+$|(^|/)test_|changelog|migrat|ORIGEN|NOTA-LOCAL", re.I)
@@ -91,12 +92,19 @@ def hoy():
 
 # ---------------------------------------------------------------- páginas oficiales
 
+class _MismosSitios(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://") or newurl.split("/")[2] not in HOSTS:
+            raise ValueError("redirige afuera")
+        return super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
+
+    http_error_308 = urllib.request.HTTPRedirectHandler.http_error_302     # el Python 3.9 de macOS no sigue la 308
+
+
 def bajar(url):
     if url.split("/")[2] not in HOSTS or not url.startswith("https://"):
         raise ValueError("dirección no permitida")
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "metodo-piezas"}), timeout=30) as r:
-        if r.geturl().split("/")[2] not in HOSTS or not r.geturl().startswith("https://"):
-            raise ValueError("redirige afuera")
+    with urllib.request.build_opener(_MismosSitios).open(urllib.request.Request(url, headers={"User-Agent": "metodo-piezas"}), timeout=30) as r:
         return r.read(3000000).decode("utf-8", "replace")
 
 
@@ -346,8 +354,9 @@ def aplicable(h, bajada, practicas_malas):
             and h["nuevo"].split("-")[0] == h["modelo"].split("-")[0] and h["archivo"] not in practicas_malas)
 
 
-def cambiar(h, raices, mapa, reglas):
-    """Cambia un hallazgo y comprueba el resultado. Devuelve la entrada del historial, o None (y todo queda como estaba)."""
+def cambiar(h, raices, mapa, reglas, hist):
+    """Cambia un hallazgo y comprueba el resultado. Devuelve la entrada del historial, o None (y todo queda como estaba).
+    Se anota ANTES de escribir: si lo cortan a mitad, `recuperar` lo encuentra y lo vuelve atrás."""
     with open(h["archivo"], encoding="utf-8", newline="") as f:
         antes = f.read()
     lineas = antes.splitlines(True)
@@ -361,16 +370,42 @@ def cambiar(h, raices, mapa, reglas):
     copia = estado("copias", cid)
     escribir(copia, antes.encode("utf-8"))
     modo = os.stat(h["archivo"]).st_mode & 0o777
+    e = {"id": cid, "dia": hoy().isoformat(), "archivo": h["archivo"], "de": h["modelo"], "a": h["nuevo"], "pieza": h["pieza"],
+         "fuente": h["fuente"], "copia": copia, "huella": hashlib.sha256(ahora.encode()).hexdigest(), "a_medias": True}
+    hist.append(e)
+    guardar(hist)
     escribir(h["archivo"], ahora.encode("utf-8"), modo)
     if any(x["id"] == h["id"] or (x["archivo"] == h["archivo"] and x["tipo"] == "practica") for x in revisar(raices, mapa, reglas)):
         escribir(h["archivo"], antes.encode("utf-8"), modo)       # el modelo nuevo no acepta algo que el archivo hace: es una propuesta
+        hist.remove(e)
+        guardar(hist)
         return None
-    return {"id": cid, "dia": hoy().isoformat(), "archivo": h["archivo"], "de": h["modelo"], "a": h["nuevo"], "pieza": h["pieza"],
-            "fuente": h["fuente"], "copia": copia, "huella": hashlib.sha256(ahora.encode()).hexdigest()}
+    del e["a_medias"]
+    guardar(hist)
+    return e
 
 
 def historial():
     return leer_json(estado("historial.json"), [])
+
+
+def guardar(hist):
+    escribir(estado("historial.json"), json.dumps(hist, ensure_ascii=False, indent=1).encode())
+
+
+def recuperar(hist):
+    """Un cambio que se cortó antes de comprobarse vuelve atrás (si nadie tocó el archivo después)."""
+    for e in [x for x in hist if x.get("a_medias")]:
+        try:
+            with open(e["archivo"], "rb") as f:
+                actual = f.read()
+            if hashlib.sha256(actual).hexdigest() == e["huella"]:
+                with open(e["copia"], "rb") as f:
+                    escribir(e["archivo"], f.read(), os.stat(e["archivo"]).st_mode & 0o777)
+        except OSError:
+            continue
+        hist.remove(e)
+        guardar(hist)
 
 
 def deshacer(cid):
@@ -392,7 +427,7 @@ def deshacer(cid):
         return 1
     escribir(e["archivo"], antes, os.stat(e["archivo"]).st_mode & 0o777)
     e["deshecho"] = hoy().isoformat()       # y no se vuelve a aplicar solo
-    escribir(estado("historial.json"), json.dumps(hist, ensure_ascii=False, indent=1).encode())
+    guardar(hist)
     print("Deshecho: %s vuelve a %s ✓" % (e["pieza"], e["de"]))
     return 0
 
@@ -439,23 +474,31 @@ def main(argv=None):
         return 1 if perdidas else 0
     raices = [os.path.abspath(os.path.expanduser(r)) for r in (a.raiz or [config()])]
     mapa, bajada, sin = retiros(red=not a.sin_red)
-    hallazgos = revisar(raices, mapa, reglas)
-    hechos = []
+    viejo = not bajada or bajada < (hoy() - dt.timedelta(days=DIAS_VIEJO)).isoformat()
+    hist, hechos = historial(), []
     if a.orden == "ciclo":
-        hist = historial()
+        recuperar(hist)
+    hallazgos = revisar(raices, mapa, reglas)
+    if a.orden == "ciclo":
         deshechos = {(x["archivo"], x["de"]) for x in hist if x.get("deshecho")}
         malas = {h["archivo"] for h in hallazgos if h["tipo"] == "practica"}
         cupo = CAMBIOS_MAX - sum(x["dia"] == hoy().isoformat() for x in hist)
         for h in sorted(hallazgos, key=lambda h: h.get("fecha", "")):
             if len(hechos) < cupo and aplicable(h, bajada, malas) and (h["archivo"], h["modelo"]) not in deshechos:
-                e = cambiar(h, raices, mapa, reglas)
+                e = cambiar(h, raices, mapa, reglas, hist)
                 if e:
                     hechos.append(e)
-                    escribir(estado("historial.json"), json.dumps(hist + hechos, ensure_ascii=False, indent=1).encode())
         if hechos:
             hallazgos = revisar(raices, mapa, reglas)
     if a.json:
-        print(json.dumps([{"id": h["id"], "titulo": titulo(h), "desde": hoy().isoformat(), "dueno": "tech"} for h in hallazgos], ensure_ascii=False))
+        # lo cambiado también se cuenta, unos días: nadie tiene que enterarse por casualidad
+        desde = (hoy() - dt.timedelta(days=DIAS_CONTAR)).isoformat()
+        filas_json = [{"id": "cambio:" + e["id"], "titulo": "Ya cambié %s: %s → %s. Para volver atrás: piezas-al-dia.py deshacer %s" % (
+            nombre_limpio(e["pieza"]), e["de"], e["a"], e["id"]), "desde": e["dia"], "dueno": "tech"} for e in hist if not e.get("deshecho") and e["dia"] >= desde]
+        if sin or viejo:       # una lista vacía se leería como «todo bien»
+            print("sin datos al día de las páginas oficiales%s" % (" (%s)" % ", ".join(sin) if sin else ""), file=sys.stderr)
+            return 2
+        print(json.dumps(filas_json + [{"id": h["id"], "titulo": titulo(h), "desde": hoy().isoformat(), "dueno": "tech"} for h in hallazgos], ensure_ascii=False))
         return 0
     for e in hechos:
         print("  ✓ %s: %s → %s (volver atrás: piezas-al-dia.py deshacer %s)" % (e["pieza"], e["de"], e["a"], e["id"]))
@@ -463,7 +506,9 @@ def main(argv=None):
         print("  • " + titulo(h))
     if sin:
         print("  sin dato de: %s" % ", ".join(sin))
-    print("Piezas al día ✓" if not hallazgos and not sin else "Piezas: %d para mirar ⚠" % len(hallazgos))
+    if viejo:
+        print("  los datos de las páginas oficiales no están al día: no cambio nada solo")
+    print("Piezas al día ✓" if not hallazgos and not sin and not viejo else "Piezas: %d para mirar ⚠" % len(hallazgos))
     return 0
 
 
