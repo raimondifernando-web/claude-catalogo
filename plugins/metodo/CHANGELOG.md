@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.95.1 — 2026-12-25
+**Un paquete que apagaste a propósito ya no figura como «Falta».** Llega solo con el paquete.
+- **Qué pasaba:** la puesta al día terminaba todos los días en «Falta: … ✗» si tenías paquetes apagados, y ese aviso repetido tapaba las faltas de verdad.
+- **Qué cambia:** lo que apagaste queda apagado, no se vuelve a instalar y se nombra aparte («apagados por vos: …»). Lo que falta o no carga se sigue avisando igual.
+
 ## 0.95.0 — 2026-12-24
 **Para programar, el radar elige con mediciones del día.** Llega solo con el paquete.
 - **Qué faltaba:** el orden de las IA se escribía a mano y comparaba puntajes a esfuerzo máximo, aunque después se trabaja a esfuerzo medio o alto.
