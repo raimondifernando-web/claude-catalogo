@@ -1,5 +1,13 @@
 # metodo — qué cambia para vos
 
+## 0.97.0 — 2026-12-25
+**La revisión de tus skills y ayudantes ahora corre sola, una vez por día.** Llega solo con el paquete.
+- **Qué hace cada día:** lee las tres páginas públicas donde Anthropic, OpenAI y Google anuncian qué modelos se apagan, y busca qué skill o ayudante tuyo usa uno. No usa IA, no gasta saldo y no manda nada tuyo.
+- **Qué puede cambiar solo:** el nombre de un modelo apagado o por apagarse, solo en las skills y ayudantes que consten como tuyos y solo si las páginas oficiales llevan a un único reemplazo. Como mucho cinco cambios por día.
+- **Cómo te enterás:** cada cambio aparece al abrir Claude durante una semana, y también en el informe semanal. Antes de cambiar guarda una copia: para volver atrás, pedíselo a Claude.
+- **Qué no toca:** lo que hizo otra persona, y todo lo que no consta como tuyo. Ahí solo avisa.
+- **Si no puede leer las páginas,** no cambia nada con datos viejos y lo deja anotado como error; no da todo por bueno.
+
 ## 0.96.0 — 2026-12-25
 **Claude encuentra más seguido la skill que sirve, y las skills avisan cuando usan algo que se apagó.** Llega solo con el paquete.
 - **Qué faltaba:** cuando hay muchas skills instaladas, Claude ve la explicación de unas pocas; del resto ve el nombre. Por eso hacía a mano cosas para las que ya tenía una skill.

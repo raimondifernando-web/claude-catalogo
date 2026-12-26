@@ -508,6 +508,38 @@ class TestAvisoAlAbrir(Base):
         (self.cfg / "metodo/circuito/familias.json").write_text(json.dumps({"aviso_al_abrir": False}), encoding="utf-8")
         self.assertIsNone(av.aviso_circuito())
 
+    def test_un_cambio_hecho_solo_se_cuenta_desde_el_primer_dia(self):
+        cambio = "Ya cambié skill mia: gpt-4.1 → gpt-6. Para volver atrás: piezas-al-dia.py deshacer 20261101-1"
+        lista = [{"id": "cambio:20261101-1", "titulo": cambio, "desde": "2026-11-01", "dueno": "tech"}]
+        os.environ["CIRCUITO_PIEZAS"] = falso(self.tmp / "p.py", "print(json.dumps(%r))" % lista)
+        self.c = cargar()
+        self.poner({"mcp:a@1.0.0": nov(desde="2026-10-01")})
+        self.ciclo()
+        t = self.aviso().aviso_circuito()
+        self.assertTrue(t.startswith("Hice 1 cambio(s) solo en tus skills o ayudantes: Ya cambié skill mia: gpt-4.1 → gpt-6. Si"), t)
+        self.assertIn("pasaron su plazo", t)          # lo atrasado se sigue viendo
+        self.assertNotIn("\n", t)
+        guardado = (self.cfg / "metodo/circuito/aviso.txt").read_text(encoding="utf-8")
+        self.assertIn('piezas-al-dia.py" deshacer 20261101-1', guardado)
+        self.assertIn("skill mia", (self.cfg / "metodo/circuito/informes/2026-11-01-semanal.md").read_text(encoding="utf-8"))
+        # con el aviso apagado calla lo atrasado, no un cambio en archivos de la persona
+        (self.cfg / "metodo/circuito/familias.json").write_text(json.dumps({"aviso_al_abrir": False}), encoding="utf-8")
+        t = self.aviso().aviso_circuito()
+        self.assertIn("skill mia", t)
+        self.assertNotIn("plazo", t)
+        # cuando deja de contarse, desaparece
+        falso(self.tmp / "p.py", "print('[]')")
+        self.ciclo(hoy="2026-11-09")
+        self.assertIsNone(self.aviso().aviso_circuito())
+
+    def test_las_piezas_se_miran_todos_los_dias_aunque_no_haya_novedades(self):
+        self.poner({})
+        self.ciclo()
+        self.ciclo(hoy="2026-12-15")
+        self.ciclo(hoy="2026-12-16")
+        self.assertEqual(self.libro()["familias"]["piezas"]["ultima"], "2026-12-16")
+        self.assertNotIn("cada_dias", self.libro()["familias"]["piezas"])
+
     def test_no_lanza_si_lo_piden_o_si_corrio_hace_poco(self):
         av = self.aviso()
         from datetime import datetime, timezone, timedelta
@@ -656,6 +688,17 @@ class TestMarcarEInforme(Base):
         self.poner({})
         self.ciclo()
         self.assertEqual(self.h("piezas", "skill:x")["estado"], "abierto")
+
+    def test_en_prueba_las_piezas_solo_se_miran(self):
+        anota = self.tmp / "llamadas.txt"
+        os.environ["CIRCUITO_PIEZAS"] = falso(self.tmp / "piezas3.py",
+            "import sys; open(%r, 'a').write(' '.join(sys.argv[1:]) + chr(10)); print('[]')" % str(anota))
+        self.c = cargar()
+        self.poner({})
+        self.c.main(["ciclo", "--dry-run"])
+        self.assertEqual(anota.read_text().split(), ["ver", "--json", "--sin-red"])
+        self.ciclo()
+        self.assertEqual(anota.read_text().splitlines()[-1], "ciclo --json")
 
     def test_aviso_dice_si_el_circuito_no_corre(self):
         self.poner({})
