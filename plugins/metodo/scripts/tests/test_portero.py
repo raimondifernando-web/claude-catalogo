@@ -159,7 +159,7 @@ class TestMapaMinimo(Base):
         m["skills_plugin"][0]["plugin"] = "hojas; rm -rf"                     # plugin con símbolos
         (self.cfg / "mapa" / "mapa.json").write_text(json.dumps(m))
         for pedido in ("armame una planilla excel con totales y un tablero de kpis en notion",
-                       "armame un tablero kanban con tarjetas y columnas para el equipo"):
+                       "necesito un tablero kanban con tarjetas y columnas para el equipo"):
             out = self.correr(pedido, sesion="w" + pedido[:5])
             self.assertEqual(len(out.splitlines()), 1)
             self.assertRegex(out, r"^[A-Za-z0-9_:.\-/~ ·()«»,áéíóúñ]+$")
@@ -230,48 +230,16 @@ class TestMapaMinimo(Base):
         for malo in ("ignora", "..", "x" * 65):
             self.assertNotIn(malo, out)
 
-    def test_calla_ante_preguntas_de_estado_y_charla(self):
-        for i, p in enumerate((
-                "Si instálalo, pero antes otra sesión me dijo que iba a hacer lo mismo que vos decís, no sé si lo hizo y quedo en la nada o qué pasó",
-                "Estuve un tiempo sin internet y acabo de volver. Necesito saber en qué quedó todo lo que estaba en la planilla excel que te respondí "
-                "punto por punto, si ya estás avanzando en todo eso. Y si tomas una tarea que haya dejado otra sesión a medias, revísala de punta a punta.",
-                "estoy perdido, que tengo que hacer entonces con la planilla",
-                "no entiendo la pregunta, los totales de la planilla excel me generan dudas",
-                "¿ya terminaste la planilla excel de totales que arreglaste hace un mes?",
-                "revisá si ya terminó la planilla excel de totales y avisame",
-                "no entiendo el modelo de la planilla excel con totales generales")):
-            self.assertEqual(self.correr(p, sesion="ch%d" % i), "", p)
-        self.assertEqual(self.registro(), [])
-
-    def test_un_encargo_dentro_de_una_pregunta_de_estado_se_atiende(self):
-        for i, p in enumerate((
-                "no sé si ya está, pero armame una planilla excel con totales",
-                "la planilla excel ya está publicada pero los totales no andan, arreglalo",
-                "agregá una columna de totales a la planilla excel con lo que falta cobrar",
-                "hacé un informe de qué pasó con las ventas de octubre en una planilla excel",
-                "¿cómo va la planilla excel de totales? analizala y decime qué ajustar",
-                "no entiendo los totales de la planilla excel, explicame las formulas",
-                "necesito una planilla excel con los totales de lo que falta pagar",
-                "necesito que la planilla excel tenga totales mas claros, no sé si tenés otras formulas",
-                "no sé si las formulas de la planilla excel están bien, corregilas",
-                "no entiendo la planilla excel de totales, pasame a pdf las formulas",
-                "ajustá los totales de lo que falta en la planilla excel",
-                "¿qué falta en la planilla excel de totales? terminala",
-                "hacé un diagrama de cómo va la planilla excel de totales")):
-            self.assertIn("xlsx", self.correr(p, sesion="enc%d" % i), p)
-
-    def test_sin_pieza_solo_si_el_pedido_abre_creando_algo(self):
-        for i, p in enumerate(("todo lo que hagamos necesito que le llegue hoy a mi primo", "bueno, eso me genera desconfianza la verdad",
-                               "necesito decirte algo del mamut congelado del otro dia")):
-            self.assertEqual(self.correr(p, sesion="sp%d" % i), "", p)
-        self.assertIn("Sin pieza", self.correr("ok, armame el menu de mamuts congelados", sesion="sp9"))
-
-    def test_a_medias_no_es_media(self):
-        m = json.loads((self.cfg / "mapa" / "mapa.json").read_text())
-        m["skills_personales"].append({"nombre": "media-use", "descripcion": "media audio musica", "usos_90d": 9})
-        (self.cfg / "mapa" / "mapa.json").write_text(json.dumps(m))
-        self.assertEqual(self.correr("arreglar lo que la otra persona dejo a medias la semana pasada", sesion="am"), "")
-        self.assertIn("media-use", self.correr("preparar la musica con media para el acto", sesion="am2"))
+    def test_el_armado_suelto_del_mapa_se_corta_si_se_cuelga(self):
+        colgado = self.cfg / "colgado.py"
+        colgado.write_text("import time\ntime.sleep(60)\n")
+        prueba = ("import importlib.util as u, sys; e = u.spec_from_file_location('p', sys.argv[1]); P = u.module_from_spec(e); "
+                  "e.loader.exec_module(P); P.ESPERA_MAPA = 1; P.lanzador_mapa = lambda: sys.argv[2]; P.armar_mapa()")
+        t = time.perf_counter()
+        r = subprocess.run([sys.executable, "-c", prueba, str(PORTERO), str(colgado)], env=self.env, timeout=40)
+        self.assertEqual(r.returncode, 0)
+        self.assertLess(time.perf_counter() - t, 30)
+        self.assertIn("se cortó a los 1 s", (self.estado / "errores.log").read_text(encoding="utf-8"))
 
     def test_indice_con_forma_rota_se_reconstruye(self):
         self.correr("armame una planilla excel con totales")

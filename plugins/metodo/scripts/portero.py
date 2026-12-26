@@ -8,8 +8,8 @@ tabla de tipos de trabajo (OFICIOS), e imprime UNA línea (hasta 800 caracteres)
   … Para esto: skill xlsx (planillas con fórmulas) · agente analista-de-bi (sonnet; tableros) · conector Notion
 Es un aviso consultivo (código 0), nunca frena nada. Si parece tarea y no hay nada que encaje, sugiere
 /metodo:buscar-skill-externa una sola vez por sesión. Una misma pieza se muestra hasta 2 veces por sesión.
-Calla ante: pedidos de menos de 25 caracteres, "/comando", confirmaciones (sí/ok/dale…), etiquetas de sistema, preguntas de estado o
-charla corta («¿en qué quedó?», «no entiendo»), pedidos que ya nombran una skill o agente (arrancar y cerrar no cuentan), o apagado. El texto del pedido no sale de acá ni se
+Calla ante: pedidos de menos de 25 caracteres, "/comando", confirmaciones (sí/ok/dale…), etiquetas de sistema, pedidos que ya
+nombran una skill o agente (arrancar y cerrar no cuentan), o con el apagado puesto. El texto del pedido no sale de acá ni se
 guarda: el registro lleva solo ≤6 palabras normalizadas y, de la carpeta, solo el último tramo.
 Ya no lee ~/.claude/mapa/portero-sinonimos.json: lo aprendido por coincidencia empeoraba el acierto (medido 2026-12-25).
 
@@ -51,6 +51,7 @@ PEDIDO_DE_MIRAR = ("Antes de hacerlo a mano, mirá tu lista de skills y ayudante
 MIN_PEDIDO = 25
 MAX_ENTRADA = 2_000_000  # bytes que se guardan de lo que manda Claude Code: con más, calla
 DIAS_ESTADO = 30         # un estado de sesión más viejo se borra
+ESPERA_MAPA = 120        # segundos que puede tardar el armado suelto del mapa; después se corta
 MAX_LECTURA = 500_000  # tope antes de buscar etiquetas: un pegado enorme no demora el mensaje (B16)
 VERSION_INDICE = 3
 RITUALES = {"arrancar", "cerrar", "fable-start", "otra-sesion"}
@@ -76,32 +77,6 @@ VERBOS_TAREA = {"armar", "armame", "arma", "armalo", "crear", "crea", "creame", 
                 "actualizar", "actualiza", "migrar", "migra", "planificar", "planifica", "traducir", "traduci",
                 "resumir", "resumi", "armemos", "hagamos", "necesito", "quiero", "build", "create", "write",
                 "analyze", "review", "design", "fix", "implement", "make", "generate"}
-# «Sin pieza para esto» solo si el pedido abre pidiendo hacer algo nuevo: medido con 2.780 mensajes reales, sin esto era casi todo ruido.
-VERBOS_CREAR = {"armar", "armame", "arma", "armemos", "crear", "crea", "creame", "haceme", "disenar", "disena", "disename", "calcular",
-                "calcula", "calculame", "redactar", "redacta", "redactame", "construir", "construi", "generar", "convertir", "convierte",
-                "exportar", "exporta", "traducir", "traduci", "build", "create", "generate", "convert"}
-MAX_CHARLA = 600
-_CHARLA = re.compile(r"\bque (?:quedo|paso|falta|sigue|significa|quiere decir)\b|\bcomo (?:va|van|viene|vienen|quedo|sigue|seguimos)\b"
-                     r"|\bno (?:se si|entiendo|entendi|me quedo claro)\b|\ben la nada\b|\b(?:estas|estan|seguis|ya) avanzando\b"
-                     r"|\bya (?:lo |la |se )?(?:hiciste|hizo|terminaste|termino|terminaron|quedo)\b"
-                     r"|\ben que (?:quedo|quedamos|estado|estamos)\b|\bestoy perdido\b|\bque tengo que (?:hacer|aprobar)\b")
-# Un encargo dentro de la pregunta manda: «¿cómo va la campaña? analizala». Órdenes e infinitivos, no lo ya hecho («¿lo arreglaste?»).
-# «revisar» y «buscar» no cuentan: se usan igual para preguntar («revisá si ya terminó»).
-_ENCARGO = re.compile(r"\b(?:arregl|agreg|actualiz|analiz|mand|document|explic|cambi|sac|sum|arm|cre|redact|disen|calcul|public|implement|program"
-                      r"|prepar|export|optimiz|audit|migr|compar|investig|planific|complet|orden|borr|edit|mejor|proba|prob|corr|carg|instal|configur"
-                      r"|dibuj|grafic|clasific|resolv|sub|escrib|resum|traduc|correg|corrig|conviert|convert|constru|pon|gener)"
-                      r"(?:[aei]|[aei]r|[aei](?:me|nos)?l(?:[ao]s?|e)|[aei]me|[aei]nos|[aei]rl[aeo]s?|[aei]mos)\b"
-                      r"|\b(?:necesito|quiero|haceme|hagamos|haga|haz|dame|pasame) (?:un|una|unos|unas|el|la|los|las)\b|\bhazlo\b|\bhaceme\b|\bhacelo\b"
-                      r"|\bnecesito que (?!me |revis|mir|veas|entiend|sepas|leas)")
-_HACE = re.compile(r"\bhac[eé] (?:un|una|unos|unas|el|la|los|las) (?!(?:mes|meses|ano|año|años|rato|tiempo|dia|día|dias|días|semanas?|par|monton|montón|horas?|minutos?)\b)", re.I)
-# La forma de la orden, sin lista de verbos: «ajustá», «pasame», «enviale», «solucionalo». Afuera, lo que pide mirar o contar y lo que no es orden.
-_ORDEN = re.compile(r"\b(?!(?:est|ac|all|quiz|ojal|mam|pap|sof|panam|revis|mir|busc|fij|cont|verific|cheque|esper|comprob)á)\w{3,}(?<!r)á\b"
-                    r"|\b(?!(?:revis|mir|cont|dec|verific|cheque|comprob|entend|dej|mod|est|esc|reg|par|cic|vu)[aei](?:me|nos)?l[aeo]s?\b)"
-                    r"\w{3,}(?:[aeiáéí](?:me|nos|te)?(?:l[ao]s?)|[aiáí]le)\b"
-                    r"|\b(?:pas|sub|mand|baj|tra|sac|pon|busc|d)[aei]me\b", re.I)
-_NO_ORDEN = re.compile(r"\b(?:mode|esti|esca|escue|pantal|nove|pelicu|caute|clien?te|deta|ma|pa|sa|co|te|ve|se|tab|tit|art|simp|mu|ce|cap|circu|cabe|regu|plani|semi|mobi|para)l[aeo]s?\b", re.I)
-# Dichos cuyas palabras no son el tema: «a medias» no es media ni «punta a punta» un filo.
-_DICHOS = re.compile(r"\ba medias\b|\bde punta a punta\b|\bpunto por punto\b|\bpor (?:el|un|otro) (?:medio|lado)\b", re.I)
 GENERICAS = {"usar", "uso", "cuando", "when", "use", "user", "para", "this", "that", "with", "quiero", "necesito",
              "puedes", "podes", "poder", "hacer", "algo", "cosa", "cosas", "tambien", "ahora", "favor", "mas",
              "tengo", "tenes", "tiene", "esta", "este", "estos", "estas", "todo", "toda", "todos", "todas", "nuevo",
@@ -240,7 +215,7 @@ def solo_la_tarea(pedido):
         pedido = pedido[m.end():]
     renglones = [r for r in pedido[:4000].split("\n") if not _NO_ES_TAREA.match(_normalizar_local(r))]
     texto = re.sub(r"https?://\S+|`[^`\n]{25,}`|~?/[\w./~-]{12,}", " ", "\n".join(renglones))
-    return _DICHOS.sub(" ", texto).strip()[:1500]
+    return texto.strip()[:1500]
 
 
 SEGURO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:.\-]{0,63}")
@@ -391,6 +366,21 @@ def indice_valido(ind):
         return False
 
 
+def lanzador_mapa():
+    propio = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa.py")
+    otro = os.path.join(CFG, "scripts", "mapa")
+    return propio if os.path.isfile(propio) else otro if os.path.isfile(otro) else None
+
+
+def armar_mapa():
+    """Corre en un proceso aparte (`portero.py --armar-mapa`): arma el mapa y lo corta si se cuelga, para que no quede dando vueltas."""
+    try:
+        subprocess.run([sys.executable, lanzador_mapa(), "actualizar"], timeout=ESPERA_MAPA, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        log_error("mapa actualizar: se cortó a los %s s" % ESPERA_MAPA)
+
+
 def cargar_indice():
     mapa_ok = os.path.isfile(MAPA_JSON)
     if not mapa_ok:
@@ -398,13 +388,11 @@ def cargar_indice():
         marca = os.path.join(ESTADO, "intento-mapa")
         if not os.path.exists(marca):
             escribir_privado(marca, "")
-            propio = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa.py")
-            lanzador = propio if os.path.isfile(propio) else os.path.join(CFG, "scripts", "mapa")
-            if os.path.isfile(lanzador):
+            if lanzador_mapa():
                 aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
                 try:             # suelto: el mensaje no espera; el portero habla desde el próximo, con el mapa ya hecho
-                    subprocess.Popen([sys.executable, lanzador, "actualizar"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, **aparte)
+                    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--armar-mapa"], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **aparte)
                 except Exception as e:
                     log_error("mapa actualizar: %s" % e)
         if not os.path.isfile(INDICE):
@@ -607,16 +595,6 @@ def es_confirmacion(texto):
     return bool(toks) and all(t in CONFIRMA for t in toks)
 
 
-def es_charla(texto):
-    """Pregunta de estado o comentario corto sin ningún encargo: ahí una skill sugerida estorba."""
-    if len(texto) > MAX_CHARLA:
-        return False
-    t = _normalizar_local(texto)
-    if not _CHARLA.search(t) or _HACE.search(texto) or _ORDEN.search(_NO_ORDEN.sub(" ", texto)):
-        return False
-    return not _ENCARGO.search(re.sub(r"\bme (?:lo |la )?genera\b", " ", t))      # «me genera dudas» no es un encargo
-
-
 def nombra_pieza(texto, nombres):
     t = texto.lower()
     for m in re.finditer(r"(?:\bskill|\bagente|\bagent)\s+[`«\"']?([\w:.-]+)", t):
@@ -808,8 +786,6 @@ def main():
     p = prompt.strip()
     if len(p) < MIN_PEDIDO or p.startswith("/") or any(e in prompt for e in ETIQUETAS) or es_confirmacion(p[:2000]):
         return
-    if es_charla(p):
-        return
     p = solo_la_tarea(p)
     cwd = str(datos.get("cwd") or "")
     ind = cargar_indice()
@@ -828,7 +804,8 @@ def main():
         registrar(sesion, cwd, list(dict.fromkeys(hits)), sugeridas, puntaje, False)
         print(linea)
         return
-    if set(re.findall(r"[a-z0-9]+", _normalizar_local(p[:300]))[:4]) & VERBOS_CREAR and not est["hueco"]:
+    toks = set(re.findall(r"[a-z0-9]+", _normalizar_local(p)))
+    if toks & VERBOS_TAREA and not est["hueco"]:
         est["hueco"] = True
         guardar_estado(sesion, est)
         registrar(sesion, cwd, [], [], 0.0, True)
@@ -842,7 +819,7 @@ if __name__ == "__main__":
         except (AttributeError, ValueError):
             pass
     try:
-        main()
+        armar_mapa() if sys.argv[1:] == ["--armar-mapa"] else main()
     except Exception as e:  # nunca una excepción hacia afuera
         log_error(repr(e))
     sys.exit(0)
