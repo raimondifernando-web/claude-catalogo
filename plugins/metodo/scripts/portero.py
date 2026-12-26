@@ -80,13 +80,20 @@ VERBOS_TAREA = {"armar", "armame", "arma", "armalo", "crear", "crea", "creame", 
 VERBOS_CREAR = {"armar", "armame", "arma", "armemos", "crear", "crea", "creame", "haceme", "disenar", "disena", "disename", "calcular",
                 "calcula", "calculame", "redactar", "redacta", "redactame", "construir", "construi", "generar", "convertir", "convierte",
                 "exportar", "exporta", "traducir", "traduci", "build", "create", "generate", "convert"}
-# Verbos que también se usan charlando («me genera dudas», «revisá si ya terminó»): no alcanzan para tomarlo como un encargo.
-VERBOS_DEBILES = {"hacer", "hace", "necesito", "quiero", "genera", "revisar", "revisa", "revisame", "buscar", "busca", "mejora", "make", "review"}
 MAX_CHARLA = 600
 _CHARLA = re.compile(r"\bque (?:quedo|paso|falta|sigue|significa|quiere decir)\b|\bcomo (?:va|van|viene|vienen|quedo|sigue|seguimos)\b"
                      r"|\bno (?:se si|entiendo|entendi|me quedo claro)\b|\ben la nada\b|\b(?:estas|estan|seguis|ya) avanzando\b"
-                     r"|\bya (?:lo |la |se )?(?:hiciste|hizo|terminaste|termino|terminaron|esta|estan|quedo)\b"
+                     r"|\bya (?:lo |la |se )?(?:hiciste|hizo|terminaste|termino|terminaron|quedo)\b"
                      r"|\ben que (?:quedo|quedamos|estado|estamos)\b|\bestoy perdido\b|\bque tengo que (?:hacer|aprobar)\b")
+# Un encargo dentro de la pregunta manda: «¿cómo va la campaña? analizala». Órdenes e infinitivos, no lo ya hecho («¿lo arreglaste?»).
+# «revisar» y «buscar» no cuentan: se usan igual para preguntar («revisá si ya terminó»).
+_ENCARGO = re.compile(r"\b(?:arregl|agreg|actualiz|analiz|mand|document|explic|cambi|sac|sum|arm|cre|redact|disen|calcul|public|implement|program"
+                      r"|prepar|export|optimiz|audit|migr|compar|investig|planific|complet|orden|borr|edit|mejor|proba|prob|corr|carg|instal|configur"
+                      r"|dibuj|grafic|clasific|resolv|sub|escrib|resum|traduc|correg|corrig|conviert|convert|constru|pon|gener)"
+                      r"(?:[aei]|[aei]r|[aei](?:me|nos)?(?:l[aeo]s?)|[aei]me|[aei]nos|[aei]rl[aeo]s?|[aei]mos)\b"
+                      r"|\b(?:necesito|quiero|haceme|hagamos|haga|haz) (?:un|una|unos|unas)\b|\bhazlo\b|\bhaceme\b|\bhacelo\b"
+                      r"|\bnecesito que (?!me |revis|mir|veas|entiend|sepas|leas)")
+_HACE = re.compile(r"\bhac[eé] (?:un|una|unos|unas|el|la|los|las) (?!mes|ano|año|rato|tiempo|dia|día|semana|par|monton|hora|minuto)", re.I)
 # Dichos cuyas palabras no son el tema: «a medias» no es media ni «punta a punta» un filo.
 _DICHOS = re.compile(r"\ba medias\b|\bde punta a punta\b|\bpunto por punto\b|\bpor (?:el|un|otro) (?:medio|lado)\b", re.I)
 GENERICAS = {"usar", "uso", "cuando", "when", "use", "user", "para", "this", "that", "with", "quiero", "necesito",
@@ -231,13 +238,13 @@ def solo_la_tarea(pedido):
 
 
 SEGURO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:.\-]{0,63}")
-CONECTOR = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:.\- ]{0,63}")   # los de claude.ai llevan espacios («Google Drive»)
+CONECTOR = re.compile(r"(?=.{1,64}\Z)[A-Za-z0-9_][A-Za-z0-9_:.\-]*(?: [A-Za-z0-9_:.\-]+){0,3}")   # los de claude.ai llevan espacios: hasta 4 palabras
 MODELO = re.compile(r"[a-z0-9.\-]{1,30}")
 TOPE_LOG = 1024 * 1024
 
 
 def seguro(texto, tipo=""):
-    """Lista blanca para los nombres que vienen de mapa.json (plugins de terceros): una sola palabra, hasta 64 caracteres."""
+    """Lista blanca para los nombres que vienen de mapa.json (plugins de terceros): una sola palabra (un conector, hasta cuatro), 64 caracteres."""
     return isinstance(texto, str) and (CONECTOR if tipo == "mcp" else SEGURO).fullmatch(texto) is not None
 
 
@@ -388,7 +395,7 @@ def cargar_indice():
             propio = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa.py")
             lanzador = propio if os.path.isfile(propio) else os.path.join(CFG, "scripts", "mapa")
             if os.path.isfile(lanzador):
-                aparte = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+                aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
                 try:             # suelto: el mensaje no espera; el portero habla desde el próximo, con el mapa ya hecho
                     subprocess.Popen([sys.executable, lanzador, "actualizar"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, **aparte)
@@ -599,7 +606,9 @@ def es_charla(texto):
     if len(texto) > MAX_CHARLA:
         return False
     t = _normalizar_local(texto)
-    return _CHARLA.search(t) is not None and not set(re.findall(r"[a-z0-9]+", t)) & (VERBOS_TAREA - VERBOS_DEBILES)
+    if not _CHARLA.search(t) or _HACE.search(texto):
+        return False
+    return not _ENCARGO.search(re.sub(r"\bme (?:lo |la )?genera\b", " ", t))      # «me genera dudas» no es un encargo
 
 
 def nombra_pieza(texto, nombres):
