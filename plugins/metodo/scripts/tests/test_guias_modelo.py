@@ -557,6 +557,24 @@ class EnLaComputadoraDeCadaUno(Base):
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _aparte import aparte  # noqa: E402
 
+class Redireccion(unittest.TestCase):
+    """La 308 («mudada para siempre») se sigue dentro del mismo sitio y con cualquier Python; afuera, no. Sin red."""
+    def ir(self, codigo, destino):
+        import urllib.request
+        pedido = urllib.request.Request("https://" + G.HOST + "/a.md")
+        return G._MismoSitio().redirect_request(pedido, None, codigo, "", {}, destino)
+
+    def test_sigue_la_308_en_el_mismo_sitio(self):
+        for codigo in (301, 307, 308):
+            self.assertEqual(self.ir(codigo, "https://" + G.HOST + "/b.md").full_url, "https://" + G.HOST + "/b.md")
+        self.assertTrue(callable(G._MismoSitio.http_error_308))
+
+    def test_no_sale_del_sitio(self):
+        for destino in ("https://otro.example/b.md", "http://" + G.HOST + "/b.md"):
+            with self.assertRaises(ValueError):
+                self.ir(308, destino)
+
+
 load_tests = aparte(__file__)   # archivo pesado: en el paquete entero corre en su propio proceso, a la par del resto
 
 if __name__ == "__main__":
