@@ -237,7 +237,9 @@ class TestMapaMinimo(Base):
                 "punto por punto, si ya estás avanzando en todo eso. Y si tomas una tarea que haya dejado otra sesión a medias, revísala de punta a punta.",
                 "estoy perdido, que tengo que hacer entonces con la planilla",
                 "no entiendo la pregunta, los totales de la planilla excel me generan dudas",
-                "¿ya terminaste la planilla excel de totales que arreglaste hace un mes?")):
+                "¿ya terminaste la planilla excel de totales que arreglaste hace un mes?",
+                "revisá si ya terminó la planilla excel de totales y avisame",
+                "no entiendo el modelo de la planilla excel con totales generales")):
             self.assertEqual(self.correr(p, sesion="ch%d" % i), "", p)
         self.assertEqual(self.registro(), [])
 
@@ -251,7 +253,11 @@ class TestMapaMinimo(Base):
                 "no entiendo los totales de la planilla excel, explicame las formulas",
                 "necesito una planilla excel con los totales de lo que falta pagar",
                 "necesito que la planilla excel tenga totales mas claros, no sé si tenés otras formulas",
-                "no sé si las formulas de la planilla excel están bien, corregilas")):
+                "no sé si las formulas de la planilla excel están bien, corregilas",
+                "no entiendo la planilla excel de totales, pasame a pdf las formulas",
+                "ajustá los totales de lo que falta en la planilla excel",
+                "¿qué falta en la planilla excel de totales? terminala",
+                "hacé un diagrama de cómo va la planilla excel de totales")):
             self.assertIn("xlsx", self.correr(p, sesion="enc%d" % i), p)
 
     def test_sin_pieza_solo_si_el_pedido_abre_creando_algo(self):

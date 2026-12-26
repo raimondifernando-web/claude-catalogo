@@ -3,8 +3,8 @@
 ## 0.96.1 — 2026-12-25
 **El aviso de «qué skill sirve para esto» ya no aparece cuando solo estás preguntando algo.** Llega solo con el paquete.
 - **Qué pasaba:** ante un «¿en qué quedó?» o un «no entiendo», Claude recibía sugerencias que no venían al caso, o la orden de buscar una skill afuera.
-- **Qué cambia:** en las preguntas de estado y los comentarios cortos que reconoce, no dice nada. La línea «Sin pieza para esto» sale solo si pedís crear algo y no hay con qué.
-- **Medido:** sobre 2.780 mensajes reales, esa línea bajó de 190 a 4 y las sugerencias, de 1.734 a 1.606: todavía sobra alguna. En los 85 pedidos de prueba acierta los mismos 41.
+- **Qué cambia:** en las preguntas de estado y los comentarios cortos que reconoce, no dice nada; si en el mismo mensaje pedís algo («…arreglalo»), sí. La línea «Sin pieza para esto» sale solo si pedís crear algo y no hay con qué.
+- **Medido:** sobre 2.780 mensajes reales, esa línea bajó de 190 a 4 y las sugerencias, de 1.734 a 1.612: todavía sobra alguna. En los 85 pedidos de prueba acierta los mismos 41.
 - **Tus datos:** desde ahora el registro anota solo el nombre de la carpeta, no la ruta entera. La cuenta de qué se sugirió en cada sesión se borra a los 30 días; el registro no, solo se renueva al llegar a 1 MB.
 - **Más firme:** no imprime nombres de piezas ajenas con espacios o rutas (un conector puede tener hasta cuatro palabras), y no hace esperar tu primer mensaje mientras arma la lista de piezas.
 - **Guías oficiales:** si la empresa muda la página dentro de su propio sitio, el lector la sigue también con el Python que trae la Mac.

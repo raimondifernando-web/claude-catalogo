@@ -90,10 +90,16 @@ _CHARLA = re.compile(r"\bque (?:quedo|paso|falta|sigue|significa|quiere decir)\b
 _ENCARGO = re.compile(r"\b(?:arregl|agreg|actualiz|analiz|mand|document|explic|cambi|sac|sum|arm|cre|redact|disen|calcul|public|implement|program"
                       r"|prepar|export|optimiz|audit|migr|compar|investig|planific|complet|orden|borr|edit|mejor|proba|prob|corr|carg|instal|configur"
                       r"|dibuj|grafic|clasific|resolv|sub|escrib|resum|traduc|correg|corrig|conviert|convert|constru|pon|gener)"
-                      r"(?:[aei]|[aei]r|[aei](?:me|nos)?(?:l[aeo]s?)|[aei]me|[aei]nos|[aei]rl[aeo]s?|[aei]mos)\b"
-                      r"|\b(?:necesito|quiero|haceme|hagamos|haga|haz) (?:un|una|unos|unas)\b|\bhazlo\b|\bhaceme\b|\bhacelo\b"
+                      r"(?:[aei]|[aei]r|[aei](?:me|nos)?l(?:[ao]s?|e)|[aei]me|[aei]nos|[aei]rl[aeo]s?|[aei]mos)\b"
+                      r"|\b(?:necesito|quiero|haceme|hagamos|haga|haz|dame|pasame) (?:un|una|unos|unas|el|la|los|las)\b|\bhazlo\b|\bhaceme\b|\bhacelo\b"
                       r"|\bnecesito que (?!me |revis|mir|veas|entiend|sepas|leas)")
-_HACE = re.compile(r"\bhac[eé] (?:un|una|unos|unas|el|la|los|las) (?!mes|ano|año|rato|tiempo|dia|día|semana|par|monton|hora|minuto)", re.I)
+_HACE = re.compile(r"\bhac[eé] (?:un|una|unos|unas|el|la|los|las) (?!(?:mes|meses|ano|año|años|rato|tiempo|dia|día|dias|días|semanas?|par|monton|montón|horas?|minutos?)\b)", re.I)
+# La forma de la orden, sin lista de verbos: «ajustá», «pasame», «enviale», «solucionalo». Afuera, lo que pide mirar o contar y lo que no es orden.
+_ORDEN = re.compile(r"\b(?!(?:est|ac|all|quiz|ojal|mam|pap|sof|panam|revis|mir|busc|fij|cont|verific|cheque|esper|comprob)á)\w{3,}(?<!r)á\b"
+                    r"|\b(?!(?:revis|mir|cont|dec|verific|cheque|comprob|entend|dej|mod|est|esc|reg|par|cic|vu)[aei](?:me|nos)?l[aeo]s?\b)"
+                    r"\w{3,}(?:[aeiáéí](?:me|nos|te)?(?:l[ao]s?)|[aiáí]le)\b"
+                    r"|\b(?:pas|sub|mand|baj|tra|sac|pon|busc|d)[aei]me\b", re.I)
+_NO_ORDEN = re.compile(r"\b(?:mode|esti|esca|escue|pantal|nove|pelicu|caute|clien?te|deta|ma|pa|sa|co|te|ve|se|tab|tit|art|simp|mu|ce|cap|circu|cabe|regu|plani|semi|mobi|para)l[aeo]s?\b", re.I)
 # Dichos cuyas palabras no son el tema: «a medias» no es media ni «punta a punta» un filo.
 _DICHOS = re.compile(r"\ba medias\b|\bde punta a punta\b|\bpunto por punto\b|\bpor (?:el|un|otro) (?:medio|lado)\b", re.I)
 GENERICAS = {"usar", "uso", "cuando", "when", "use", "user", "para", "this", "that", "with", "quiero", "necesito",
@@ -606,7 +612,7 @@ def es_charla(texto):
     if len(texto) > MAX_CHARLA:
         return False
     t = _normalizar_local(texto)
-    if not _CHARLA.search(t) or _HACE.search(texto):
+    if not _CHARLA.search(t) or _HACE.search(texto) or _ORDEN.search(_NO_ORDEN.sub(" ", texto)):
         return False
     return not _ENCARGO.search(re.sub(r"\bme (?:lo |la )?genera\b", " ", t))      # «me genera dudas» no es un encargo
 
