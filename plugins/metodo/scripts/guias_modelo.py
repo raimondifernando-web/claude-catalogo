@@ -85,7 +85,9 @@ class _MismoSitio(urllib.request.HTTPRedirectHandler):
         u = urllib.parse.urlsplit(newurl)
         if u.scheme != "https" or u.hostname != HOST:
             raise ValueError("la página redirige fuera de " + HOST)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        return super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
+
+    http_error_308 = urllib.request.HTTPRedirectHandler.http_error_302     # el Python 3.9 de macOS no sigue la 308
 
 
 def bajar(url, local=None):

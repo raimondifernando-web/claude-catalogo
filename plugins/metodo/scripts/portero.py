@@ -10,7 +10,7 @@ Es un aviso consultivo (código 0), nunca frena nada. Si parece tarea y no hay n
 /metodo:buscar-skill-externa una sola vez por sesión. Una misma pieza se muestra hasta 2 veces por sesión.
 Calla ante: pedidos de menos de 25 caracteres, "/comando", confirmaciones (sí/ok/dale…), etiquetas de sistema, pedidos que ya
 nombran una skill o agente (arrancar y cerrar no cuentan), o con el apagado puesto. El texto del pedido no sale de acá ni se
-guarda: el registro lleva solo ≤6 palabras normalizadas.
+guarda: el registro lleva solo ≤6 palabras normalizadas y, de la carpeta, solo el último tramo.
 Ya no lee ~/.claude/mapa/portero-sinonimos.json: lo aprendido por coincidencia empeoraba el acierto (medido 2026-12-25).
 
 Archivos: índice ~/.claude/mapa/portero-indice.json (se rehace solo si mapa.json es más nuevo) · estado por sesión
@@ -49,6 +49,9 @@ MAX_LINEA = 800
 PEDIDO_DE_MIRAR = ("Antes de hacerlo a mano, mirá tu lista de skills y ayudantes: si una es del oficio de este pedido, abrila con la "
                    "herramienta Skill. Si ninguna cambia cómo se hace, seguí sin nombrarlas. Para esto: ")
 MIN_PEDIDO = 25
+MAX_ENTRADA = 2_000_000  # bytes que se guardan de lo que manda Claude Code: con más, calla
+DIAS_ESTADO = 30         # un estado de sesión más viejo se borra
+ESPERA_MAPA = 120        # segundos que puede tardar el armado suelto del mapa; después se corta
 MAX_LECTURA = 500_000  # tope antes de buscar etiquetas: un pegado enorme no demora el mensaje (B16)
 VERSION_INDICE = 3
 RITUALES = {"arrancar", "cerrar", "fable-start", "otra-sesion"}
@@ -215,14 +218,23 @@ def solo_la_tarea(pedido):
     return texto.strip()[:1500]
 
 
-SEGURO = re.compile(r"[A-Za-z0-9_:.\-/~ ]+")
+SEGURO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:.\-]{0,63}")
+CONECTOR = re.compile(r"(?=.{1,64}\Z)[A-Za-z0-9_][A-Za-z0-9_:.\-]*(?: [A-Za-z0-9_:.\-]+){0,3}")   # los de claude.ai llevan espacios: hasta 4 palabras
 MODELO = re.compile(r"[a-z0-9.\-]{1,30}")
 TOPE_LOG = 1024 * 1024
 
 
-def seguro(texto):
-    """Lista blanca para todo lo que se imprime y viene de mapa.json (plugins de terceros): sin saltos de línea ni símbolos."""
-    return isinstance(texto, str) and SEGURO.fullmatch(texto) is not None
+def seguro(texto, tipo=""):
+    """Lista blanca para los nombres que vienen de mapa.json (plugins de terceros): una sola palabra (un conector, hasta cuatro), 64 caracteres."""
+    return isinstance(texto, str) and (CONECTOR if tipo == "mcp" else SEGURO).fullmatch(texto) is not None
+
+
+def cerrar_permisos(ruta):
+    """0600 también si el archivo ya existía (os.open solo pone el permiso al crearlo)."""
+    try:
+        os.chmod(ruta, 0o600)
+    except OSError:
+        pass
 
 
 def asegurar_dir(ruta):
@@ -242,6 +254,7 @@ def anexar(ruta, texto):
     asegurar_dir(os.path.dirname(ruta))
     rotar(ruta)
     fd = os.open(ruta, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    cerrar_permisos(ruta)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(texto)
 
@@ -249,6 +262,7 @@ def anexar(ruta, texto):
 def escribir_privado(ruta, texto):
     asegurar_dir(os.path.dirname(ruta))
     fd = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    cerrar_permisos(ruta)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(texto)
 
@@ -352,6 +366,21 @@ def indice_valido(ind):
         return False
 
 
+def lanzador_mapa():
+    propio = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa.py")
+    otro = os.path.join(CFG, "scripts", "mapa")
+    return propio if os.path.isfile(propio) else otro if os.path.isfile(otro) else None
+
+
+def armar_mapa():
+    """Corre en un proceso aparte (`portero.py --armar-mapa`): arma el mapa y lo corta si se cuelga, para que no quede dando vueltas."""
+    try:
+        subprocess.run([sys.executable, lanzador_mapa(), "actualizar"], timeout=ESPERA_MAPA, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        log_error("mapa actualizar: se cortó a los %s s" % ESPERA_MAPA)
+
+
 def cargar_indice():
     mapa_ok = os.path.isfile(MAPA_JSON)
     if not mapa_ok:
@@ -359,15 +388,14 @@ def cargar_indice():
         marca = os.path.join(ESTADO, "intento-mapa")
         if not os.path.exists(marca):
             escribir_privado(marca, "")
-            propio = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapa.py")
-            lanzador = propio if os.path.isfile(propio) else os.path.join(CFG, "scripts", "mapa")
-            if os.path.isfile(lanzador):
-                try:
-                    subprocess.run([sys.executable, lanzador, "actualizar"], timeout=8, capture_output=True)
+            if lanzador_mapa():
+                aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+                try:             # suelto: el mensaje no espera; el portero habla desde el próximo, con el mapa ya hecho
+                    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--armar-mapa"], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **aparte)
                 except Exception as e:
                     log_error("mapa actualizar: %s" % e)
-            mapa_ok = os.path.isfile(MAPA_JSON)
-        if not mapa_ok and not os.path.isfile(INDICE):
+        if not os.path.isfile(INDICE):
             return None
     if mapa_ok and (not os.path.isfile(INDICE) or os.path.getmtime(MAPA_JSON) > os.path.getmtime(INDICE)):
         try:
@@ -465,7 +493,7 @@ def puntuar(ind, grupos, cwd_words=frozenset()):
     divisor = largo_pedido(len(grupos))
     res = {"skill": [], "agente": [], "mcp": []}
     for p in ind["piezas"]:
-        if not seguro(p["n"]) or (p.get("p", "") and not seguro(p["p"])):
+        if not seguro(p["n"], p["t"]) or (p.get("p", "") and not seguro(p["p"])):
             continue
         nw, dw = p["nw"], p["w"]
         s, hit, en_nombre = 0.0, [], 0
@@ -591,12 +619,34 @@ def leer_estado(sesion):
         return {"vistas": {}, "hueco": False}
 
 
+def limpiar_estados():
+    """Una vez por día borra los estados de sesiones viejas; el registro, los errores y el apagado no se tocan."""
+    marca, ahora = os.path.join(ESTADO, "limpieza"), time.time()
+    try:
+        if os.path.exists(marca) and ahora - os.path.getmtime(marca) < 86400:
+            return
+        escribir_privado(marca, "")
+        for viejo in glob.glob(os.path.join(glob.escape(ESTADO), "*.json")):
+            try:
+                if ahora - os.path.getmtime(viejo) > DIAS_ESTADO * 86400:
+                    os.unlink(viejo)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def guardar_estado(sesion, est):
+    limpiar_estados()
     escribir_privado(os.path.join(ESTADO, "%s.json" % sesion), json.dumps(est))
 
 
+def ultimo_tramo(cwd):
+    return os.path.basename(cwd.replace("\\", "/").rstrip("/"))[:64]
+
+
 def registrar(sesion, cwd, pal, sugeridas, puntaje, hueco):
-    fila = {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sesion": sesion, "carpeta": cwd,
+    fila = {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sesion": sesion, "carpeta": ultimo_tramo(cwd),
             "palabras": pal[:6], "sugeridas": sugeridas, "puntaje": round(puntaje, 2), "hueco": hueco}
     anexar(os.path.join(ESTADO, "registro.jsonl"), json.dumps(fila, ensure_ascii=False) + "\n")
 
@@ -696,17 +746,32 @@ def arranca_ayudante(datos, sesion):
         return
 
 
+def leer_entrada():
+    """Lo que manda Claude Code, con tope: lo que pasa se lee y se tira (cortar la lectura podría romperle la escritura)."""
+    fuente = getattr(sys.stdin, "buffer", None)
+    if fuente is None:
+        return sys.stdin.read(MAX_ENTRADA)
+    crudo = fuente.read(MAX_ENTRADA + 1)
+    if len(crudo) > MAX_ENTRADA:
+        while fuente.read(1 << 20):
+            pass
+        return ""
+    return crudo.decode("utf-8", "replace")
+
+
 def main():
     global normalizar_texto, extraer_palabras_busqueda
     if os.environ.get("PORTERO_OFF") == "1" or os.path.exists(os.path.join(ESTADO, "apagado")):
         return
     try:
-        datos = json.loads((sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read()) or "{}")
+        datos = json.loads(leer_entrada() or "{}")
     except Exception:
         return
     if not isinstance(datos, dict):
         return
     sesion = re.sub(r"[^\w.-]", "_", str(datos.get("session_id") or "sin-sesion"))[:80]
+    if re.fullmatch(r"(?i)(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", sesion):
+        sesion = "s-" + sesion      # nombres que Windows reserva: no se puede crear un archivo así
     evento = datos.get("hook_event_name")
     if evento == "PreToolUse":
         return pedir_ayudante(datos, sesion) if datos.get("tool_name") in ("Agent", "Task") else None
@@ -729,7 +794,7 @@ def main():
     if nombra_pieza(p, set(ind["nombres"]) - RITUALES):
         return
     est = leer_estado(sesion)
-    cwd_words = set(palabras(os.path.basename(cwd.replace("\\", "/").rstrip("/")))) if cwd else set()
+    cwd_words = set(palabras(ultimo_tramo(cwd)))
     res = linea_para(ind, p, est["vistas"], cwd_words)
     if res:
         linea, sugeridas, puntaje, hits = res
@@ -754,7 +819,7 @@ if __name__ == "__main__":
         except (AttributeError, ValueError):
             pass
     try:
-        main()
+        armar_mapa() if sys.argv[1:] == ["--armar-mapa"] else main()
     except Exception as e:  # nunca una excepción hacia afuera
         log_error(repr(e))
     sys.exit(0)
