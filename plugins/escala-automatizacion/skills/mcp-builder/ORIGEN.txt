@@ -5,3 +5,4 @@ auditoria-2026-09-27: skill-security-auditor PASS (la copia vieja daba FAIL 1).
 modificado: solo `sync: no` en el frontmatter.
 actualizar: la avisa el vigía; se re-copia desde un sha auditado y se re-agrega `sync: no`.
 actualizado: 2026-11-10 3337550 -> 2c5958e (vigía, Mand. XVI; merge de 3 vías; revisado el diff: solo texto/sin código nuevo; ver ~/.claude/vigia/PROPUESTAS-2026-11.md)
+parche local 2026-12-25: scripts/evaluation.py y reference/evaluation.md → modelo vigente. El de fábrica (claude-3-7-sonnet-20250219) está retirado desde el 2026-02-19 y el autor todavía no lo cambió (HEAD mirado hoy); max_tokens pasa de 4.096 a 16.000 porque el modelo vigente piensa siempre y eso cuenta en el tope. En parches-locales/; al actualizar: si el autor ya lo cambió, el parche se tira.

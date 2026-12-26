@@ -204,21 +204,25 @@ ok = (isinstance(s, str) and s.startswith("./") and ".." not in s) or (
 sys.exit(0 if ok else 1)
 PY
 }
-local i=0 n p lista okp=0
+local i=0 n p lista okp=0 apag=""
 while n=$(plutil -extract "plugins.$i.name" raw "$M/.claude-plugin/marketplace.json" 2>/dev/null); do
   if [[ $n =~ ^[a-z0-9][a-z0-9-]*$ ]]; then paquetes+=("$n"); else falta+=("nombre de paquete inválido"); fi
   i=$((i+1))
 done
 [ ${#paquetes[@]} -gt 0 ] || falta+=("la lista de paquetes vino vacía")
+# Los que la persona apagó a propósito no son una falta: no se vuelven a instalar ni salen en «Falta: …».
+local off=" $APAGADOS $(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(k for k,v in json.load(open(sys.argv[1])).get("enabledPlugins",{}).items() if v is False and k.endswith("@"+sys.argv[2])))' "$S" "$CAT" 2>/dev/null) "
 lista=$(claude plugin list 2>/dev/null)
 for p in ${paquetes[@]+"${paquetes[@]}"}; do
   if printf '%s\n' "$lista" | grep -qE "❯ $p@$CAT[[:space:]]*$"; then claude plugin update "$p@$CAT" >/dev/null 2>&1
+  elif [ "$p" != metodo ] && [ -z "$APAGADOS" ] && [[ $off == *" $p@$CAT "* ]]; then :   # apagado y sin instalar: queda así
   elif [ $AUTO -eq 1 ] && ! printf ' %s ' "$INSTALADOS" | grep -qF " $p " && { [ $AUTO_NUEVOS -eq 0 ] || ! fijo "$p"; }; then nuevos+=("$p")
   else claude plugin install "$p@$CAT" >/dev/null 2>&1; fi
 done
 lista=$(claude plugin list 2>/dev/null)
 for p in ${paquetes[@]+"${paquetes[@]}"}; do
   if printf '%s\n' "$lista" | grep -A3 -E "❯ $p@$CAT[[:space:]]*$" | grep -q "✔ enabled"; then okp=$((okp+1))
+  elif [ "$p" != metodo ] && [[ $off == *" $p@$CAT "* ]]; then apag="$apag${apag:+, }$p"
   elif ! printf '%s\n' ${nuevos[@]+"${nuevos[@]}"} | grep -qx "$p"; then falta+=("$p"); fi
 done
 
@@ -743,7 +747,7 @@ fi
 echo
 if [ ${#falta[@]} -eq 0 ]; then
   echo "ok $(date +%Y-%m-%d)" > "$RES"
-  echo "Todo al día ✓  ($okp paquetes · $R reglas del método · Python, Node, Codex, Antigravity y NotebookLM · actualización automática prendida)"
+  echo "Todo al día ✓  ($okp paquetes${apag:+ · apagados por vos: $apag} · $R reglas del método · Python, Node, Codex, Antigravity y NotebookLM · actualización automática prendida)"
   echo "Cerrá Claude Code y volvé a abrirlo para que tome lo nuevo."
 else
   local x rep=1

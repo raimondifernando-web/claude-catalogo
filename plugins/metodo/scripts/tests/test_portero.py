@@ -66,11 +66,10 @@ class TestMapaMinimo(Base):
             "servidores_mcp": mcp, "plugins": plugins}), encoding="utf-8")
 
     def test_sugiere_skill_agente_y_conector(self):
-        out = self.correr("armame una planilla excel con totales y un tablero de kpis en notion")
-        self.assertIn("skill xlsx", out)
-        self.assertIn("agente analista-de-bi (sonnet)", out)
+        out = self.correr("armame una planilla excel con formulas, tableros de kpis y metricas del negocio, y subila a notion")
+        self.assertIn("skill xlsx (", out)
+        self.assertIn("agente analista-de-bi (sonnet; tableros kpis", out)
         self.assertIn("conector notion", out)
-        self.assertLessEqual(len(out), 220)
 
     def test_plugin_apagado_lo_dice(self):
         out = self.correr("necesito un tablero kanban con tarjetas y columnas para el equipo")
@@ -112,13 +111,12 @@ class TestMapaMinimo(Base):
         self.assertIn(self.correr("armame una planilla excel con totales"),
                       ("", "Sin pieza para esto: /metodo:buscar-skill-externa"))
 
-    def test_misma_pieza_no_se_repite_en_la_sesion(self):
-        a = self.correr("armame una planilla excel con totales y formulas", sesion="rep")
-        b = self.correr("armame otra planilla excel con formulas y totales distintos", sesion="rep")
-        self.assertIn("skill xlsx", a)
-        self.assertNotIn("xlsx", b)
-        c = self.correr("armame otra planilla excel con formulas y totales distintos", sesion="otra")
-        self.assertIn("skill xlsx", c)
+    def test_misma_pieza_se_muestra_hasta_dos_veces_por_sesion(self):
+        p = "armame una planilla excel con formulas"
+        self.assertIn("xlsx", self.correr(p))
+        self.assertIn("xlsx", self.correr(p))
+        self.assertNotIn("xlsx", self.correr(p))
+        self.assertIn("xlsx", self.correr(p, sesion="otra"))
 
     def test_hueco_una_sola_vez_por_sesion(self):
         a = self.correr("diseñame una trampa para atrapar mamuts congelados en glaciares", sesion="h")
@@ -182,10 +180,86 @@ class TestMapaMinimo(Base):
         self.correr("armame una planilla excel " + "palabra%d " * 1 * 0 + " ".join("p%d" % i for i in range(20000)))
         self.assertLess(time.perf_counter() - t, 5)
 
-    def test_sinonimos_aprendidos(self):
+    # --- ayudantes: el pedido se ve al crearlos (PreToolUse) y la línea se entrega cuando arrancan (SubagentStart)
+    def hook(self, **d):
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_ESTADO=str(self.cfg / "state" / "portero"))
+        r = subprocess.run([sys.executable, str(PORTERO)], input=json.dumps(dict(dict(session_id="ay", cwd="/tmp"), **d)),
+                           capture_output=True, text=True, encoding="utf-8", env=env)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
+
+    def pide(self, prompt, tipo="general-purpose", **k):
+        self.assertEqual(self.hook(hook_event_name="PreToolUse", tool_name="Agent", tool_input={"subagent_type": tipo, "prompt": prompt}, **k), "")
+
+    def arranca(self, tipo="general-purpose", **k):
+        return self.hook(hook_event_name="SubagentStart", agent_type=tipo, agent_id="a", **k)
+
+    def test_ayudante_recibe_la_skill_de_su_encargo_una_vez(self):
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        self.assertEqual(self.arranca("otro-tipo"), "")
+        self.assertEqual(self.arranca(session_id="otra"), "")
+        out = self.arranca()
+        self.assertIn("xlsx", out)
+        self.assertIn("herramienta Skill", out)
+        self.assertNotIn("agente ", out)
+        self.assertEqual(self.arranca(), "")
+
+    def test_ayudantes_iguales_en_paralelo_no_se_cruzan(self):
+        self.pide("contame que hora es en la ciudad de tokio ahora mismo")
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        self.assertEqual(self.arranca(), "")
+        self.assertIn("xlsx", self.arranca())
+
+    def test_ayudante_que_ya_trae_su_skill_no_se_lleva_la_linea_del_siguiente(self):
+        self.pide("usa la skill pdf para resumir este informe largo de hoy")
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        self.assertEqual(self.arranca(), "")
+        self.assertIn("xlsx", self.arranca())
+
+    def test_ayudante_que_no_carga_skills_recibe_la_ruta(self):
+        m = json.loads((self.cfg / "mapa" / "mapa.json").read_text(encoding="utf-8"))
+        m["agentes"].append({"nombre": "sin-skill", "descripcion": "hace cosas", "herramientas": ["Read", "Bash"]})
+        (self.cfg / "mapa" / "mapa.json").write_text(json.dumps(m), encoding="utf-8")
+        self.pide("armar una planilla excel con formulas y totales por mes", "sin-skill")
+        self.assertEqual(self.arranca("sin-skill"), "")          # la skill no está en el disco: no se inventa una ruta
+        ruta = self.cfg / "skills" / "xlsx" / "SKILL.md"
+        ruta.parent.mkdir(parents=True)
+        ruta.write_text("guia", encoding="utf-8")
+        self.pide("armar una planilla excel con formulas y totales por anio", "sin-skill")
+        out = self.arranca("sin-skill")
+        self.assertIn(str(ruta), out)
+        self.assertIn("Read", out)
+
+    def test_ayudante_calla_cuando_corresponde(self):
+        self.pide("usa la skill xlsx para armar una planilla excel con formulas")   # quien delega ya eligió
+        self.assertEqual(self.arranca(), "")
+        self.pide("buscar donde esta la planilla excel con formulas y totales", "Explore")
+        self.assertEqual(self.arranca("Explore"), "")
+        self.pide("armar una planilla excel con formulas y totales por mes")
+        for f in (self.cfg / "state" / "portero" / "ayudantes").glob("*.json"):
+            os.utime(f, (1, 1))
+        self.assertEqual(self.arranca(), "")                      # vencida: es de un ayudante que no llegó a arrancar
+
+    def test_los_sinonimos_aprendidos_no_se_leen(self):
+        # Se aprendían por coincidencia («anuncio» → revisor de código) y empeoraban el acierto: medido 2026-12-25.
         (self.cfg / "mapa" / "portero-sinonimos.json").write_text(json.dumps({"hojita": ["xlsx"]}), encoding="utf-8")
-        out = self.correr("armame una hojita con los numeros del trimestre")
+        self.assertNotIn("xlsx", self.correr("quiero una hojita para la reunion de hoy"))
+
+    def test_encargo_de_otra_sesion_mira_la_tarea_y_no_el_encabezado(self):
+        brief = ("Background (from the session that started this one):\nSos hija de la sesion de tableros kpis metricas negocio.\n\n"
+                 "Task:\nRuteo: Claude/sonnet/low porque tableros kpis metricas.\nArmar una planilla excel con formulas y totales.\n"
+                 "No toques los tableros de metricas.")
+        out = self.correr(brief)
         self.assertIn("skill xlsx", out)
+        self.assertNotIn("analista-de-bi", out)
+
+    def test_tipo_de_trabajo_sin_palabras_en_comun(self):
+        m = json.loads((self.cfg / "mapa" / "mapa.json").read_text(encoding="utf-8"))
+        m["skills_personales"] += [{"nombre": "debugging-and-error-recovery", "descripcion": "systematic root cause", "usos_90d": 0},
+                                   {"nombre": "arrancar", "descripcion": "arrancar la sesion y leer la carpeta", "usos_90d": 90}]
+        (self.cfg / "mapa" / "mapa.json").write_text(json.dumps(m), encoding="utf-8")
+        self.assertIn("skill debugging-and-error-recovery", self.correr("el boton de guardar no funciona desde ayer"))
+        self.assertNotIn("arrancar", self.correr("arrancar a leer la carpeta de la sesion anterior", sesion="r"))
 
     def test_la_propia_gana_a_la_copia(self):
         m = json.loads((self.cfg / "mapa" / "mapa.json").read_text())
@@ -266,10 +340,10 @@ class TestConMapaReal(Base):
         self.assertEqual(self.correr(nota, sesion="n3"), "")
         self.assertEqual(self.correr("<system-reminder>" + pedido + "</system-reminder>", sesion="n4"), "")
 
-    def test_linea_corta_y_una_sola(self):
+    def test_una_sola_linea_con_tope(self):
         out = self.correr("armame un Excel de gastos del mes con totales por categoria", sesion="l1")
         self.assertEqual(len(out.splitlines()), 1)
-        self.assertLessEqual(len(out), 220)
+        self.assertLessEqual(len(out), 800)
 
 
 class TestEtiquetasHostiles(unittest.TestCase):  # B16

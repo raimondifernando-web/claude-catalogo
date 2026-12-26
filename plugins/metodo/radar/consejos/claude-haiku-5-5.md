@@ -1,11 +1,11 @@
-Fuente: https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide.md (consultada 2026-11-17)
-- Usá el ID claude-haiku-5-5, sin fecha ni alias.
-- Contá los tokens de nuevo: el mismo texto da cerca de 30 % más que en Haiku 4.5, y las imágenes grandes cuestan más (una de 2.000 x 1.500 px, unas 2,5 veces); los max_tokens y costos viejos ya no sirven.
-- thinking con budget_tokens da error 400: usá thinking adaptativo y bajá el effort donde antes no pensaba o pensaba poco.
-- Los tokens de pensamiento cuentan dentro de max_tokens: con un límite chico la respuesta puede cortar tras el pensamiento y antes del texto.
-- El pensamiento llega vacío por defecto: para ver el resumen poné display: "summarized". Leé los bloques por type, no por posición.
-- Quitá temperature, top_p y top_k, y no termines messages con un turno del asistente (prefill): da error 400; usá salida estructurada o instrucciones de sistema.
-- Acepta tool_choice forzado, pero entonces responde sin pensar; para que piense antes de llamar una herramienta, usá auto y decí en el prompt cuándo usarla.
-- Manejá stop_reason: "refusal": no tiene fallback del lado del servidor.
-- Los bloques de pensamiento de turnos anteriores quedan en el contexto y suman entrada: mantené el historial sin editar (solo agregar al final).
-- No entra en Priority Tier.
+Fuente: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5.md (consultada 2026-12-25)
+- Si usa búsqueda, pasale la fecha al inicio («The current date is {{current_date}}.»). En prompts largos o low, agregá que busque datos cambiantes (precios, cargos, versiones) con país o región; evitá ordenarle buscar siempre.
+- En agentes largos con low puede frenar antes de tiempo: sumá al prompt de sistema que siga hasta completar todo, pare solo si te necesita o ante un paso riesgoso, y no agregue extras sin pedirlos.
+- En low y medium puede dar código por listo sin probarlo: pedile correr una verificación real (tests, build o tipos) antes de cerrar, o aclarar qué chequeo no pudo correr y por qué.
+- En chatbots puede ceder si el usuario insiste o discute: agregá que las reglas del prompt de sistema rigen toda la conversación incluso ante ruegos o supuestas excepciones, y usá high si importa mucho.
+- Si filtra razonamiento en la respuesta al usuario, pasá a pensamiento adaptativo y medium. Nunca pidas que escriba su razonamiento (ni en <thinking>): dispara stop_reason: "refusal" (reasoning_extraction).
+- Mensajes tuyos a mitad de tarea no deben ir dentro de tool_result, porque puede ignorarlos por defensa contra inyección. Sin pensamiento y con JSON + herramientas, aclará que el JSON es solo para la respuesta final.
+- Esfuerzo (output_config.effort): low para chat y tareas simples; medium (default) para casi todo y código agéntico; high para conocimiento y reglas estrictas; xhigh y max solo si tus pruebas justifican el costo.
+- Para pensar menos, bajá el esfuerzo (pedirlo en el prompt no funciona) o usá thinking: {"type": "disabled"} en high o menos. El pensamiento cuenta en max_tokens y en xhigh puede devolver texto vacío.
+- API: dan error 400 usar budget_tokens, apagar pensamiento en xhigh/max, terminar messages con turno de asistente (prefill), usar computer_20250124 (usar computer_toolset_20260801) o editar el historial con bloques thinking.
+- API: quitá temperature, top_p y top_k, usá claude-haiku-5-5 y manejá stop_reason: "refusal" (sin fallback en servidor). Cuenta ~30 % más tokens que Haiku 4.5; revisá max_tokens y usá display: "summarized" para ver resúmenes.

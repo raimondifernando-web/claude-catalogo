@@ -43,6 +43,7 @@ FIJAS = [
     ("plugins/*/scripts/nombres-prohibidos", "instala un hook de git en la Mac del cliente"),
     ("plugins/*/scripts/circuito.py", "lo lanza el vigía solo, una vez por día, en la Mac del cliente"),
     ("plugins/*/scripts/mejora-reglas.py", "lo corre el circuito solo, una vez por día, y lo carga el aviso al abrir sesión"),
+    ("plugins/*/scripts/piezas-al-dia.py", "pensado para el circuito diario: cambia solo skills y agentes propios del cliente"),
     ("plugins/*/templates/REGLAS-DEL-METODO*", "se copia sola a la ficha de cada cliente"),
     ("plugins/*/hooks/*", "un hook: corre solo en la Mac del cliente"),
     ("plugins/*/.mcp.json", "un servidor MCP: corre solo en la Mac del cliente"),

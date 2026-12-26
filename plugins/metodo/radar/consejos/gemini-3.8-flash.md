@@ -1,8 +1,9 @@
-Fuente: https://ai.google.dev/gemini-api/docs/prompting-strategies.md.txt (consultada 2026-11-17)
-- Quitá temperature, top_p y top_k: los modelos Gemini 3.6 o posteriores ignoran los valores propios y la guía avisa que más adelante darán error 400.
-- Para consultas que dependen de la fecha, la guía de Gemini 3 Flash recomienda agregar a la instrucción de sistema que use la fecha y el año actuales al armar búsquedas (y que es 2026).
-- Para que responda solo con lo que le das, la guía de Gemini 3 Flash propone una instrucción de sistema de «asistente estrictamente limitado al contexto», que diga que lo no mencionado no está disponible.
-- De la familia Gemini 3: instrucciones directas, con delimitadores consistentes (etiquetas XML o encabezados Markdown, uno solo por prompt), y las reglas críticas, el rol y el formato al inicio o en la instrucción de sistema.
-- Por defecto responde directo y eficiente: si querés más detalle o tono conversacional, pedilo explícitamente.
-- En contextos largos, poné primero los datos y al final la pregunta, con una frase de enlace como «Con base en la información anterior…».
-- Ya razona por su cuenta: no hace falta pedirle que detalle los pasos; para problemas difíciles basta con «pensá muy bien antes de responder», a costa de más tokens de pensamiento.
+Fuente: https://aistudio.google.com/docs/whats-new-gemini-3.8.md (consultada 2026-12-25)
+- Por diseño puede gastar más tokens en tareas largas porque divide el razonamiento, llama herramientas en ciclos y verifica su trabajo; si un flujo diario no necesita tanta verificación, bajá el esfuerzo.
+- Como modelo Gemini 3, responde mejor a instrucciones directas y estructuradas con un solo tipo de delimitador (XML o Markdown), dejando rol, reglas y formato al inicio; si querés tono conversacional o más detalle, pedilo.
+- En documentos o contextos largos, poné todo el material arriba y la pregunta al final con una frase puente (por ejemplo, «Based on the information above...»). Ya razona internamente; no hace falta pedirle mostrar sus pasos.
+- Para consultas sensibles a la fecha, la guía de Gemini 3 Flash recomienda indicar en instrucciones de sistema que respete la fecha actual (2026); para que no invente fuera de un texto, pedile limitarse estrictamente al contexto dado.
+- Esfuerzo (thinking_level): low para baja latencia (chat en vivo, borradores, alertas); medium (default) para la mayoría de tareas, código complejo y agentes; high para matemática y problemas difíciles de varios pasos.
+- API: usá gemini-3.8-flash y pasá de thinking_budget a thinking_level (minimal da error). Quitá temperature, top_p, top_k (top_k da 400 en Interactions API), candidate_count y turnos de modelo prellenados (error 400).
+- API: mantené el historial con previous_interaction_id, poné archivos multimedia dentro de la respuesta de herramienta, uní instrucciones extra con \n\n y en generateContent incluí call_id y name en cada FunctionResponse.
+- API: preservá las firmas de pensamiento entre turnos; si ves errores Malformed_Function_Call al pedir texto antes de llamar herramientas, ajustá ese requisito.

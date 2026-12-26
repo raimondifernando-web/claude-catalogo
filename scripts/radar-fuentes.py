@@ -305,10 +305,10 @@ def novedades_de_versiones(nuevo, fuentes, hoy_s):
     return motivos
 
 
-COMANDO_CONSEJOS = ("Para resumir los consejos nuevos con la IA más barata: `python3 plugins/metodo/scripts/radar.py consejos --pedido "
-                    "pedido-consejos.txt`, después `python3 plugins/metodo/scripts/delegar.py desarrollo . pedido-consejos.txt --archivo` "
-                    "(elige Codex o Gemini según el cupo; si solo queda Claude, un subagente con model haiku y effort low; nunca Opus) y "
-                    "revisar el resultado a mano (spec §9).")
+COMANDO_CONSEJOS = ("Para resumir los consejos nuevos con la IA más barata: `python3 plugins/metodo/scripts/radar.py consejos --armar "
+                    "<carpeta nueva> --todo`, después `python3 plugins/metodo/scripts/delegar.py desarrollo <carpeta> <carpeta>/pedido.txt "
+                    "--archivo` (elige Codex o Gemini según el cupo; si solo queda Claude, un subagente con model haiku y effort low; nunca "
+                    "Opus) y `radar.py consejos --traer <carpeta>`, que revisa cada resumen contra las guías (spec §9).")
 
 
 def novedades_de_guias(nuevo, fuentes, hoy_s):

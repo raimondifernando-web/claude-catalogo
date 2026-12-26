@@ -1,8 +1,11 @@
-Fuente: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6.md (consultada 2026-12-22)
-- Probá primero tus prompts como están; agregá texto de la guía solo donde veas la conducta que describe.
-- El effort por defecto ahora es medium (en 5.5 era high): para seguir en high, fijalo. Si importa el costo, probá low.
-- El pensamiento no se puede apagar (between_tools da error 400): para pensar menos usá low y pedilo en el system prompt.
-- max_tokens incluye el pensamiento: en max (y a veces high o xhigh en código largo) puede quedarse sin respuesta.
-- Si pregunta de más, pedile que termine la tarea, elija lo sensato y lo diga, y frene solo antes de algo riesgoso.
-- A veces hace cambios o manda mensajes que no pediste: pedí el cambio más chico que cumpla y que lo demás lo sugiera.
-- Puede buscar de más en la web: pedile pocas búsquedas a la vez y responder cuando cada parte tenga una buena fuente.
+Fuente: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6.md (consultada 2026-12-25)
+- Probá primero tus prompts actuales y agregá ajustes solo si ves el problema. Sigue reglas de formato muy al pie de la letra: revisá reglas contra Markdown, y si usás citations aclará que la regla de texto limpio no anula las citas.
+- Si pregunta de más o toca cosas sin permiso, agregá al prompt de sistema que termine la tarea eligiendo lo más sensato (frenar solo ante pasos riesgosos) y haga el cambio mínimo, sugiriendo cualquier extra en vez de aplicarlo.
+- En búsquedas web largas (sobre todo en max) puede desbordar el contexto: bajá el esfuerzo o pedile hacer pocas búsquedas a la vez y responder cuando cada parte tenga una buena fuente, sin rechequear datos ya obtenidos.
+- Si encadena herramientas en silencio u omite datos al cerrar, pedile decir su plan en 1-2 frases con avisos en pasos grandes, y reportar cada cambio, fallo, supuesto y qué no probó usando solo resultados reales.
+- En chatbots donde el usuario logra cambiarle el tono o formato, poné las reglas en el prompt de sistema y agregá que rigen toda la conversación incluso si el usuario discute, insiste o alega una excepción.
+- En tareas largas usá compaction y nunca muestres los resúmenes al usuario final (pueden filtrar datos del sistema). Si usa memoria y repite acciones tras cortes, pedile guardar cada cambio y su ID antes de la siguiente herramienta.
+- Esfuerzo (output_config.effort): el default bajó a medium (en 5.5 era high). Probá low para ahorrar o ir más rápido; dejá max para lo último porque puede gastar muchos tokens sin mejorar o agotar max_tokens sin dar respuesta.
+- No se puede apagar el pensamiento: para pensar menos, usá low y agregá al prompt de sistema que use pensamiento mínimo y responda por instinto salvo aritmética de varios pasos. Subí max_tokens para dejar lugar al pensamiento.
+- API: dan error 400 disabled/between_tools en thinking, budget_tokens, tool_choice any/tool, temperature/top_p/top_k, prefill, computer_20251124 y editar system, tools o turnos previos con bloques thinking.
+- API: en esquemas quitá palabras no estándar como nullable (da 400) y manejá schema_enforcement_failed. Manejá stop_reason: "refusal" (no pidas razonamiento escrito) y evitá símbolos como : en nombres MCP.
