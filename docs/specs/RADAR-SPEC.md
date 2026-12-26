@@ -139,14 +139,16 @@ justo cuando sale un modelo nuevo).
 **Cómo se mantienen los consejos.**
 1. `python3 plugins/metodo/scripts/radar.py consejos` → estado: qué modelos vigentes no tienen resumen y qué skills de prompting
    instaladas quedaron viejas. No usa red ni IA.
-2. `python3 plugins/metodo/scripts/radar.py consejos --pedido pedido-consejos.txt` (`--todo` para rehacer todos) → limpia
-   `radar/consejos/_guias/` (ignorada por git), baja las guías generales y las más nuevas de cada proveedor que enlazan los índices (hasta
-   5 por proveedor) y deja el texto del pedido con solo lo que bajó. Es el único paso que usa red: solo `https` hacia
-   `platform.claude.com`, `developers.openai.com` y `ai.google.dev` (lo impone el código, también con un YAML manipulado), con ids de
-   guía `[a-z0-9_]`. Si no baja ninguna guía, no escribe el pedido.
-3. `python3 plugins/metodo/scripts/delegar.py desarrollo . pedido-consejos.txt --archivo` → `delegar.py` elige Codex o Gemini
+2. `python3 plugins/metodo/scripts/radar.py consejos --armar <carpeta nueva>` (`--todo` para rehacer todos) → deja una carpeta chica con
+   las guías generales de cada marca, **la página propia de cada modelo vigente** (la de cómo pedirle y la de migración), los resúmenes de
+   hoy y el pedido. A la otra IA no le viaja nada más: ni el código ni la configuración. Es el único paso que usa red: solo `https` hacia
+   `platform.claude.com`, `developers.openai.com`, `aistudio.google.com` y `ai.google.dev` (lo impone el código, también con un YAML
+   manipulado), con ids de guía `[a-z0-9_]`. Si no baja ninguna guía general, no escribe el pedido. Un modelo sin página propia conserva
+   su resumen.
+3. `python3 plugins/metodo/scripts/delegar.py desarrollo <carpeta> <carpeta>/pedido.txt --archivo` → `delegar.py` elige Codex o Gemini
    según el cupo (las guías son públicas: no hay datos privados). Si solo queda Claude (código de salida 3): un subagente con
-   `model: haiku` y `effort: low` que lea los mismos archivos. **Nunca Opus.**
+   `model: haiku` y `effort: low` que lea los mismos archivos. **Nunca Opus.** Después, `radar.py consejos --traer <carpeta>`: sin IA,
+   rechaza el resumen sin fuente oficial, el que nombra algo técnico que no figura en las guías y el que vaciaría uno que ya tenía consejos.
 4. Revisar cada archivo contra su fuente (una persona o un revisor que no sea quien lo escribió) y commitear por pathspec. El robot
    nunca reescribe estos archivos.
 

@@ -1,6 +1,6 @@
 ---
 name: vigia
-description: "Revisa con criterio lo que detectó el vigía de actualizaciones: versiones nuevas de las herramientas externas que tenés instaladas (plugins, skills, MCPs, CLIs). Clasifica cada novedad y la audita. Si una actualización pasa la auditoría y no rompe nada, la aplica y lo informa. Pregunta solo por lo que rompe, lo nuevo o lo riesgoso. Usala cuando el usuario diga 'revisá las novedades del vigía', 'revisalas', 'qué hay nuevo', 'qué avisó el vigía', 'actualizá las herramientas', o cuando al abrir la sesión aparezca 'Vigía: N novedades', 'Vigía caído', 'Vigía sin una búsqueda completa', 'no se pudo lanzar' o 'Vigía necesita Python 3.9+'. También para apagarlo o prenderlo."
+description: "Revisa con criterio lo que detectó el vigía de actualizaciones: versiones nuevas de las herramientas externas que tenés instaladas (plugins, skills, MCPs, CLIs). Clasifica cada novedad y la audita. Si una actualización pasa la auditoría y no rompe nada, la aplica y lo informa. Pregunta solo por lo que rompe, lo nuevo o lo riesgoso. Usala cuando el usuario diga 'revisá las novedades del vigía', '¿mis skills están al día?', 'revisalas', 'qué hay nuevo', 'qué avisó el vigía', 'actualizá las herramientas', o cuando al abrir la sesión aparezca 'Vigía: N novedades', 'Vigía caído', 'Vigía sin una búsqueda completa', 'no se pudo lanzar' o 'Vigía necesita Python 3.9+'. También para apagarlo o prenderlo."
 ---
 
 # /metodo:vigia — Revisar lo que encontró el vigía
@@ -112,6 +112,11 @@ Viene **prendido**. Se apaga en un paso, sin desinstalar nada:
 
 Apagado, el hook no avisa ni lanza nada. El perfil opcional (`~/.claude/vigia/perfil.json`) suma fuentes, como CLIs a
 vigilar; el ejemplo está en `scripts/vigia/perfil.ejemplo.json`. Sin perfil funciona igual.
+
+## Skills y ayudantes que usan algo que se apagó (gratis)
+«¿Mis skills están al día?» → `python3 <carpeta del plugin>/scripts/piezas-al-dia.py ver`. Lee las páginas oficiales de Anthropic, OpenAI y Google y
+dice qué pieza usa un modelo retirado o por apagarse. No cambia nada. `ciclo` corrige solo las que la persona anotó como suyas (`mia <nombre>`);
+`deshacer <id>` vuelve atrás. Una de otro autor: traer su versión nueva o anotar un parche local, nunca editarla adentro.
 
 ## Guías de modelos nuevos (viene apagado y gasta saldo)
 Cuando Anthropic publica la guía de un modelo nuevo, o cambia la de uno vigente, el vigía puede compararla con las instrucciones de la

@@ -1,5 +1,8 @@
 # escala-automatizacion
 
+## 0.2.6 — 2026-12-25
+- **`mcp-builder` vuelve a poder probar conectores.** Su programa de prueba llamaba a un modelo de Claude que ya no existe y fallaba. Ahora usa el vigente. El autor todavía no lo corrigió; cuando lo haga, se toma su versión.
+
 ## 0.2.5 — 2026-12-23
 - **El freno de esos dos agentes ahora actúa solo**, no depende de que se acuerden: antes de comprar, publicar, compartir, mandar, borrar, tocar servidores o cambiar anuncios con un conector, te aparece la pregunta. Leer, dejar un borrador y crear un flujo apagado no preguntan.
 - Ya no abren ayudantes por su cuenta: uno de esos podía saltarse la pregunta.

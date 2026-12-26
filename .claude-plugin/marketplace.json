@@ -37,7 +37,7 @@
       "name": "metodo",
       "source": "./plugins/metodo",
       "description": "Método de trabajo (L3): /metodo:arrancar, planear, criticar, cerrar (handoff + prompt de reanudación), crear-agente, otra-sesion, darwin-skill, vigia (avisa si hay versiones nuevas), cowork, buzon, pendientes (la lista de cada carpeta) y radar (qué IA conviene para cada tarea y qué modelo, esfuerzo y cupo hay hoy). 25 reglas del método, mapa de código a pedido, chequeo de seguridad mensual y un freno que impide mostrar claves en pantalla. /cerrar deja REANUDAR.md y /arrancar lo levanta solo.",
-      "version": "0.95.1",
+      "version": "0.96.0",
       "category": "productivity",
       "tags": [
         "l3",
@@ -77,7 +77,7 @@
       "name": "escala-automatizacion",
       "source": "./plugins/escala-automatizacion",
       "description": "Escala de automatización (L4): flujos con n8n, Make, Zapier y ManyChat, pipelines de datos, CI/CD, apps en Microsoft Entra y conectores MCP propios. 12 skills + 4 agentes (automation-architect, data-engineer, deployment-engineer, auditor-de-automatizaciones, que revisa seguridad de tus flujos). Recomendado junto con base-segura.",
-      "version": "0.2.5",
+      "version": "0.2.6",
       "category": "automation",
       "tags": [
         "l4",
