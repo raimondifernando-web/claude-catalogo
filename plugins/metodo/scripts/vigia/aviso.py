@@ -258,19 +258,31 @@ def circuito_al_dia(ahora, dias=3):
 
 
 def aviso_circuito():
-    """Lo que el circuito dejó atrasado (aviso.txt), en una línea. Se apaga con "aviso_al_abrir": false en su familias.json."""
+    """Lo que el circuito dejó (aviso.txt), en una línea: lo que cambió solo y lo atrasado. Lo atrasado se apaga con
+    "aviso_al_abrir": false en su familias.json; un cambio en archivos de la persona se cuenta siempre."""
     base = dir_config_metodo() / "circuito"
+    callado = False
     try:
-        if (leer_json(base / "familias.json") or {}).get("aviso_al_abrir") is False:
-            return None
+        callado = (leer_json(base / "familias.json") or {}).get("aviso_al_abrir") is False
     except Exception:
         pass
     try:
         lineas = [l.strip() for l in (base / "aviso.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
     except OSError:
         return None
-    if not lineas:
-        return None
+    marca = "Cambio hecho solo: "
+    hechos = [l[len(marca):].split(". Para volver atrás")[0] for l in lineas if l.startswith(marca)]
+    lineas = [] if callado else [l for l in lineas if not l.startswith(marca)]
+    partes = []
+    if hechos:
+        partes.append(("Hice %d cambio(s) solo en tus skills o ayudantes: " % len(hechos) + " · ".join(h[:130] for h in hechos[:3])
+                       + (" y %d más" % (len(hechos) - 3) if len(hechos) > 3 else "") + ". Si querés volver atrás, pedíselo a Claude"))
+    if lineas:
+        partes.append(_atrasado(lineas))
+    return " · ".join(partes) or None
+
+
+def _atrasado(lineas):
     if lineas[0].startswith("Para vos"):
         return lineas[0][:400]
     para_vos = [l for l in lineas if l.startswith("Para vos")]
@@ -449,7 +461,8 @@ def principal():
         c = aviso_circuito()
         if c:
             ctx = ("Circuito de los vigías (plugin metodo): " + c + ". Lo atrasado lo procesa solo la pasada diaria; si "
-                   "sigue, revisalo con `circuito.py pendientes` (scripts del plugin metodo).")
+                   "sigue, revisalo con `circuito.py pendientes` (scripts del plugin metodo). Si hubo cambios hechos solos, el "
+                   "comando exacto para deshacer cada uno está en " + str(dir_config_metodo() / "circuito" / "aviso.txt"))
             mensaje = (mensaje[0] + " · " + c, mensaje[1] + " " + ctx) if mensaje else (c, ctx)
     except Exception:
         pass

@@ -37,7 +37,7 @@
       "name": "metodo",
       "source": "./plugins/metodo",
       "description": "Método de trabajo (L3): /metodo:arrancar, planear, criticar, cerrar (handoff + prompt de reanudación), crear-agente, otra-sesion, darwin-skill, vigia (avisa si hay versiones nuevas), cowork, buzon, pendientes (la lista de cada carpeta) y radar (qué IA conviene para cada tarea y qué modelo, esfuerzo y cupo hay hoy). 25 reglas del método, mapa de código a pedido, chequeo de seguridad mensual y un freno que impide mostrar claves en pantalla. /cerrar deja REANUDAR.md y /arrancar lo levanta solo.",
-      "version": "0.96.1",
+      "version": "0.97.1",
       "category": "productivity",
       "tags": [
         "l3",
@@ -110,10 +110,10 @@
       "source": {
         "source": "github",
         "repo": "addyosmani/agent-skills",
-        "sha": "6d9652ef3c1d10676d2bd61284e66c86cd3c6b41"
+        "sha": "702dac3bb2282d8c88c003acb15070e21331cd08"
       },
-      "description": "Production-grade engineering skills for AI coding agents — covering the full software development lifecycle from spec to ship. (Original de Addy Osmani, 98.7K★, MIT, fijado al commit auditado 6d9652e — PASS con condiciones, 2026-09-23 y re-auditado 2026-11-27: preguntar antes de correr npx (auditoría de accesibilidad), de reset --hard, push, deploy, npm/brew/pip install o agregar MCP.)",
-      "version": "0.6.20",
+      "description": "Production-grade engineering skills for AI coding agents — covering the full software development lifecycle from spec to ship. (Original de Addy Osmani, 98.7K★, MIT, fijado al commit auditado 702dac3 — PASS con condiciones, 2026-09-23 y re-auditado 2026-12-25: preguntar antes de correr npx (auditoría de accesibilidad), de reset --hard, push, deploy, npm/brew/pip install o agregar MCP.)",
+      "version": "0.6.21",
       "category": "development",
       "tags": [
         "l4",
