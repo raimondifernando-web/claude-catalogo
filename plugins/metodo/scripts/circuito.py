@@ -73,6 +73,13 @@ FAMILIAS_FABRICA = [
     {"id": "reglas", "nombre": "Salud de las reglas (fichas e instrucciones)", "tipo": "comando",
      "comando": [sys.executable, os.path.join(AQUI, "mejora-reglas.py"), "ciclo", "--json"], "timeout": 60,
      "dias_escalar": 7, "aviso_propio": True},
+    # Sin IA y sin gastar saldo: baja páginas oficiales y busca piezas que usan un modelo retirado o por apagarse.
+    {"id": "piezas", "nombre": "Skills y agentes que usan algo que se apagó", "tipo": "comando",
+     "comando": [sys.executable, os.environ.get("CIRCUITO_PIEZAS") or os.path.join(AQUI, "piezas-al-dia.py"), "ciclo", "--json"], "timeout": 240,
+     # `ciclo` cambia las skills propias: con --dry-run se usa el que solo mira
+     "comando_prueba": [sys.executable, os.environ.get("CIRCUITO_PIEZAS") or os.path.join(AQUI, "piezas-al-dia.py"), "ver", "--json", "--sin-red"],
+     # cambia archivos de la persona: se mira todos los días y lo cambiado se cuenta desde el primero (`cambios_solos`)
+     "cada_fija": True, "cuenta_cambios": True, "dias_escalar": 7},
 ]
 
 INSTRUCCIONES_IA = """Sos el procesador automático de un vigía. Abajo, entre <datos> y </datos>, hay hallazgos que
@@ -569,6 +576,8 @@ def metricas(reg, fid, fecha):
 
 def ajustar(reg, f, fecha, hay_escalados):
     """El circuito ajusta SU forma de mirar cada familia; cada cambio queda con fecha y motivo."""
+    if f.get("cada_fija"):
+        return
     r = fam_reg(reg, f["id"])
     m = metricas(reg, f["id"], fecha)
     cada = int(r.get("cada_dias", f.get("cada_dias", 1)))
@@ -834,6 +843,13 @@ def linea_estado(reg, fams, fecha):
     return f"Vigías · al día ✓ ({ab} abierto(s) dentro de plazo)"
 
 
+def cambios_solos(reg, fams, desde=None):
+    """Títulos de lo que un vigía cambió por su cuenta (ids `cambio:…`): lo que sigue contando, o lo hecho después de `desde`."""
+    return [corto(e.get("titulo"), 400) for f in fams if f.get("cuenta_cambios")
+            for k, e in fam_reg(reg, f["id"])["hallazgos"].items() if k.startswith("cambio:")
+            and (e.get("visto_primero", "") > desde if desde else e.get("estado") in ABIERTOS)]
+
+
 def escribir_salidas(reg, fams, fecha):
     esc = [x for x in escalados(reg, fams, fecha) if not x[0].get("aviso_propio")]
     al_dia = min([e.get("visto_primero", fecha) for _, _, e, _ in esc] or [fecha])
@@ -853,6 +869,9 @@ def escribir_salidas(reg, fams, fecha):
     a = accion_persona(reg, fams, fecha)
     if a:
         lineas.append("Para vos (una sola cosa): " + a)
+    # No espera ningún plazo: si algo cambió un archivo de la persona, se entera al abrir.
+    lineas += ["Cambio hecho solo: " + t.replace("piezas-al-dia.py deshacer", 'python3 "%s" deshacer' % os.path.join(AQUI, "piezas-al-dia.py"))
+               for t in cambios_solos(reg, fams)]
     escribir(os.path.join(carpeta(), "aviso.txt"), "\n".join(lineas) + ("\n" if lineas else ""))
     return lineas
 
@@ -908,6 +927,9 @@ def informe(reg, fams, fecha, forzar=False, tope=TOPE_SEMANA_USD):
             p = sum(1 for e in cerr7 if e.get("como") == "procesado")
             ru = sum(1 for e in cerr7 if e.get("como") in ("ruido", "auto-ruido"))
             cambios.append(f"- {f.get('nombre', f['id'])}: {len(cerr7)} cerrado(s) ({p} procesados, {ru} ruido, {len(cerr7) - p - ru} se resolvieron solos); quedan {m['abiertos']}")
+    hechos = cambios_solos(reg, fams, desde)
+    if hechos:
+        L += ["## Lo que cambié solo en tus skills y ayudantes"] + ["- " + t for t in hechos] + [""]
     if cambios:
         L += ["## Lo que se movió"] + cambios + [""]
     if aj:
@@ -923,7 +945,7 @@ def informe(reg, fams, fecha, forzar=False, tope=TOPE_SEMANA_USD):
         L += [f"**Para vos:** nada. Tech tiene {len(esc)} atrasado(s) y ya le aparecen al abrir."]
     else:
         L += ["**Para vos:** nada que hacer ✓"]
-    if not cambios and not aj and not a and not esc and not g:
+    if not hechos and not cambios and not aj and not a and not esc and not g:
         L = [f"# Circuito de los vigías — semana al {fecha}", "", "Sin cambios. Nada que hacer ✓"]
     texto = "\n".join(L) + "\n"
     escribir(os.path.join(carpeta(), "informes", f"{fecha}-semanal.md"), texto)
@@ -1004,6 +1026,8 @@ def _ciclo(a, salida=print):
         if not toca(r, f, fecha, a.todo):
             continue
         lector = LECTORES.get(f.get("tipo"))
+        if a.dry_run and f.get("comando_prueba"):
+            f = dict(f, comando=f["comando_prueba"])
         try:
             leidos = lector(f) if lector else None
         except Exception as e:  # el vigía roto también es un hallazgo: se dice, no se calla
