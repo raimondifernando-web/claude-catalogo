@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
-"""portero — hook UserPromptSubmit, sin IA: ante un pedido de trabajo muestra qué skill, ayudante o conector encaja y qué hace.
+"""portero — ante cada pedido de trabajo elige qué skill o ayudante corresponde, y no deja empezar sin abrirlo.
 
-Por qué existe: con muchas skills instaladas, Claude Code recorta el listado y la sesión ve casi todas solo por el nombre.
-Qué hace: lee el JSON del hook (stdin: prompt, session_id, cwd), se queda con la tarea (en el encargo de otra sesión, lo que
-sigue a «Task:»), la cruza con un índice (~/.claude/mapa/portero-indice.json, armado desde ~/.claude/mapa/mapa.json) y con una
-tabla de tipos de trabajo (OFICIOS), e imprime UNA línea (hasta 800 caracteres) por stdout:
-  … Para esto: skill xlsx (planillas con fórmulas) · agente analista-de-bi (sonnet; tableros) · conector Notion
-Es un aviso consultivo (código 0), nunca frena nada. Si parece tarea y no hay nada que encaje, sugiere
-/metodo:buscar-skill-externa una sola vez por sesión. Una misma pieza se muestra hasta 2 veces por sesión.
-Calla ante: pedidos de menos de 25 caracteres, "/comando", confirmaciones (sí/ok/dale…), etiquetas de sistema, pedidos que ya
-nombran una skill o agente (arrancar y cerrar no cuentan), o con el apagado puesto. El texto del pedido no sale de acá ni se
-guarda: el registro lleva solo ≤6 palabras normalizadas y, de la carpeta, solo el último tramo.
-Ya no lee ~/.claude/mapa/portero-sinonimos.json: lo aprendido por coincidencia empeoraba el acierto (medido 2026-12-25).
+Por qué existe: con muchas skills instaladas, Claude Code recorta el listado, la sesión ve casi todas solo por el nombre y no las abre.
+Qué hace:
+  1. Mensaje nuevo (UserPromptSubmit): un modelo barato mira TODO lo instalado con su explicación y los últimos mensajes, y elige
+     (portero_elegir.py). La sesión recibe «Para este pedido corresponde: skill X …». Tope: 8 segundos.
+  2. Antes de la primera acción de trabajo (PreToolUse) y antes de dar por terminada una respuesta (Stop), si la elegida no se abrió, frena
+     con su nombre (portero_freno.py). Leer y buscar no se frena. Salida: la skill metodo:no-corresponde, que queda anotada.
+  3. Lo mismo para el encargo de cada ayudante (PreToolUse de Agent|Task + SubagentStart + SubagentStop).
+Si el elegidor falla o está apagado, el mensaje sigue con el aviso de antes, sin IA: cruza las palabras del pedido con un índice y una
+tabla de tipos de trabajo (OFICIOS) e imprime UNA línea consultiva (hasta 800 caracteres). La caída se avisa en pantalla.
+No le preguntan al elegidor: "/comando", confirmaciones (sí/ok/dale…), saludos y charla corta, avisos del sistema.
+Qué sale de la computadora: el pedido y los últimos mensajes van al mismo Claude de la sesión, con su misma cuenta; a nadie más.
+Qué se guarda: qué pieza se eligió y si se abrió. Nunca el texto del pedido (el aviso por palabras anota ≤6 palabras normalizadas).
 
-Archivos: índice ~/.claude/mapa/portero-indice.json (se rehace solo si mapa.json es más nuevo) · estado por sesión
-~/.claude/state/portero/<sesión>.json · registro ~/.claude/state/portero/registro.jsonl (formato fijo, lo lee el ciclo semanal) ·
-errores en errores.log.
+Archivos: índice ~/.claude/mapa/portero-indice.json · en ~/.claude/state/portero/: <sesión>.json (estado), pendientes/, elegidor/,
+elegidor.jsonl (qué se eligió y qué pasó), registro.jsonl (el aviso por palabras; formato fijo), errores.log.
 
-Disparador: automático (UserPromptSubmit; PreToolUse de Agent|Task + SubagentStart para los ayudantes). Apagado: PORTERO_OFF=1 o ~/.claude/state/portero/apagado
+Disparador: automático (UserPromptSubmit; PreToolUse; PostToolUse y PostToolUseFailure de Skill|Agent|Task; SubagentStart; Stop y SubagentStop).
+Apagado: PORTERO_OFF=1 o ~/.claude/state/portero/apagado (todo) · PORTERO_ELEGIDOR_OFF=1 o ~/.claude/state/portero/elegidor-apagado (queda
+el aviso por palabras, sin IA ni frenos).
 Probar: echo '{"prompt":"armame un Excel de gastos del mes","session_id":"x","cwd":"/tmp"}' | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/portero.py"
-Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero.py" -v (desde la raíz del repo)
+Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero*.py" (desde la raíz del repo)
 """
 import glob
 import hashlib
@@ -55,6 +57,7 @@ ESPERA_MAPA = 120        # segundos que puede tardar el armado suelto del mapa; 
 MAX_LECTURA = 500_000  # tope antes de buscar etiquetas: un pegado enorme no demora el mensaje (B16)
 VERSION_INDICE = 3
 RITUALES = {"arrancar", "cerrar", "fable-start", "otra-sesion"}
+NO_CORRESPONDE = "no-corresponde"      # la skill con la que Claude dice que la pieza elegida no va
 
 ETIQUETAS = ("<task-notification", "<command-", "<cross-session-message", "<system-reminder", "<side-sessions-event", "<ci-monitor-event", "<agent-message", "<local-command", "<bash-input", "<bash-stdout")
 
@@ -267,6 +270,21 @@ def escribir_privado(ruta, texto):
         f.write(texto)
 
 
+def escribir_atomico(ruta, texto):
+    """Escribe aparte y cambia de una vez: otra sesión o un ayudante nunca lee un archivo a medias."""
+    tmp = "%s.tmp%d-%d" % (ruta, os.getpid(), time.time_ns() % 1000000)
+    escribir_privado(tmp, texto)
+    for intento in range(4):
+        try:
+            os.replace(tmp, ruta)
+            return
+        except PermissionError:          # Windows: otro proceso lo tiene abierto en este instante
+            if intento == 3:
+                os.unlink(tmp)
+                raise
+            time.sleep(0.05)
+
+
 def log_error(msg):
     try:
         anexar(os.path.join(ESTADO, "errores.log"),
@@ -381,6 +399,18 @@ def armar_mapa():
         log_error("mapa actualizar: se cortó a los %s s" % ESPERA_MAPA)
 
 
+def lanzar_mapa():
+    """Pide el mapa suelto: el mensaje no espera."""
+    if not lanzador_mapa():
+        return
+    aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--armar-mapa"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **aparte)
+    except Exception as e:
+        log_error("mapa actualizar: %s" % e)
+
+
 def cargar_indice():
     mapa_ok = os.path.isfile(MAPA_JSON)
     if not mapa_ok:
@@ -388,13 +418,7 @@ def cargar_indice():
         marca = os.path.join(ESTADO, "intento-mapa")
         if not os.path.exists(marca):
             escribir_privado(marca, "")
-            if lanzador_mapa():
-                aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
-                try:             # suelto: el mensaje no espera; el portero habla desde el próximo, con el mapa ya hecho
-                    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--armar-mapa"], stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **aparte)
-                except Exception as e:
-                    log_error("mapa actualizar: %s" % e)
+            lanzar_mapa()        # el portero habla desde el próximo mensaje, con el mapa ya hecho
         if not os.path.isfile(INDICE):
             return None
     if mapa_ok and (not os.path.isfile(INDICE) or os.path.getmtime(MAPA_JSON) > os.path.getmtime(INDICE)):
@@ -609,14 +633,18 @@ def nombra_pieza(texto, nombres):
     return False
 
 
+LISTAS_ESTADO = ("abiertas", "descartadas", "caidas")    # skills abiertas, las que no se pudieron abrir y las caídas ya avisadas
+
+
 def leer_estado(sesion):
     try:
         with open(os.path.join(ESTADO, "%s.json" % sesion), encoding="utf-8") as f:
             e = json.load(f)
         vistas = {str(k): int(v) for k, v in dict(e.get("vistas") or {}).items()}
-        return {"vistas": vistas, "hueco": bool(e.get("hueco"))}
+        return dict({"vistas": vistas, "hueco": bool(e.get("hueco")), "resuelto": bool(e.get("resuelto"))},
+                    **{k: [str(x) for x in e.get(k) or []] for k in LISTAS_ESTADO})
     except Exception:
-        return {"vistas": {}, "hueco": False}
+        return dict({"vistas": {}, "hueco": False, "resuelto": False}, **{k: [] for k in LISTAS_ESTADO})
 
 
 def limpiar_estados():
@@ -638,7 +666,7 @@ def limpiar_estados():
 
 def guardar_estado(sesion, est):
     limpiar_estados()
-    escribir_privado(os.path.join(ESTADO, "%s.json" % sesion), json.dumps(est))
+    escribir_atomico(os.path.join(ESTADO, "%s.json" % sesion), json.dumps(est))
 
 
 def ultimo_tramo(cwd):
@@ -669,14 +697,31 @@ def _ruta_skill(nombre):
     return ruta if os.path.isfile(ruta) else ""
 
 
+def carga_skills(ind, tipo):
+    """¿Ese ayudante trae la herramienta Skill?"""
+    fichas = [p for p in ind["piezas"] if p["t"] == "agente" and tipo in (p["n"], p["c"])]
+    return all(p.get("sk", True) for p in fichas if p["n"] == tipo) if any(p["n"] == tipo for p in fichas) else all(p.get("sk", True) for p in fichas)
+
+
+def linea_elegida_ayudante(ind, piezas, tipo):
+    """(línea, piezas que se le van a exigir). El que no trae Skill la lee con Read, y a ese no se le exige nada."""
+    if not piezas:
+        return "", []
+    if carga_skills(ind, tipo):
+        return freno().linea_elegida(piezas), piezas
+    con_ruta = [(p, _ruta_skill(p["n"])) for p in piezas]
+    partes = ["%s%s → %s" % (p["n"], " (%s)" % p["g"] if p["g"] else "", r) for p, r in con_ruta if r]
+    return ("Para este encargo corresponde: %s. Se eligió mirando todo lo instalado: antes de empezar, leé su guía con Read y seguila."
+            % " · ".join(partes) if partes else ""), []
+
+
 def linea_ayudante(ind, pedido, tipo):
     """(línea, sugeridas, puntaje, palabras) o None: solo skills prendidas, con la ruta si ese ayudante no las puede cargar."""
     solo = dict(ind, piezas=[p for p in ind["piezas"] if p["t"] == "skill" and p["k"]])
     res = linea_para(solo, pedido, {})
     if not res:
         return None
-    fichas = [p for p in ind["piezas"] if p["t"] == "agente" and tipo in (p["n"], p["c"])]
-    carga = all(p.get("sk", True) for p in fichas if p["n"] == tipo) if any(p["n"] == tipo for p in fichas) else all(p.get("sk", True) for p in fichas)
+    carga = carga_skills(ind, tipo)
     glosas = {p["n"]: p.get("g") or "" for p in solo["piezas"]}
     partes, sugeridas = [], []
     for s in res[1][:MAX_AYUDANTE]:
@@ -697,7 +742,7 @@ def _sala(sesion, tipo):
     return os.path.join(ESTADO, "ayudantes", "%s-%s-" % (sesion, hashlib.sha1(tipo.encode("utf-8", "replace")).hexdigest()[:10]))
 
 
-def pedir_ayudante(datos, sesion):
+def pedir_ayudante(datos, sesion, inicio):
     """PreToolUse de Agent: el arranque del ayudante no trae el pedido, así que se deja preparada la línea."""
     ti = datos.get("tool_input")
     ti = ti if isinstance(ti, dict) else {}
@@ -709,7 +754,14 @@ def pedir_ayudante(datos, sesion):
         return
     # si quien delega ya habló de skills no se le suma otra opinión
     callar = len(pedido.strip()) < MIN_PEDIDO or re.search(r"(?i)SKILL\.md|\bskills?\b", pedido[:20000])
-    res = None if callar else linea_ayudante(ind, solo_la_tarea(pedido), tipo)
+    res, linea, exigidas = None, "", []
+    if not callar:
+        elegidas = freno().para_ayudante(datos, sesion, solo_la_tarea(pedido), inicio) if con_elegidor() else None
+        if elegidas is None:
+            res = linea_ayudante(ind, solo_la_tarea(pedido), tipo)
+            linea = res[0] if res else ""
+        else:
+            linea, exigidas = linea_elegida_ayudante(ind, elegidas, tipo)
     base = _sala(sesion, tipo)
     asegurar_dir(os.path.dirname(base))
     ahora = time.time()
@@ -722,7 +774,7 @@ def pedir_ayudante(datos, sesion):
     # También se anota «sin sugerencia»: si no, dos ayudantes iguales a la vez se cruzarían las líneas.
     huella = hashlib.sha1(pedido.encode("utf-8", "replace")).hexdigest()[:10]
     if not glob.glob(glob.escape(base) + "*-" + huella + ".json"):
-        escribir_privado("%s%020d-%s.json" % (base, time.time_ns(), huella), json.dumps({"linea": res[0] if res else ""}))
+        escribir_privado("%s%020d-%s.json" % (base, time.time_ns(), huella), json.dumps({"linea": linea, "piezas": exigidas}, ensure_ascii=False))
     if res:
         registrar(sesion, str(datos.get("cwd") or ""), list(dict.fromkeys(res[3])), [dict(s, para=tipo[:60] if seguro(tipo) else "") for s in res[1]], res[2], False)
 
@@ -735,15 +787,70 @@ def arranca_ayudante(datos, sesion):
             vieja = time.time() - os.path.getmtime(ruta) > VENCE_AYUDANTE
             os.rename(ruta, mia)          # si dos arrancan juntos, solo uno se la lleva
             with open(mia, encoding="utf-8") as f:
-                linea = json.load(f).get("linea")
+                nota = json.load(f)
+            linea = nota.get("linea")
             os.unlink(mia)
         except OSError:
             continue
         if vieja:
             continue
         if linea:
+            if nota.get("piezas") and datos.get("agent_id") and con_elegidor():
+                freno().poner_pendiente(sesion, datos["agent_id"], "elegida", nota["piezas"])
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": linea}}, ensure_ascii=False))
         return
+
+
+def con_elegidor():
+    freno()
+    import portero_elegir
+    return not portero_elegir.apagado()
+
+
+def freno():
+    """El módulo de los frenos, cargado solo cuando hace falta. Comparte ESTE módulo aunque se haya corrido como programa."""
+    sys.modules.setdefault("portero", sys.modules[__name__])
+    import portero_freno
+    return portero_freno
+
+
+CHARLA = re.compile(r"^(?:hola|buen[oa]s?|gracias|che|ah|aja|uh|no entien\w+|no entendi|estoy perdid\w|como (?:venimos|vamos|vas|va|viene|quedo|estas|estamos)|en que (?:estamos|andas|estas|quedamos)|"
+                    r"que (?:falta|queda|sigue|paso|significa|quisiste|quiere decir|hiciste|opinas|decis|te parece)|cuanto falta|ya (?:esta|termino|terminaste)|terminaste|listo|"
+                    r"seguis ahi|me explicas|explicame (?:mejor|de nuevo|eso)|por que (?:hiciste|dijiste|paraste)|te parece|esta bien|perfecto|genial|buenisimo)\b")
+
+
+def es_charla(p):
+    """Saludo, agradecimiento o pregunta sobre cómo viene el trabajo: corta y sin nada para hacer."""
+    t = _normalizar_local(p).strip(" ¿¡.,;:!?\n")
+    return len(t) < 140 and bool(CHARLA.match(t)) and not (set(re.findall(r"[a-z0-9]+", t)) & VERBOS_TAREA)
+
+
+def mensaje_con_elegidor(datos, sesion, prompt, inicio):
+    """None si ya quedó resuelto; si el elegidor no contestó, el texto visible de la caída y el mensaje sigue con el aviso por palabras."""
+    F, p = freno(), quitar_etiquetas(prompt).strip()
+    if not p or any(e in quitar_etiquetas(prompt) for e in ETIQUETAS):
+        return None                    # solo avisos del sistema: lo pendiente sigue como estaba
+    if p.startswith("/"):
+        return F.comando(sesion, p)
+    toks = re.findall(r"[a-z0-9]+", _normalizar_local(p[:2000]))
+    if es_confirmacion(p[:2000]) and toks[0] == "no":
+        return F.sacar_pendiente(sesion)
+    if not toks or es_confirmacion(p[:2000]) or es_charla(p) or (len(p) < MIN_PEDIDO and not set(toks) & VERBOS_TAREA):
+        return F.esperar_a_que_trabaje(sesion)
+    tarea = solo_la_tarea(p) or p[:1500]
+    bien, dato = F.mensaje(datos, sesion, tarea, inicio)
+    if not bien:
+        return F.aviso_caido(sesion, dato)
+    if not dato and len(p) >= MIN_PEDIDO and set(toks) & VERBOS_TAREA:
+        est = leer_estado(sesion)
+        if not est["hueco"]:
+            est["hueco"] = True
+            guardar_estado(sesion, est)
+            print(SIN_PIEZA)
+    return None
+
+
+SIN_PIEZA = "Sin pieza para esto: /metodo:buscar-skill-externa"
 
 
 def leer_entrada():
@@ -760,7 +867,7 @@ def leer_entrada():
 
 
 def main():
-    global normalizar_texto, extraer_palabras_busqueda
+    inicio = time.time()
     if os.environ.get("PORTERO_OFF") == "1" or os.path.exists(os.path.join(ESTADO, "apagado")):
         return
     try:
@@ -774,25 +881,47 @@ def main():
         sesion = "s-" + sesion      # nombres que Windows reserva: no se puede crear un archivo así
     evento = datos.get("hook_event_name")
     if evento == "PreToolUse":
-        return pedir_ayudante(datos, sesion) if datos.get("tool_name") in ("Agent", "Task") else None
+        if con_elegidor() and freno().antes_de_actuar(datos, sesion, inicio):
+            return None                # frenado: el encargo se prepara cuando se repita
+        return pedir_ayudante(datos, sesion, inicio) if datos.get("tool_name") in ("Agent", "Task") else None
     if evento == "SubagentStart":
         return arranca_ayudante(datos, sesion)
+    if evento in ("PostToolUse", "PostToolUseFailure"):
+        return freno().despues_de(datos, sesion) if con_elegidor() else None
+    if evento in ("Stop", "SubagentStop"):
+        return freno().al_cerrar(datos, sesion) if con_elegidor() else None
     prompt = datos.get("prompt") or ""
     if not isinstance(prompt, str):
         return
+    caida = ""
+    if con_elegidor():
+        try:
+            caida = mensaje_con_elegidor(datos, sesion, prompt, inicio)
+        except Exception as e:         # el elegidor roto nunca se lleva puesto el mensaje
+            log_error("elegidor: %r" % e)
+            caida = freno().aviso_caido(sesion, "error")
+        if caida is None:
+            return
+    linea = linea_por_palabras(datos, sesion, prompt)
+    if caida:
+        freno().salida("UserPromptSubmit", (linea + " " if linea else "") + "Dato para contarle a la persona en una línea: " + caida, caida)
+    elif linea:
+        print(linea)
+
+
+def linea_por_palabras(datos, sesion, prompt):
+    """El aviso sin IA: cruza las palabras del pedido con el índice. Es el que queda cuando el elegidor está apagado o no contesta."""
     # C276: las hijas reciben una nota <system-reminder> en CADA mensaje; antes eso callaba al portero siempre.
     # Ahora se quitan los bloques de sistema y se evalúa lo que queda (si no queda pedido, calla igual).
     prompt = quitar_etiquetas(prompt)
     p = prompt.strip()
     if len(p) < MIN_PEDIDO or p.startswith("/") or any(e in prompt for e in ETIQUETAS) or es_confirmacion(p[:2000]):
-        return
+        return ""
     p = solo_la_tarea(p)
     cwd = str(datos.get("cwd") or "")
     ind = cargar_indice()
-    if not ind:
-        return
-    if nombra_pieza(p, set(ind["nombres"]) - RITUALES):
-        return
+    if not ind or nombra_pieza(p, set(ind["nombres"]) - RITUALES):
+        return ""
     est = leer_estado(sesion)
     cwd_words = set(palabras(ultimo_tramo(cwd)))
     res = linea_para(ind, p, est["vistas"], cwd_words)
@@ -802,14 +931,14 @@ def main():
             est["vistas"][s["nombre"]] = est["vistas"].get(s["nombre"], 0) + 1
         guardar_estado(sesion, est)
         registrar(sesion, cwd, list(dict.fromkeys(hits)), sugeridas, puntaje, False)
-        print(linea)
-        return
+        return linea
     toks = set(re.findall(r"[a-z0-9]+", _normalizar_local(p)))
     if toks & VERBOS_TAREA and not est["hueco"]:
         est["hueco"] = True
         guardar_estado(sesion, est)
         registrar(sesion, cwd, [], [], 0.0, True)
-        print("Sin pieza para esto: /metodo:buscar-skill-externa")
+        return SIN_PIEZA
+    return ""
 
 
 if __name__ == "__main__":

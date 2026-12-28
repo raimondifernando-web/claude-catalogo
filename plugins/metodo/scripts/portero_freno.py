@@ -1,0 +1,482 @@
+"""portero_freno — que la pieza elegida se abra antes de trabajar y antes de contestar.
+
+No es un hook por sí solo: lo llama portero.py con cada evento de Claude Code.
+  Mensaje nuevo        → se elige (portero_elegir) y queda anotada una pendiente de esta sesión.
+  Antes de una acción  → si hay pendiente, la primera acción de TRABAJO se frena con el nombre de la pieza. Leer y buscar no se frena.
+  Después de una skill → si es la elegida, la pendiente se borra.
+  Al cerrar el turno   → si la pendiente sigue ahí, se pide una sola vez abrirla antes de dar por terminada la respuesta.
+  Ayudantes            → igual, con una pendiente propia de cada ayudante.
+Salida honesta: la skill metodo:no-corresponde con un motivo de la lista. Queda anotada y se sigue.
+Nunca traba: después de MAX_FRENOS frenos deja pasar y lo dice en pantalla; si no puede escribir su marca, no frena.
+El registro (elegidor.jsonl) lleva qué se eligió y qué pasó; nunca el texto del pedido.
+Disparador: encadenado (portero.py). Pruebas: scripts/tests/test_portero_elegidor.py
+"""
+import glob
+import json
+import os
+import re
+import time
+from datetime import datetime, timezone
+
+import portero as P
+import portero_elegir as E
+
+MAX_FRENOS = 3           # por pedido; llamadas a la vez (menos de JUNTAS segundos) cuentan como una
+JUNTAS = 2.0
+VENCE = 86400
+MOTIVOS = ("otro-oficio", "ya-resuelto", "muy-chico", "lo-pidio-asi", "otra-mejor", "no-abre")
+FALLA_EN_CRIOLLO = {"tardo": "tardó más de 8 segundos", "sin-programa": "no encontré el programa de Claude", "sin-sesion": "no hay sesión de Claude iniciada",
+                    "sin-mapa": "todavía no está armada la lista de lo instalado", "descansa": "falló dos veces seguidas y descansa 10 minutos"}
+
+
+# ---------------------------------------------------------------- pendientes
+
+def ruta_pendiente(sesion, ayudante=""):
+    quien = re.sub(r"[^\w.]", "_", str(ayudante))[:60] if ayudante else ""
+    return os.path.join(P.ESTADO, "pendientes", sesion + ("--" + quien if quien else "") + ".json")
+
+
+def leer_pendiente(sesion, ayudante=""):
+    try:
+        with open(ruta_pendiente(sesion, ayudante), encoding="utf-8") as f:
+            d = json.load(f)
+        if d["estado"] not in ("elegida", "por-elegir") or time.time() - float(d["ts"]) > VENCE:
+            return None
+        d["piezas"] = [{"n": str(x["n"]), "t": str(x["t"]), "g": str(x.get("g") or "")} for x in d["piezas"] if P.seguro(x["n"])]
+        return d
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def poner_pendiente(sesion, ayudante, estado, piezas=(), **mas):
+    limpiar()
+    P.escribir_atomico(ruta_pendiente(sesion, ayudante), json.dumps(
+        dict({"estado": estado, "piezas": list(piezas), "frenos": 0, "ult": 0, "cierre": False, "ts": time.time()}, **mas), ensure_ascii=False))
+
+
+def sacar_pendiente(sesion, ayudante=""):
+    try:
+        os.unlink(ruta_pendiente(sesion, ayudante))
+    except OSError:
+        pass
+
+
+def limpiar():
+    for r in glob.glob(os.path.join(glob.escape(os.path.join(P.ESTADO, "pendientes")), "*")):
+        try:
+            if time.time() - os.path.getmtime(r) > VENCE:
+                os.unlink(r)
+        except OSError:
+            pass
+
+
+def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None):
+    fila = {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sesion": sesion, "carpeta": P.ultimo_tramo(str(datos.get("cwd") or "")),
+            "evento": evento, "piezas": [p["n"] for p in piezas], "motivo": motivo, "ayudante": bool(datos.get("agent_id"))}
+    if ms is not None:
+        fila["ms"] = ms
+    P.anexar(os.path.join(P.ESTADO, "elegidor.jsonl"), json.dumps(fila, ensure_ascii=False) + "\n")
+
+
+def recordar(sesion, **cambios):
+    """Suma nombres a las listas de la sesión (abiertas, descartadas) o cambia si el tema ya está resuelto."""
+    est = P.leer_estado(sesion)
+    for k, v in cambios.items():
+        if k == "resuelto":
+            est[k] = bool(v)
+        elif v and v not in est[k]:
+            est[k] = (est[k] + [v])[-40:]
+    P.guardar_estado(sesion, est)
+
+
+# ---------------------------------------------------------------- textos (hechos, no órdenes del sistema)
+
+def _decir(piezas):
+    return " · ".join("%s %s%s" % (p["t"], p["n"], " (%s)" % p["g"] if p["g"] else "") for p in piezas)
+
+
+def _como(piezas):
+    s, a = [p["n"] for p in piezas if p["t"] == "skill"], [p["n"] for p in piezas if p["t"] == "ayudante"]
+    partes = []
+    if s:
+        partes.append("abrir con la herramienta Skill: %s" % " o ".join(s))
+    if a:
+        partes.append("delegar con Agent a: %s" % " o ".join(a))
+    return "; o ".join(partes)
+
+
+SALIDA = ("Si de verdad no corresponde a este pedido, se dice abriendo la skill metodo:no-corresponde con una de estas palabras como argumento: "
+          + " · ".join(MOTIVOS) + ". Queda anotado y se sigue sin esa pieza.")
+
+
+def linea_elegida(piezas, abiertas=False):
+    if abiertas:
+        return "Para este pedido corresponde %s, que ya está abierta en esta charla: sus pasos valen también para esto." % _decir(piezas)
+    return ("Para este pedido corresponde: %s. Se eligió mirando todo lo instalado; el tema manda, no la carpeta. La respuesta se arma con esa pieza: "
+            "la skill se abre con la herramienta Skill antes de contestar o de empezar, y al ayudante se le delega con Agent. %s" % (_decir(piezas), SALIDA))
+
+
+def salida(evento, contexto="", aviso=""):
+    d = {}
+    if aviso:
+        d["systemMessage"] = aviso
+    if contexto:
+        d["hookSpecificOutput"] = {"hookEventName": evento, "additionalContext": contexto}
+    if d:
+        print(json.dumps(d, ensure_ascii=False))
+
+
+# ---------------------------------------------------------------- mensaje nuevo
+
+def _corto(n):
+    return n.split(":")[-1]
+
+
+def es(nombre, piezas):
+    return next((p for p in piezas if nombre and (p["n"] == nombre or _corto(p["n"]) == _corto(nombre))), None)
+
+
+def elegir_para(datos, sesion, pedido, inicio, solo_skills=False):
+    est = P.leer_estado(sesion)
+    return E.elegir(pedido, cwd=str(datos.get("cwd") or ""), transcript=str(datos.get("transcript_path") or ""), abiertas=est["abiertas"],
+                    descartadas=est["descartadas"], solo_skills=solo_skills, inicio=inicio)
+
+
+def esperar_a_que_trabaje(sesion):
+    """Confirmación, charla o mensaje muy corto: no se le pregunta al elegidor. Lo pendiente sigue; si no hay nada pendiente y el tema no
+    quedó resuelto, se elige recién si Claude se pone a trabajar."""
+    if leer_pendiente(sesion) or P.leer_estado(sesion)["resuelto"]:
+        return
+    poner_pendiente(sesion, "", "por-elegir")
+
+
+def comando(sesion, prompt):
+    """«/skill …» escrito por la persona: ya eligió ella."""
+    sacar_pendiente(sesion)
+    m = re.match(r"/([\w:.\-]{1,64})", prompt)
+    if m and P.seguro(m.group(1)):
+        recordar(sesion, abiertas=m.group(1), resuelto=True)
+
+
+def mensaje(datos, sesion, pedido, inicio):
+    """Elige y anota. Devuelve False si el elegidor no contestó: el que llama da el aviso de siempre."""
+    r = elegir_para(datos, sesion, pedido, inicio)
+    sacar_pendiente(sesion)
+    if not r["ok"]:
+        anotar(sesion, datos, "caido", motivo=r["motivo"], ms=r["ms"])
+        return False, r["motivo"]
+    if not r["piezas"]:
+        recordar(sesion, resuelto=False)
+        anotar(sesion, datos, "ninguna", ms=r["ms"])
+        return True, ""
+    anotar(sesion, datos, "elegida", r["piezas"], ms=r["ms"])
+    ya = [p for p in r["piezas"] if es(p["n"], [{"n": a} for a in P.leer_estado(sesion)["abiertas"]])]
+    if ya:
+        recordar(sesion, resuelto=True)
+        salida("UserPromptSubmit", linea_elegida(ya, abiertas=True))
+        return True, "x"
+    recordar(sesion, resuelto=False)
+    poner_pendiente(sesion, "", "elegida", r["piezas"])
+    salida("UserPromptSubmit", linea_elegida(r["piezas"]))
+    return True, "x"
+
+
+def aviso_caido(sesion, motivo):
+    """El texto visible de la caída, una vez por sesión y motivo."""
+    est = P.leer_estado(sesion)
+    if motivo in est["caidas"]:
+        return ""
+    recordar(sesion, caidas=motivo)
+    return ("El elegidor de skills no contestó (%s). Sigo con el aviso de antes, por palabras, y sin frenos para este pedido."
+            % FALLA_EN_CRIOLLO.get(motivo, "dio un error"))
+
+
+# ---------------------------------------------------------------- antes de una acción
+
+LEEN = set("""cat head tail less more grep egrep fgrep rg ag find fd ls tree wc diff cmp stat file echo printf pwd cd sort uniq cut tr awk column jq yq
+nl tac rev basename dirname realpath readlink which type command whereis test [ [[ ]] true false sleep date uname whoami id hostname env printenv ps top
+df du lsof pgrep sysctl uptime sw_vers mdls mdfind md5 shasum sha256sum md5sum cksum strings hexdump xxd od seq expr history man help export set local
+for do done while until if then elif else fi case esac in read wait exit return break continue function { } ! ( ) pbpaste comm join paste fold fmt zcat
+get-childitem get-content get-item get-location get-command get-process get-date select-string select-object where-object sort-object measure-object
+test-path resolve-path format-table format-list write-output write-host dir gci gc cls clear""".split())
+GIT_LEE = set("status diff log show ls-files ls-tree ls-remote rev-parse rev-list blame grep describe shortlog reflog cat-file merge-base for-each-ref name-rev show-ref fetch help version".split())
+GIT_LISTA = {"branch": r"^(?:-\S+|--\S+)?$", "worktree": r"^list", "stash": r"^(?:list|show)", "remote": r"^(?:-v|show|get-url|$)", "tag": r"^(?:-l|--list|$)", "config": r"^(?:--get|-l|--list|get|list)"}
+GH_LEE = re.compile(r"^(?:\w+[ ])?(?:view|list|status|checks|diff|search|browse)\b|^auth status|^search\b")
+ESCRIBE_PY = re.compile(r"""open\([^)]*,\s*['"][rbt]*[wax+][rbt+]*['"]|mode\s*=\s*['"][wax]|write_(?:text|bytes)|\.writelines?\(|json\.dump\(|to_(?:excel|csv|parquet)|savefig|\.save\(|unlink|os\.(?:remove|rename|replace|mkdir|makedirs|rmdir|system)|rmtree|shutil\.|subprocess|Popen|requests\.(?:post|put|patch|delete)|urlopen|smtplib|exec\(|eval\(""")
+REDIR_NADA = re.compile(r"\d?>{1,2}\s*(?:/dev/null|&\d|\$null|nul)\b|&>\s*/dev/null", re.I)
+_CITAS = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def solo_mira(cmd):
+    """¿Este comando solo lee? Con la duda dice que no: un freno de más cuesta un paso, y después no vuelve a frenar."""
+    c = str(cmd)[:20000]
+    en_linea = re.search(r"\bpython[\d.]*\b[^\n|;&]*(?:-c\b|<<|\s-\s*(?:<|$))|\bnode\s+-e\b", c)
+    if en_linea:
+        cuerpo = c[en_linea.start():]
+        return not ESCRIBE_PY.search(cuerpo) and ("node" not in en_linea.group(0) or not re.search(r"writeFile|unlink|child_process|fetch\(", cuerpo)) \
+            and (not c[:en_linea.start()].strip(" ;&|\n") or solo_mira(c[:en_linea.start()].strip().rstrip("|&; ")))
+    c = REDIR_NADA.sub(" ", c)
+    c = re.sub(r"\\\n", " ", c)
+    c = re.sub(r"(?m)(?:^|(?<=\s))#.*$", " ", c)
+    dentro = " ".join(re.findall(r"\$\(([^()]*)\)|`([^`]*)`", c) and [a or b for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", c)] or [])
+    if dentro and not solo_mira(dentro.replace("$", "")):
+        return False
+    c = re.sub(r"\$\([^()]*\)|`[^`]*`", "X", c)
+    c = _CITAS.sub(lambda m: "Q" if re.search(r"[\s;|&<>()]", m.group(0)) else m.group(0)[1:-1] or "Q", c)
+    if ">" in re.sub(r"[-=]>", " ", c):
+        return False
+    for tramo in re.split(r"[;|&\n]+", c):
+        p = tramo.replace("(", " ").replace(")", " ").split()
+        while p and (re.match(r"\w+=", p[0]) or p[0].lower() in ("do", "then", "else", "if", "while", "until", "!", "{", "time", "command", "xargs", "nice", "sudo", "exec")):
+            if p[0] in ("sudo", "exec"):
+                return False
+            p = p[1:]
+            while p and p[0].startswith("-") and len(p) > 1:
+                p = p[1:]
+        if not p:
+            continue
+        w, resto = os.path.basename(p[0].strip("\"'")).lower(), p[1:]
+        if w == "git":
+            while resto and resto[0].startswith("-"):
+                resto = resto[2:] if resto[0] in ("-C", "-c") else resto[1:]
+            sub = resto[0] if resto else "help"
+            if sub in GIT_LEE or (sub in GIT_LISTA and re.search(GIT_LISTA[sub], " ".join(resto[1:]))):
+                continue
+            return False
+        if w == "gh":
+            if GH_LEE.search(" ".join(resto)) or (resto[:1] == ["api"] and not re.search(r"-X|--method|-f\b|-F\b|--field|--input", " ".join(resto))):
+                continue
+            return False
+        if w == "sed":
+            if any(x.startswith(("-i", "--in-place")) or re.match(r"-[nEr]*i", x) for x in resto):
+                return False
+            continue
+        if w in ("curl", "wget"):
+            if w == "curl" and not re.search(r"(?:^|\s)(?:-X|--request|-d|--data\S*|-F|--form\S*|-T|-o|-O|--output|--json)", " " + " ".join(resto)):
+                continue
+            return False
+        if w == "find" and re.search(r"-(?:delete|exec|ok|fprint)", " ".join(resto)) and not re.search(r"-exec (?:grep|cat|ls|head|wc|stat) ", " ".join(resto)):
+            return False
+        if w not in LEEN:
+            return False
+    return True
+
+
+MCP_LEE = re.compile(r"(?i)(?:^|[_\-])(?:get|list|search|read|fetch|find|query|view|describe|lookup|show|status|check|context|screenshot|inspect|discover|count|browse|resolve|validate|"
+                     r"examples?|docs?|guide|help|history|logs?|preview|whoami|ask|scrape|map|page_text|buscar|leer|listar|ver|estado|resumen|movimientos|patrimonio)(?:[_\-]|$)")
+MCP_HACE = re.compile(r"(?i)(?:^|[_\-])(?:create|update|delete|remove|write|send|add|set|edit|insert|append|publish|deploy|upload|move|rename|execute|run|post|put|patch|merge|reply|draft|"
+                      r"duplicate|copy|archive|trash|generate|crear|editar|borrar|agregar|anotar|activate|export|import|batch)(?:[_\-]|$)")
+MCP_APP = re.compile(r"mcp__(?:ccd_|visualize__read_me|scheduled-tasks__list|mcp-registry|terminal__(?:read|list))")
+NAVEGADOR_HACE = {"left_click", "right_click", "double_click", "triple_click", "type", "key", "left_click_drag"}
+TRABAJAN = {"Write", "Edit", "MultiEdit", "NotebookEdit", "Workflow", "ExitPlanMode"}
+
+
+def es_trabajo(nombre, ti):
+    """¿Esta acción ya es ponerse a trabajar? Leer, buscar, preguntar y mirar no lo son."""
+    if nombre in ("Bash", "PowerShell"):
+        return not solo_mira(ti.get("command") or "")
+    if nombre in TRABAJAN:
+        return True
+    if nombre in ("Agent", "Task"):
+        return str(ti.get("subagent_type") or "general-purpose").lower() not in P.SIN_SUGERIR
+    if nombre.startswith("mcp__"):
+        if MCP_APP.match(nombre):
+            return False
+        corto = nombre.split("__")[-1]
+        if corto == "computer":
+            return ti.get("action") in NAVEGADOR_HACE
+        if corto in ("navigate", "tabs_context", "tabs_create", "tabs_context_mcp", "tabs_create_mcp", "javascript_tool", "resize_window", "preview_start", "tabs_select", "tabs_close"):
+            return False
+        return bool(MCP_HACE.search(corto)) or not MCP_LEE.search(corto)
+    return False
+
+
+def _candado(sesion):
+    """Una sola llamada elige; las que salieron a la vez esperan su resultado."""
+    ruta = os.path.join(P.ESTADO, "pendientes", sesion + ".eligiendo")
+    try:
+        if time.time() - os.path.getmtime(ruta) > E.ESPERA + 4:
+            os.unlink(ruta)
+    except OSError:
+        pass
+    try:
+        os.close(os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        return ruta
+    except OSError:
+        return ""
+
+
+def _elegir_ahora(datos, sesion, inicio):
+    """Pendiente «por-elegir»: Claude se puso a trabajar después de una confirmación o de un mensaje corto. Se elige con la charla."""
+    ruta = _candado(sesion)
+    if not ruta:
+        while time.time() - inicio < E.ESPERA:
+            time.sleep(0.15)
+            pend = leer_pendiente(sesion)
+            if not pend or pend["estado"] == "elegida":
+                return pend
+        return None
+    try:
+        r = elegir_para(datos, sesion, "(La persona confirmó o mandó un mensaje corto y Claude se está poniendo a trabajar: "
+                        "elegí para el trabajo que surge de la charla.)", inicio)
+        anotar(sesion, datos, "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
+        abiertas = [{"n": a} for a in P.leer_estado(sesion)["abiertas"]]
+        if not r["piezas"] or any(es(p["n"], abiertas) for p in r["piezas"]):
+            sacar_pendiente(sesion)
+            if not r["ok"]:
+                caida = aviso_caido(sesion, r["motivo"])
+                salida("PreToolUse", "Dato para contarle a la persona en una línea: " + caida if caida else "", caida)
+            else:
+                recordar(sesion, resuelto=bool(r["piezas"]))
+            return None
+        poner_pendiente(sesion, "", "elegida", r["piezas"])
+        return leer_pendiente(sesion)
+    finally:
+        try:
+            os.unlink(ruta)
+        except OSError:
+            pass
+
+
+def _no_se_pudo(datos, sesion, quien, pend):
+    sacar_pendiente(sesion, quien)
+    anotar(sesion, datos, "no-se-pudo", pend["piezas"])
+    return False
+
+
+def antes_de_actuar(datos, sesion, inicio):
+    """PreToolUse. True si frenó (y ya imprimió por qué)."""
+    quien, nombre = str(datos.get("agent_id") or ""), str(datos.get("tool_name") or "")
+    ti = datos.get("tool_input") if isinstance(datos.get("tool_input"), dict) else {}
+    pend = leer_pendiente(sesion, quien)
+    if pend and nombre == "Skill" and es(str(ti.get("skill") or "").lstrip("/"), pend["piezas"]):
+        # Se está abriendo. Si la persona o un permiso la frena no llega ningún aviso de «se abrió»: con el intento anotado no se exige de nuevo.
+        pend["intentada"] = True
+        P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
+        return False
+    if not pend or not es_trabajo(nombre, ti):
+        return False
+    if pend.get("intentada"):
+        return _no_se_pudo(datos, sesion, quien, pend)
+    if pend["estado"] == "por-elegir":
+        pend = _elegir_ahora(datos, sesion, inicio)
+        if not pend:
+            return False
+    if not pend["piezas"]:
+        return False
+    if nombre in ("Agent", "Task"):
+        tipo, encargo = str(ti.get("subagent_type") or ""), str(ti.get("prompt") or "")
+        a_quien = es(tipo, [p for p in pend["piezas"] if p["t"] == "ayudante"])
+        nombrada = next((p for p in pend["piezas"] if p["t"] == "skill" and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(_corto(p["n"])), encargo)), None)
+        if a_quien or nombrada:
+            return False       # delega en la elegida, o le pasa la elegida al ayudante: lo cierra después_de cuando el encargo sale
+    ahora = time.time()
+    if ahora - pend["ult"] > JUNTAS:
+        if pend["frenos"] >= MAX_FRENOS:
+            sacar_pendiente(sesion, quien)
+            anotar(sesion, datos, "salteada", pend["piezas"])
+            salida("PreToolUse", aviso="Se siguió sin abrir la pieza elegida para este pedido (%s), después de %d avisos." % (
+                ", ".join(p["n"] for p in pend["piezas"]), MAX_FRENOS))
+            return False
+        pend["frenos"] += 1
+        pend["ult"] = ahora
+        P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))   # si no se puede anotar, no se frena
+        anotar(sesion, datos, "freno", pend["piezas"])
+    motivo = ("Antes de esta acción falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Después se repite esta misma acción. %s"
+              % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA))
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}}, ensure_ascii=False))
+    return True
+
+
+# ---------------------------------------------------------------- después de una skill o de un encargo
+
+def despues_de(datos, sesion):
+    """PostToolUse y PostToolUseFailure de Skill y Agent: qué pasó con la elegida."""
+    quien, nombre = str(datos.get("agent_id") or ""), str(datos.get("tool_name") or "")
+    ti = datos.get("tool_input") if isinstance(datos.get("tool_input"), dict) else {}
+    fallo = datos.get("hook_event_name") == "PostToolUseFailure"
+    pend = leer_pendiente(sesion, quien)
+    piezas = pend["piezas"] if pend else []
+
+    def cerrar(evento, cuales, motivo="", resuelto=True):
+        sacar_pendiente(sesion, quien)
+        anotar(sesion, datos, evento, cuales, motivo=motivo)
+        if not quien:
+            recordar(sesion, resuelto=resuelto)
+
+    if nombre == "Skill":
+        abrio = str(ti.get("skill") or "").lstrip("/")[:64]
+        if not P.seguro(abrio):
+            return
+        if _corto(abrio) == P.NO_CORRESPONDE:
+            if pend and not fallo:
+                dicho = P._normalizar_local(ti.get("args") or "")
+                motivo = next((m for m in MOTIVOS if m in dicho), "sin-motivo")
+                cerrar("no-corresponde", piezas, motivo)
+            return
+        cual = es(abrio, piezas)
+        if fallo:
+            if cual:
+                recordar(sesion, descartadas=cual["n"])
+                quedan = [p for p in piezas if p is not cual]
+                if quedan:
+                    pend["piezas"] = quedan
+                    P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
+                    anotar(sesion, datos, "no-se-pudo", [cual])
+                else:
+                    cerrar("no-se-pudo", [cual], resuelto=False)
+            return
+        if not quien:
+            recordar(sesion, abiertas=abrio)
+        if cual:
+            cerrar("abierta", [cual])
+        elif pend and pend["estado"] == "elegida" and _corto(abrio) not in P.RITUALES:
+            anotar(sesion, datos, "otra", [{"n": abrio}])
+        elif pend and _corto(abrio) not in P.RITUALES:
+            sacar_pendiente(sesion, quien)       # no se había elegido todavía y Claude abrió una sola: alcanza
+            recordar(sesion, resuelto=True)
+    elif nombre in ("Agent", "Task") and piezas and not fallo:
+        encargo = str(ti.get("prompt") or "")
+        cual = es(str(ti.get("subagent_type") or ""), [p for p in piezas if p["t"] == "ayudante"]) or next(
+            (p for p in piezas if p["t"] == "skill" and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(_corto(p["n"])), encargo)), None)
+        if cual:
+            cerrar("delegada", [cual])
+
+
+# ---------------------------------------------------------------- al cerrar el turno
+
+def al_cerrar(datos, sesion):
+    """Stop y SubagentStop: una respuesta sin acciones también pasa por la pieza. Una sola vez por elección."""
+    quien = str(datos.get("agent_id") or "")
+    pend = leer_pendiente(sesion, quien)
+    if not pend:
+        return
+    if pend["estado"] == "por-elegir":
+        return sacar_pendiente(sesion, quien)
+    if pend.get("intentada"):
+        return _no_se_pudo(datos, sesion, quien, pend)
+    if pend["cierre"]:
+        sacar_pendiente(sesion, quien)
+        anotar(sesion, datos, "salteada-al-cierre", pend["piezas"])
+        return
+    ultimo = str(datos.get("last_assistant_message") or "").strip()
+    if not quien and 0 < len(ultimo) < 600 and ultimo.rstrip("*_`»\")").endswith("?"):
+        return                 # está preguntando algo antes de empezar: la pendiente queda para cuando le contesten
+    pend["cierre"] = True      # la marca va antes que el freno: si no se puede escribir, no se frena y no hay forma de repetirlo
+    P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
+    anotar(sesion, datos, "freno-al-cierre", pend["piezas"])
+    print(json.dumps({"decision": "block", "reason":
+                      "Falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Si con ella la respuesta cambia, se da la respuesta corregida "
+                      "completa; si no cambia, alcanza con una línea que lo diga, sin repetirla. %s" % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA)},
+                     ensure_ascii=False))
+
+
+# ---------------------------------------------------------------- ayudantes
+
+def para_ayudante(datos, sesion, pedido, inicio):
+    """(línea, piezas) para el encargo de un ayudante que puede abrir skills; None si el elegidor no contestó."""
+    r = elegir_para(datos, sesion, pedido, inicio, solo_skills=True)
+    anotar(sesion, dict(datos, agent_id="x"), "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
+    if not r["ok"]:
+        return None
+    return r["piezas"]

@@ -25,7 +25,8 @@ class Base(unittest.TestCase):
         (self.cfg / "mapa").mkdir(parents=True)
         self.estado = self.cfg / "state" / "portero"
         self.env = {k: v for k, v in os.environ.items() if k not in ("PORTERO_OFF", "PORTERO_ESTADO")}
-        self.env.update(HOME=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg))
+        self.env.update(HOME=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg),
+                        PORTERO_ELEGIDOR_OFF="1")     # acá se prueba el aviso por palabras; el elegidor, en test_portero_elegidor.py
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

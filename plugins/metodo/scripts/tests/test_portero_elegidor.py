@@ -1,0 +1,557 @@
+#!/usr/bin/env python3
+"""Pruebas del elegidor del portero y de sus frenos. Todo en un HOME temporal y con un Claude de mentira: no gasta ni toca nada real.
+Correr desde la raíz del repo: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero_elegidor.py" -v"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent
+PORTERO = SCRIPTS / "portero.py"
+sys.path.insert(0, str(SCRIPTS))
+
+# El Claude de mentira: anota lo que recibió y contesta según FALSO_*.
+FALSO = r'''
+import json, os, sys, time
+pedido = sys.stdin.buffer.read().decode("utf-8")
+a = sys.argv
+with open(os.environ["FALSO_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({"pedido": pedido, "args": a[1:], "off": os.environ.get("PORTERO_OFF"), "cwd": os.getcwd(),
+                        "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read(),
+                        "ajustes": open(a[a.index("--settings") + 1], encoding="utf-8").read(),
+                        "claudecode": os.environ.get("CLAUDECODE")}) + "\n")
+modo = os.environ.get("FALSO_MODO", "bien")
+time.sleep(float(os.environ.get("FALSO_TARDA", "0")))
+if modo == "sin-sesion":
+    print(json.dumps({"is_error": True, "result": "Not logged in · Please run /login"})); sys.exit(1)
+if modo == "basura":
+    print("cualquier cosa"); sys.exit(0)
+if modo == "charla":
+    print(json.dumps({"is_error": False, "result": "Creo que conviene xlsx"})); sys.exit(0)
+print(json.dumps({"is_error": False, "result": "Acá va: " + json.dumps({"piezas": json.loads(os.environ.get("FALSO_PIEZAS", '["xlsx"]'))})}))
+'''
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="portero-"))
+        self.cfg = self.tmp / "cfg"
+        self.estado = self.cfg / "state" / "portero"
+        (self.cfg / "mapa").mkdir(parents=True)
+        self.falso = self.tmp / "claude_falso.py"
+        self.falso.write_text(FALSO, encoding="utf-8")
+        self.log = self.tmp / "llamadas.jsonl"
+        self.cwd = self.tmp / "proyecto-a"
+        self.cwd.mkdir()
+        limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_"))}
+        self.env = dict(limpio, HOME=str(self.tmp), USERPROFILE=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_CLAUDE=str(self.falso),
+                        FALSO_LOG=str(self.log), CLAUDECODE="1")
+        self.mapa()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def mapa(self, **mas):
+        m = {"skills_personales": [{"nombre": "xlsx", "descripcion": "armar planilla excel con formulas y totales"},
+                                   {"nombre": "humanizalo", "descripcion": "sacar las marcas de IA de un texto"},
+                                   {"nombre": "arrancar", "descripcion": "arrancar la sesión"}],
+             "agentes": [{"nombre": "analista", "descripcion": "tableros y métricas", "herramientas": ["Read", "Skill"]},
+                         {"nombre": "lector", "descripcion": "lee y resume", "herramientas": ["Read"]},
+                         {"nombre": "de-otro-proyecto", "descripcion": "x", "raiz": "proyecto:Otro"},
+                         {"nombre": "pm-ventas", "descripcion": "jefe de ventas", "es_pm": True}],
+             "skills_plugin": [{"plugin": "hojas", "cargado": False, "nombre": "apagada", "invocacion": "hojas:apagada", "descripcion": "x"},
+                               {"plugin": "marca", "cargado": True, "nombre": "copy", "invocacion": "marca:copy", "descripcion": "Write copy"}],
+             "agentes_plugin": [], "servidores_mcp": [], "plugins": []}
+        m.update(mas)
+        (self.cfg / "mapa" / "mapa.json").write_text(json.dumps(m), encoding="utf-8")
+
+    def hook(self, evento, sesion="s1", env=None, **datos):
+        d = dict({"hook_event_name": evento, "session_id": sesion, "cwd": str(self.cwd)}, **datos)
+        t = time.time()
+        r = subprocess.run([sys.executable, str(PORTERO)], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8",
+                           env=dict(self.env, **(env or {})), timeout=60)
+        self.demora = time.time() - t
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return json.loads(r.stdout) if r.stdout.strip().startswith("{") else r.stdout.strip()
+
+    def pedir(self, texto="armame la planilla de gastos del mes con totales", **k):
+        return self.hook("UserPromptSubmit", prompt=texto, **k)
+
+    def accion(self, nombre="Write", ti=None, **k):
+        """'' si pasa; el motivo si frena."""
+        r = self.hook("PreToolUse", tool_name=nombre, tool_input=ti or {"file_path": "a.txt", "content": "x"}, **k)
+        if isinstance(r, dict) and "permissionDecision" in r.get("hookSpecificOutput", {}):
+            self.assertEqual(r["hookSpecificOutput"]["permissionDecision"], "deny")
+            return r["hookSpecificOutput"]["permissionDecisionReason"]
+        return ""
+
+    def skill(self, nombre, args="", fallo=False, **k):
+        return self.hook("PostToolUseFailure" if fallo else "PostToolUse", tool_name="Skill", tool_input={"skill": nombre, "args": args}, **k)
+
+    def contexto(self, r):
+        return r["hookSpecificOutput"]["additionalContext"] if isinstance(r, dict) else r
+
+    def llamadas(self):
+        return [json.loads(x) for x in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
+
+    def registro(self):
+        f = self.estado / "elegidor.jsonl"
+        return [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
+
+    def eventos(self):
+        return [f["evento"] for f in self.registro()]
+
+
+class TestElegidor(Base):
+    def test_elige_y_lo_dice_antes_de_contestar(self):
+        out = self.contexto(self.pedir())
+        self.assertIn("corresponde: skill xlsx (armar planilla", out)
+        self.assertIn("no-corresponde", out)
+        self.assertEqual(self.eventos(), ["elegida"])
+
+    def test_la_llamada_interna_no_puede_disparar_estos_avisos(self):
+        self.pedir()
+        ll = self.llamadas()[0]
+        self.assertEqual(ll["off"], "1")
+        self.assertEqual(json.loads(ll["ajustes"]), {"disableAllHooks": True})
+        self.assertIsNone(ll["claudecode"])
+        i = ll["args"].index("--setting-sources")
+        self.assertEqual(ll["args"][i + 1], "")
+        self.assertIn("--no-session-persistence", ll["args"])
+        self.assertNotIn("planilla", " ".join(ll["args"]), "el pedido va por la entrada, no a la vista en la lista de procesos")
+        self.assertNotEqual(os.path.realpath(ll["cwd"]), os.path.realpath(self.cwd))
+        # y con PORTERO_OFF=1 el portero no llama a nadie
+        self.assertEqual(self.pedir(env={"PORTERO_OFF": "1"}), "")
+        self.assertEqual(len(self.llamadas()), 1)
+
+    def test_mira_todo_lo_prendido_y_nada_mas(self):
+        self.pedir()
+        lista = self.llamadas()[0]["instruccion"]
+        for si in ("xlsx — armar", "humanizalo — ", "marca:copy — Write copy", "analista — tableros y métricas [ayudante]"):
+            self.assertIn(si, lista)
+        for no in ("hojas:apagada", "pm-ventas", "arrancar —", "de-otro-proyecto"):
+            self.assertNotIn(no, lista)
+
+    def test_una_skill_que_claude_no_puede_abrir_no_se_elige(self):
+        d = self.cfg / "skills" / "humanizalo"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text("---\nname: humanizalo\ndisable-model-invocation: true\n---\n", encoding="utf-8")
+        self.pedir()
+        self.assertNotIn("humanizalo —", self.llamadas()[0]["instruccion"])
+
+    def test_dos_copias_de_la_misma_gana_la_propia_y_distinto_oficio_quedan_las_dos(self):
+        self.mapa(skills_plugin=[{"plugin": "p", "cargado": True, "nombre": "xlsx", "invocacion": "p:xlsx", "descripcion": "armar planilla excel con formulas y totales"},
+                                 {"plugin": "q", "cargado": True, "nombre": "humanizalo", "invocacion": "q:humanizalo", "descripcion": "otra cosa distinta"}])
+        self.pedir()
+        lista = self.llamadas()[0]["instruccion"]
+        self.assertNotIn("p:xlsx", lista)
+        self.assertIn("q:humanizalo", lista)
+
+    def test_no_inventa_piezas(self):
+        self.assertEqual(self.pedir("contame qué dice esta nota larga de ayer", env={"FALSO_PIEZAS": '["borrar-todo", "rm -rf"]'}), "")
+        self.assertEqual(self.accion(), "")
+
+    def test_pasa_la_charla_y_las_piezas_de_la_carpeta(self):
+        d = self.cwd / ".claude" / "skills" / "local-uno"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text("---\nname: local-uno\ndescription: >\n  hace lo de esta\n  carpeta\n---\n", encoding="utf-8")
+        t = self.tmp / "t.jsonl"
+        t.write_text("\n".join(json.dumps(x) for x in [
+            {"type": "user", "message": {"content": "hablemos del informe de otoño <system-reminder>SECRETO-DE-SISTEMA</system-reminder>"}},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "dale, el informe tiene tres partes"}, {"type": "tool_use", "input": {"x": "NO-VA"}}]}},
+            {"type": "attachment", "attachment": {"type": "skill_listing", "names": ["xlsx", "dataviz", "local-uno"], "content": "- xlsx\n- dataviz: hacer gráficos"}}]), encoding="utf-8")
+        self.pedir("pasalo a una planilla con sus totales", transcript_path=str(t), env={"FALSO_PIEZAS": '["dataviz"]'})
+        p = self.llamadas()[0]["pedido"]
+        for si in ("Persona: hablemos del informe de otoño", "Claude: dale, el informe", "local-uno — hace lo de esta carpeta", "dataviz — hacer gráficos", "Pedido nuevo: pasalo a una planilla"):
+            self.assertIn(si, p)
+        for no in ("SECRETO-DE-SISTEMA", "NO-VA"):
+            self.assertNotIn(no, p)
+        self.assertEqual(self.registro()[0]["piezas"], ["dataviz"])
+
+    def test_lo_que_la_sesion_no_puede_abrir_no_se_exige(self):
+        t = self.tmp / "t.jsonl"
+        t.write_text(json.dumps({"attachment": {"type": "skill_listing", "names": ["humanizalo"], "content": ""}}), encoding="utf-8")
+        self.pedir(transcript_path=str(t))
+        self.assertEqual(self.accion(transcript_path=str(t)), "")
+
+    def test_confirmacion_y_charla_no_lo_disparan(self):
+        for p in ("dale", "ok gracias", "sí, dale, listo", "qué hora es", "¿cómo venimos con eso?", "gracias, quedó muy bien todo", "no entiendo nada de lo que me decís",
+                  "¿en qué estamos?", "¿qué falta para terminar?", "<system-reminder>armame una planilla</system-reminder>",
+                  "<task-notification> terminó </task-notification>", "/cerrar y guardá todo lo de hoy"):
+            self.assertEqual(self.pedir(p, sesion="c-%d" % len(p)), "", p)
+        self.assertEqual(self.llamadas(), [])
+
+    def test_un_pedido_corto_con_tarea_si_lo_dispara(self):
+        self.pedir("armame un excel")
+        self.assertEqual(len(self.llamadas()), 1)
+
+    def test_apagado_propio_deja_el_aviso_por_palabras(self):
+        for i, apagar in enumerate(("env", "archivo")):
+            env = {"PORTERO_ELEGIDOR_OFF": "1"} if apagar == "env" else {}
+            if apagar == "archivo":
+                (self.estado / "elegidor-apagado").write_text("")
+            self.pedir("armame una planilla excel con formulas y totales", sesion="ap%d" % i, env=env)
+            self.assertEqual(self.accion(sesion="ap%d" % i, env=env), "")
+        self.assertEqual(self.llamadas(), [])
+
+    def test_el_registro_no_guarda_el_pedido(self):
+        self.pedir("armame la planilla de ventas confidenciales de Ferretería Zeta")
+        self.accion()
+        self.skill("no-corresponde", "otro-oficio porque Ferretería Zeta vende tornillos")
+        self.pedir("dale")
+        for f in self.estado.rglob("*"):
+            if f.is_file():
+                t = f.read_text(encoding="utf-8", errors="replace").lower()
+                for malo in ("ferreter", "confidencial", "tornillo"):
+                    self.assertNotIn(malo, t, str(f))
+                if os.name != "nt":
+                    self.assertEqual(f.stat().st_mode & 0o077, 0, str(f))
+        for fila in self.registro():
+            self.assertLessEqual(set(fila), {"fecha", "sesion", "carpeta", "evento", "piezas", "motivo", "ayudante", "ms"})
+
+
+class TestCaido(Base):
+    def assert_sigue(self, r):
+        self.assertIn("no contestó", r["systemMessage"])          # se ve en pantalla
+        self.assertIn("contarle a la persona", self.contexto(r))
+        self.assertEqual(self.accion(), "", "sin elegidor no hay freno")
+        self.assertEqual(self.hook("Stop", last_assistant_message="listo."), "")
+
+    def test_tarda_y_el_mensaje_sigue_antes_de_9_segundos(self):
+        r = self.pedir(env={"FALSO_TARDA": "30"})
+        self.assertLess(self.demora, 9.5)
+        self.assertIn("tardó", r["systemMessage"])
+        self.assert_sigue(r)
+
+    def test_sin_sesion(self):
+        r = self.pedir(env={"FALSO_MODO": "sin-sesion"})
+        self.assertIn("no hay sesión", r["systemMessage"])
+        self.assert_sigue(r)
+
+    def test_sin_programa(self):
+        self.assert_sigue(self.pedir(env={"PORTERO_CLAUDE": str(self.tmp / "no-existe")}))
+
+    def test_respuesta_rara(self):
+        for i, modo in enumerate(("basura", "charla")):
+            self.setUp()
+            self.assert_sigue(self.pedir(env={"FALSO_MODO": modo}))
+
+    def test_avisa_una_vez_por_sesion_y_descansa_tras_dos_fallas(self):
+        mal = {"FALSO_MODO": "basura"}
+        self.assertIn("systemMessage", self.pedir(env=mal))
+        self.assertNotIn("systemMessage", self.pedir("armame otra planilla distinta para mañana", env=mal) or {})
+        self.pedir("y una tercera planilla para pasado mañana")
+        self.assertEqual(len(self.llamadas()), 2, "después de dos fallas no vuelve a esperar")
+        s = json.loads((self.estado / "elegidor" / "salud.json").read_text())
+        self.assertGreater(s["hasta"], time.time() + 500)
+
+    def test_corta_tambien_lo_que_abrio_el_proceso(self):
+        if os.name == "nt":
+            self.skipTest("en Windows lo corta taskkill /T")
+        marca = self.tmp / "sigue-vivo"
+        self.falso.write_text("import subprocess,sys,time\nsubprocess.Popen([sys.executable,'-c','import time;time.sleep(9);open(%r,\"w\")'])\ntime.sleep(30)" % str(marca))
+        self.pedir()
+        time.sleep(3)
+        self.assertFalse(marca.exists())
+
+
+class TestFrenoAntesDeTrabajar(Base):
+    def test_frena_la_primera_accion_y_al_abrir_la_skill_deja_pasar(self):
+        self.pedir()
+        motivo = self.accion()
+        self.assertIn("xlsx", motivo)
+        self.assertIn("no-corresponde", motivo)
+        self.skill("xlsx")
+        self.assertEqual(self.accion(), "")
+        self.assertEqual(self.hook("Stop", last_assistant_message="listo."), "")
+        self.assertEqual(self.eventos(), ["elegida", "freno", "abierta"])
+
+    def test_leer_y_buscar_no_se_frena(self):
+        self.pedir()
+        libres = [("Read", {"file_path": "a"}), ("Glob", {"pattern": "*"}), ("Grep", {"pattern": "x"}), ("WebSearch", {"query": "x"}), ("ToolSearch", {"query": "x"}),
+                  ("Skill", {"skill": "xlsx"}), ("AskUserQuestion", {}), ("Agent", {"subagent_type": "Explore", "prompt": "buscá dónde está"}),
+                  ("mcp__notion__search", {}), ("mcp__x__get_values", {}), ("mcp__ccd_session__mark_chapter", {}), ("mcp__chrome__computer", {"action": "screenshot"})]
+        libres += [("Bash", {"command": c}) for c in LECTURAS]
+        for n, ti in libres:
+            self.assertEqual(self.accion(n, ti), "", (n, ti))
+
+    def test_trabajar_se_frena(self):
+        for i, (n, ti) in enumerate([("Edit", {}), ("NotebookEdit", {}), ("Workflow", {}), ("ExitPlanMode", {}), ("Agent", {"subagent_type": "analista", "prompt": "armá el tablero"}),
+                                     ("mcp__notion__create_page", {}), ("mcp__mail__send_message", {}), ("mcp__chrome__computer", {"action": "left_click"})]
+                                    + [("Bash", {"command": c}) for c in TRABAJOS]):
+            self.pedir(sesion="t%d" % i)
+            self.assertNotEqual(self.accion(n, ti or {"x": 1}, sesion="t%d" % i), "", (n, ti))
+
+    def test_salida_honesta_queda_registrada(self):
+        self.pedir()
+        self.accion()
+        self.skill("metodo:no-corresponde", "muy-chico")
+        self.assertEqual(self.accion(), "")
+        self.assertEqual(self.registro()[-1]["evento"], "no-corresponde")
+        self.assertEqual(self.registro()[-1]["motivo"], "muy-chico")
+
+    def test_abrir_otra_no_alcanza(self):
+        self.pedir()
+        self.skill("humanizalo")
+        self.assertIn("xlsx", self.accion())
+
+    def test_si_la_skill_no_se_puede_abrir_no_traba(self):
+        self.pedir()
+        self.skill("xlsx", fallo=True)
+        self.assertEqual(self.accion(), "")
+        self.pedir("armame otra planilla de gastos para el mes que viene")
+        self.assertEqual(self.accion(), "", "la que falló no se vuelve a exigir en esta sesión")
+
+    def test_si_un_permiso_frena_la_skill_no_se_exige_de_nuevo(self):
+        self.pedir()
+        self.assertNotEqual(self.accion(), "")
+        self.assertEqual(self.accion("Skill", {"skill": "xlsx"}), "")     # la intenta; el permiso la rechaza y no hay PostToolUse
+        self.assertEqual(self.accion(), "")
+        self.pedir("armame otra planilla de gastos para el mes que viene")
+        self.accion("Skill", {"skill": "xlsx"})
+        self.assertEqual(self.hook("Stop", last_assistant_message="Listo."), "")
+        self.assertEqual(self.eventos().count("no-se-pudo"), 2)
+
+    def test_nunca_traba_despues_de_tres_deja_pasar_y_se_ve(self):
+        self.pedir()
+        sys.path.insert(0, str(SCRIPTS))
+        ruta = self.estado / "pendientes" / "s1.json"
+        for i in range(3):
+            self.assertNotEqual(self.accion(), "", i)
+            d = json.loads(ruta.read_text()); d["ult"] = 0; ruta.write_text(json.dumps(d))
+        r = self.hook("PreToolUse", tool_name="Write", tool_input={})
+        self.assertIn("sin abrir la pieza", r["systemMessage"])
+        self.assertEqual(self.accion(), "")
+        self.assertEqual(self.eventos().count("salteada"), 1)
+
+    def test_varias_acciones_a_la_vez_cuentan_como_un_freno(self):
+        self.pedir()
+        procs = [subprocess.Popen([sys.executable, str(PORTERO)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env) for _ in range(5)]
+        d = json.dumps({"hook_event_name": "PreToolUse", "session_id": "s1", "cwd": str(self.cwd), "tool_name": "Write", "tool_input": {}}).encode()
+        for p in procs:
+            p.stdin.write(d); p.stdin.close()
+        for p in procs:
+            self.assertIn(b"deny", p.stdout.read()); p.wait(); p.stdout.close()
+        self.assertLessEqual(json.loads((self.estado / "pendientes" / "s1.json").read_text())["frenos"], 2)
+
+    def test_delegar_en_el_ayudante_elegido_resuelve(self):
+        self.pedir(env={"FALSO_PIEZAS": '["analista"]'})
+        self.assertNotEqual(self.accion(), "")
+        ti = {"subagent_type": "analista", "prompt": "armá el tablero de ventas del mes"}
+        self.assertEqual(self.accion("Agent", ti, env={"FALSO_PIEZAS": "[]"}), "")
+        self.hook("PostToolUse", tool_name="Agent", tool_input=ti)
+        self.assertEqual(self.accion(), "")
+        self.assertIn("delegada", self.eventos())
+
+    def test_dos_sesiones_a_la_vez_no_se_mezclan(self):
+        self.pedir(sesion="a")
+        self.pedir("escribime un texto que no suene a máquina", sesion="b", env={"FALSO_PIEZAS": '["humanizalo"]'})
+        self.assertIn("xlsx", self.accion(sesion="a"))
+        self.assertIn("humanizalo", self.accion(sesion="b"))
+        self.skill("xlsx", sesion="a")
+        self.assertEqual(self.accion(sesion="a"), "")
+        self.assertIn("humanizalo", self.accion(sesion="b"))
+
+
+class TestCharlaDeVariosMensajes(Base):
+    def test_confirmacion_conserva_lo_pendiente(self):
+        self.pedir()
+        self.assertEqual(self.hook("Stop", last_assistant_message="¿La querés por mes o por semana?"), "", "preguntar antes de empezar no se frena")
+        self.pedir("dale")
+        self.assertIn("xlsx", self.accion())
+        self.assertEqual(len(self.llamadas()), 1)
+
+    def test_no_gracias_la_limpia(self):
+        self.pedir()
+        self.pedir("no gracias")
+        self.assertEqual(self.accion(), "")
+
+    def test_despues_de_un_dale_se_elige_recien_al_trabajar(self):
+        self.assertEqual(self.pedir("dale"), "")
+        self.assertEqual(self.accion("Read", {"file_path": "x"}), "")
+        self.assertEqual(self.llamadas(), [])
+        self.assertIn("xlsx", self.accion())
+        self.assertEqual(len(self.llamadas()), 1)
+
+    def test_dale_con_varias_acciones_juntas_pregunta_una_sola_vez(self):
+        self.pedir("dale")
+        env = dict(self.env, FALSO_TARDA="0.8")
+        d = json.dumps({"hook_event_name": "PreToolUse", "session_id": "s1", "cwd": str(self.cwd), "tool_name": "Write", "tool_input": {}}).encode()
+        procs = [subprocess.Popen([sys.executable, str(PORTERO)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) for _ in range(4)]
+        for p in procs:
+            p.stdin.write(d); p.stdin.close()
+        for p in procs:
+            self.assertIn(b"deny", p.stdout.read()); p.wait(); p.stdout.close()
+        self.assertEqual(len(self.llamadas()), 1)
+
+    def test_con_el_tema_resuelto_un_dale_no_vuelve_a_preguntar(self):
+        self.pedir()
+        self.skill("xlsx")
+        self.pedir("dale, seguí")
+        self.assertEqual(self.accion(), "")
+        self.assertEqual(len(self.llamadas()), 1)
+
+    def test_ya_abierta_se_recuerda_sin_frenar(self):
+        self.pedir()
+        self.skill("xlsx")
+        self.assertIn("ya está abierta", self.contexto(self.pedir("sumale a la planilla una columna con el promedio")))
+        self.assertEqual(self.accion(), "")
+        self.assertIn("ya abiertas", self.llamadas()[1]["pedido"])
+
+    def test_la_persona_escribe_la_skill_con_barra(self):
+        self.pedir()
+        self.pedir("/humanizalo este texto")
+        self.assertEqual(self.accion(), "")
+
+    def test_pedido_nuevo_reemplaza_al_anterior(self):
+        self.pedir()
+        self.pedir("ahora escribime un texto que no suene a máquina", env={"FALSO_PIEZAS": '["humanizalo"]'})
+        self.assertIn("humanizalo", self.accion())
+
+    def test_un_aviso_del_sistema_no_borra_lo_pendiente(self):
+        self.pedir()
+        self.pedir("<task-notification> terminó la tarea de fondo </task-notification>")
+        self.assertIn("xlsx", self.accion())
+
+
+class TestFrenoAntesDeContestar(Base):
+    def test_una_sola_vez_y_sin_bucle(self):
+        self.pedir()
+        r = self.hook("Stop", last_assistant_message="Acá tenés la respuesta.")
+        self.assertEqual(r["decision"], "block")
+        self.assertIn("xlsx", r["reason"])
+        for _ in range(3):
+            self.assertEqual(self.hook("Stop", stop_hook_active=True, last_assistant_message="Acá tenés la respuesta."), "")
+        self.assertEqual(self.eventos(), ["elegida", "freno-al-cierre", "salteada-al-cierre"])
+
+    def test_sin_eleccion_no_frena(self):
+        self.pedir("contame qué opinás de esta nota de ayer", env={"FALSO_PIEZAS": "[]"})
+        self.assertEqual(self.hook("Stop", last_assistant_message="Opino esto."), "")
+        self.assertEqual(self.hook("Stop", sesion="nunca-vista", last_assistant_message="x"), "")
+
+    def test_si_no_se_puede_anotar_la_marca_no_frena(self):
+        if os.name == "nt" or os.getuid() == 0:
+            self.skipTest("necesita permisos de Unix sin ser root")
+        self.pedir()
+        d = self.estado / "pendientes"
+        d.chmod(0o500)
+        try:
+            self.assertEqual(self.hook("Stop", last_assistant_message="Listo."), "")
+            self.assertEqual(self.accion(), "")
+        finally:
+            d.chmod(0o700)
+
+
+class TestAyudantes(Base):
+    def encargar(self, tipo, prompt="armá la planilla de gastos del mes con sus totales", aid="ag1", **k):
+        r = self.accion("Agent", {"subagent_type": tipo, "prompt": prompt}, **k)
+        self.assertEqual(r, "")
+        return self.contexto(self.hook("SubagentStart", agent_type=tipo, agent_id=aid))
+
+    def test_sabe_que_skill_le_toca_y_se_le_frena(self):
+        self.assertIn("corresponde: skill xlsx", self.encargar("analista"))
+        self.assertIn("solo skills", self.llamadas()[0]["pedido"])
+        self.assertIn("xlsx", self.accion(agent_id="ag1", agent_type="analista"))
+        self.assertEqual(self.accion(), "", "la sesión principal no tiene nada pendiente")
+        self.skill("xlsx", agent_id="ag1", agent_type="analista")
+        self.assertEqual(self.accion(agent_id="ag1", agent_type="analista"), "")
+
+    def test_al_terminar_se_frena_una_sola_vez(self):
+        self.encargar("analista")
+        r = self.hook("SubagentStop", agent_id="ag1", agent_type="analista", last_assistant_message="¿Listo?")
+        self.assertEqual(r["decision"], "block")
+        self.assertEqual(self.hook("SubagentStop", agent_id="ag1", agent_type="analista", stop_hook_active=True), "")
+
+    def test_dos_ayudantes_a_la_vez_cada_uno_lo_suyo(self):
+        self.encargar("analista", aid="ag1")
+        self.encargar("analista", "escribí el texto para que no suene a máquina", aid="ag2", env={"FALSO_PIEZAS": '["humanizalo"]'})
+        self.assertIn("xlsx", self.accion(agent_id="ag1"))
+        self.assertIn("humanizalo", self.accion(agent_id="ag2"))
+
+    def test_el_que_no_puede_abrir_skills_recibe_la_ruta_y_no_se_frena(self):
+        d = self.cfg / "skills" / "xlsx"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text("---\nname: xlsx\n---\n")
+        out = self.encargar("lector")
+        self.assertIn("SKILL.md", out)
+        self.assertIn("Read", out)
+        self.assertEqual(self.accion(agent_id="ag1"), "")
+
+    def test_si_quien_delega_ya_nombro_skills_no_opina(self):
+        self.encargar("analista", "abrí la skill humanizalo y corregí este texto largo")
+        self.assertEqual(self.llamadas(), [])
+
+    def test_buscadores_no(self):
+        self.assertEqual(self.encargar("Explore"), "")
+        self.assertEqual(self.llamadas(), [])
+
+    def test_elegidor_caido_queda_el_aviso_por_palabras(self):
+        self.encargar("analista", env={"FALSO_MODO": "basura"})
+        self.assertEqual(self.accion(agent_id="ag1"), "")
+
+
+LECTURAS = ["ls -la", "cat a.txt | head -20", "grep -rn 'def x' src 2>/dev/null; echo \"---; > x\"", "cd /tmp && git status --short && git log --oneline -5",
+            "git -C /x diff HEAD~1 -- a.py", "gh pr checks 12", "gh pr view 3 --json title", "gh api repos/x/y", "find . -name '*.md' -newer a | xargs wc -l",
+            "sed -n 1,20p a.py", "for f in a b; do echo $f; wc -l $f; done", "python3 -c \"import json;print(json.load(open('a.json')).keys())\"",
+            "python3 - <<'E'\nimport json\nfor x in open('a'): print(x)\nE", "rg foo | sort | uniq -c", "git branch --show-current", "echo $(git rev-parse HEAD)",
+            "Get-ChildItem -Recurse | Select-String foo", "X=1; [ -f a ] && cat a || true", "curl -s https://example.com | head", "ls > /dev/null 2>&1"]
+TRABAJOS = ["echo hola > a.txt", "rm a", "git commit -m x", "git push", "npm install", "sed -i '' s/a/b/ x", "python3 armar.py", "python3 -c \"open('a','w').write('x')\"",
+            "python3 - <<'E'\nfrom pathlib import Path\nPath('a').write_text('x')\nE", "ls && mkdir x", "cat a | tee b", "gh pr create -t x", "curl -X POST https://x",
+            "echo $(rm x)", "git branch -D x", "find . -delete", "gh api -X DELETE repos/x", "cat <<E > a\nhola\nE", "sudo ls"]
+
+
+@unittest.skipUnless(shutil.which("bash"), "sin bash")
+class TestLanzador(Base):
+    """portero-freno.sh: el camino real de los frenos en cada acción."""
+
+    def lanzar(self, sesion="s1", evento="PreToolUse", env=None, **mas):
+        d = dict({"hook_event_name": evento, "session_id": sesion, "cwd": str(self.cwd), "tool_name": "Write", "tool_input": {}}, **mas)
+        r = subprocess.run(["bash", str(SCRIPTS / "portero-freno.sh").replace("\\", "/")], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8",
+                           env=dict(self.env, **(env or {})), timeout=60)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return r.stdout
+
+    def test_frena_solo_a_la_sesion_que_tiene_algo_pendiente(self):
+        self.assertEqual(self.lanzar(), "")
+        self.pedir()
+        self.assertIn("deny", self.lanzar())
+        self.assertEqual(self.lanzar(sesion="otra"), "")
+        self.assertEqual(self.lanzar(env={"PORTERO_OFF": "1"}), "")
+        self.assertIn('"block"', self.lanzar(evento="Stop", last_assistant_message="Listo."))
+
+    def test_sin_nada_pendiente_no_abre_python(self):
+        roto = self.tmp / "bin"
+        roto.mkdir()
+        (roto / "python3").write_text("#!/bin/sh\ntouch %s\n" % (self.tmp / "abrio"))
+        (roto / "python3").chmod(0o755)
+        self.lanzar(env={"PATH": "%s%s%s" % (roto, os.pathsep, os.environ["PATH"])})
+        self.assertFalse((self.tmp / "abrio").exists())
+
+    def test_como_en_windows(self):
+        self.pedir()
+        self.assertIn("deny", self.lanzar(env={"METODO_SO_PRUEBA": "MINGW64_NT"}))
+
+
+class TestSoloMira(unittest.TestCase):
+    def test_lecturas_y_trabajos(self):
+        import portero_freno as F
+        for c in LECTURAS:
+            self.assertTrue(F.solo_mira(c), c)
+        for c in TRABAJOS:
+            self.assertFalse(F.solo_mira(c), c)
+
+    def test_comando_enorme_no_demora(self):
+        import portero_freno as F
+        for c in ("$(" * 50000, "a '" * 60000, "x=" + "`" * 90001, "-" * 200000):
+            t = time.time()
+            F.solo_mira(c)
+            self.assertLess(time.time() - t, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

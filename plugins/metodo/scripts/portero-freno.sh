@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# portero-freno.sh — lanza portero.py en los momentos que pasan todo el tiempo (antes de cada acción y al cerrar cada turno).
+# Primero mira, sin abrir Python, si ESTA sesión tiene una pieza pendiente; casi siempre no hay y sale enseguida.
+# Disparador: automático (hooks PreToolUse, Stop y SubagentStop de metodo). Windows: igual que reglas-al-actuar.sh (_python-windows.sh).
+[ "${PORTERO_OFF:-}" = "1" ] && exit 0
+[ "${PORTERO_ELEGIDOR_OFF:-}" = "1" ] && exit 0
+SALA="${PORTERO_ESTADO:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/portero}/pendientes"
+[ -d "$SALA" ] || exit 0
+shopt -s nullglob
+HAY=("$SALA"/*.json)
+[ "${#HAY[@]}" -eq 0 ] && exit 0
+ENTRADA=$(cat)
+MIA=
+for f in "${HAY[@]}"; do
+  n="${f##*/}"; n="${n%.json}"; n="${n%%--*}"
+  case "$ENTRADA" in *"\"$n\""*) MIA=1; break ;; esac
+done
+[ -z "$MIA" ] && exit 0
+SRC="${BASH_SOURCE[0]//\\//}"
+case "$SRC" in */*) DIR="${SRC%/*}" ;; *) DIR=. ;; esac
+[ -f "$DIR/portero.py" ] || exit 0
+case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
+  MINGW*|MSYS*|CYGWIN*)
+    . "$DIR/_python-windows.sh" 2>/dev/null || exit 0
+    if elegir_python_windows; then printf '%s' "$ENTRADA" | PYTHONUTF8=1 "${PYC[@]}" "$DIR/portero.py" 2>/dev/null; fi
+    exit 0 ;;
+esac
+PY=$(command -v python3 2>/dev/null)
+[ -z "$PY" ] && [ -x /usr/bin/python3 ] && PY=/usr/bin/python3
+[ -z "$PY" ] && exit 0
+if [ "$PY" = "/usr/bin/python3" ] && command -v xcode-select >/dev/null 2>&1 && ! xcode-select -p >/dev/null 2>&1; then exit 0; fi
+printf '%s' "$ENTRADA" | "$PY" "$DIR/portero.py" 2>/dev/null
+exit 0

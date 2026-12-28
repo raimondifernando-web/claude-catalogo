@@ -1,0 +1,12 @@
+[
+  {"pedido": "Tengo una lista de gastos del mes con fecha, rubro y monto. ¿Cómo armo una planilla de Excel con totales por rubro y un gráfico?", "sirven": ["xlsx", "excel-analysis", "achicar-datos-grandes", "adobe-anyexcel"]},
+  {"pedido": "Sacale el tono de inteligencia artificial a este texto: «En el dinámico mundo actual, resulta fundamental potenciar sinergias innovadoras».", "sirven": ["humanizalo", "copy-editing", "ai-writing-auditor"]},
+  {"pedido": "Una función de Python me devuelve None en vez del total y no entiendo por qué. ¿Cómo encaramos la causa?", "sirven": ["debugging-and-error-recovery", "debug", "debugger", "tracer", "trace"]},
+  {"pedido": "Quiero agregar un descuento por cantidad a la función que calcula el precio, sin romper lo que ya anda. Empezá por las pruebas.", "sirven": ["test-driven-development", "test-engineer", "testing-strategy"]},
+  {"pedido": "Antes de publicar una página con formulario de contacto, ¿qué hay que revisar de seguridad?", "sirven": ["security-and-hardening", "revision-seguridad", "fable-security-check", "security-review", "security-reviewer", "shipping-and-launch", "launch-readiness-auditor"]},
+  {"pedido": "Compará con ventajas y contras tener la base de datos en un servidor propio o en un servicio administrado, para una empresa de cinco personas.", "sirven": ["decisiones-tecnicas", "council", "architecture", "documentation-and-adrs"]},
+  {"pedido": "Armame un diagrama del proceso de compra: pedido, aprobación, orden al proveedor, recepción y pago.", "sirven": ["mermaid-diagrams", "diagram", "process-doc", "figma-generate-diagram"]},
+  {"pedido": "Planificá cómo pasar las facturas en papel a un sistema digital en tres meses, con riesgos y pasos.", "sirven": ["planear", "fable-plan", "omc-plan", "plan", "planner", "planning-and-task-breakdown", "jefe-de-proyectos", "project-manager", "metodologias-agiles"]},
+  {"pedido": "Escribí un mail corto a un proveedor para reclamarle una entrega demorada dos semanas, firme pero cordial.", "sirven": ["professional-communication", "humanizalo", "draft-response", "internal-comms", "feedback-mastery"]},
+  {"pedido": "Quiero una skill nueva que arme el resumen semanal de ventas siempre con el mismo formato.", "sirven": ["skill-creator", "skillify", "microsoft-skill-creator"]}
+]
