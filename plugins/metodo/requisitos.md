@@ -20,7 +20,8 @@ obligatorio. Sin configurarlo no hace nada: ni red ni git. Qué viaja y qué no:
 
 **Portero (elegir la skill de cada pedido)**: necesita **Python 3** y tu sesión de Claude iniciada; no hay nada que instalar ni
 configurar. Consulta a un modelo barato de Claude con tu misma cuenta: suma unos 2 segundos por pedido de trabajo (como mucho 8) y
-algo de cupo; con una clave de pago por uso, alrededor de US$0,01 por pedido y hasta US$0,30 el primero del rato. Se apaga creando el
+algo de cupo; con una clave de pago por uso, alrededor de US$0,01 por consulta (a veces son dos) y hasta US$0,30 la primera del rato. Cada
+skill nueva se prueba sola, con hasta 250 consultas por día aparte. Se apaga creando el
 archivo vacío `~/.claude/state/portero/elegidor-apagado` (pedíselo a Claude). Las piezas propias de una carpeta se nombran, pero solo se
 exigen si esa carpeta está en `~/.claude/metodo/reglas-al-actuar-proyectos.txt`.
 

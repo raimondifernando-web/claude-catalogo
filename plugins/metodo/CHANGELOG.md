@@ -3,14 +3,24 @@
 ## 0.98.0 — 2026-12-28
 **Claude busca la skill que corresponde antes de empezar, y no arranca sin abrirla.** Llega solo con el paquete.
 - **Qué faltaba:** el aviso anterior sugería por palabras sueltas, y Claude lo leía y seguía de largo.
-- **Qué hace ahora:** cuando pedís un trabajo, un modelo barato mira todo lo que tenés instalado, con su explicación, y elige. Un «sí», un «gracias» o una pregunta sobre lo ya hecho no lo ponen en marcha.
-- **Si Claude no la abre:** se frena su primera acción de trabajo y se le dice cuál falta. Leer y buscar no se frena nunca. Si era solo contestar, se frena una vez antes de cerrar la respuesta. Los ayudantes tienen el mismo control. Después de tres frenos sigue, y te lo avisa.
-- **Medido:** en 92 pedidos de prueba, Claude Sonnet fue a abrir la correcta en 85; con el aviso anterior, en 39. En 4 de esas 85 no llegó a cargar, porque pedía un permiso que en la prueba nadie podía dar. Cuatro de las siete fallas eran Claude diciendo «es muy chico»: esa excusa ya no vale. Abrir la skill no asegura que la siga bien.
-- **Qué vas a notar:** la respuesta arranca unos 2 segundos más tarde (como mucho 8). Gasta un poco del cupo de tu plan en cada pedido de trabajo; si usás Claude con una clave de pago por uso, alrededor de US$0,01 por pedido, y más el primero del rato.
-- **Tus datos:** para elegir, tu pedido y los últimos mensajes van a Claude con tu misma cuenta, como el resto de la charla. En tu computadora se guarda qué pieza se eligió y si se abrió, nunca lo que escribiste.
-- **Si no anda** (sin internet, sin sesión, tarda), tu mensaje sigue igual con el aviso anterior, y te lo dice.
-- **Para apagarlo,** pedíselo a Claude: queda el aviso anterior.
+- **Qué hace ahora:** cuando pedís un trabajo, un modelo barato mira todo lo que tenés instalado, con su explicación, y elige; si pediste dos cosas, una para cada una. Un «sí», un «gracias» o una pregunta sobre lo ya hecho no lo ponen en marcha.
+- **Si Claude no la abre:** se frena su primera acción de trabajo, o el cierre si era solo contestar, y se le dice cuál falta. Leer y buscar no se frena nunca. Si Claude da una razón para no abrirla, otro modelo lee el pedido y decide si vale. Los ayudantes tienen el mismo control. Después de cuatro frenos sigue, y te lo avisa.
+- **Si la elegida no abre,** se elige otra, una vez.
+- **Si el que elige no contesta,** te lo dice y vuelve a elegir antes de que Claude trabaje; si tampoco contesta, se le pide a Claude que elija él.
+- **Cada skill que instales se prueba sola:** se escribe un pedido de ejemplo y se mira si Claude la encuentra. Si no, se le agrega una explicación en tu computadora (la skill no se toca) y te avisa el resultado una vez. Son hasta 250 consultas por día, aparte. Lo que ya tenías instalado no se prueba solo; para eso, pedíselo a Claude. Vienen 25 explicaciones ya hechas para skills que costaba encontrar.
+- **Medido con Claude Sonnet:** abrió una correcta en 90 de 92 pedidos de prueba y en 27 de 30 que nadie había usado antes; con el aviso anterior, en 39 de los 92. De las cinco fallas, tres eran skills que corren un comando al abrirse y en la prueba no se podía. No es 100 %: el que elige es un modelo y varía. Abrir la skill no asegura que la siga bien.
+- **Qué vas a notar:** cada pedido de trabajo arranca unos 2 segundos más tarde (como mucho 8; si el servicio está caído, el primero puede sumar 15). Gasta un poco del cupo de tu plan; si usás Claude con una clave de pago por uso, alrededor de US$0,01 por consulta, y más la primera del rato.
+- **Tus datos:** para elegir, tu pedido y los últimos mensajes van a Claude con tu misma cuenta, como el resto de la charla. En tu computadora se guarda qué pieza se eligió, si se abrió, el motivo y el nombre de la carpeta; nunca lo que escribiste.
+- **Control semanal, apagado:** 20 consultas cortas y una mirada a si se abrió lo elegido en tus sesiones. Se prende pidiéndoselo a Claude.
+- **Para apagar todo esto,** pedíselo a Claude: queda el aviso anterior.
 - **Dos reglas más claras:** el límite de una sesión es el proyecto, nunca el tema: podés pedir cualquier trabajo en cualquier carpeta. Y Claude ya no propone apagar ni repartir tus skills porque «no se usan».
+
+## 0.97.3 — 2026-12-28
+**WhatsApp: los mensajes salen enteros y ningún documento se corta sin decirlo.** Llega solo con el paquete; no hay nada que hacer ni que volver a aceptar.
+- **Qué faltaba:** los mensajes de más de 500 caracteres perdían el final sin aviso, y lo mismo podía pasar con el texto que acompaña a un archivo o con un documento largo.
+- **Mensajes:** si no entran en una respuesta salen en tandas; cada una dice cuánto falta y cómo seguir. Si mientras tanto cambia algo de lo que ya se mostró, avisa.
+- **Documentos (PDF, Excel, Word, CSV):** de uno largo sigue saliendo solo el principio, pero ahora dice «TEXTO CORTADO», y dice también cuál quedó sin leer.
+- **Tus datos:** igual que antes. Solo lectura, solo cuando lo pedís, y con las mismas defensas contra mensajes que intentan darle órdenes a Claude. Al salir enteros, un pedido puede mandarle a Claude más texto que antes.
 
 ## 0.97.2 — 2026-12-27
 **Si un paquete queda apagado, la puesta al día te lo dice.** Llega solo con el paquete.
