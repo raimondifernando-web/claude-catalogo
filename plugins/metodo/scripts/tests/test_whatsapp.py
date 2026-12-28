@@ -705,6 +705,12 @@ class TestMensajesEnteros(Base):
         self.escribir()
         self.assertEqual(self.juntar(self.tandas("--chat", "Chat")), [t] * 4)
 
+    def test_si_hay_mas_de_diez_chats_parecidos_lo_dice(self):
+        for i in range(14):
+            self.filas.append(("i%d" % i, "%d@s" % i, "Obra %d" % i, "%d@s" % i, "Pepe", T0, 0, "x", None, None, None))
+        self.escribir()
+        self.assertIn("(y 4 más que no muestro", self.correr("--chat", "Obra")[1])
+
     def test_senas_invalidas(self):
         self.msg("hola")
         self.escribir()
@@ -746,6 +752,11 @@ class TestBloqueDocumento(unittest.TestCase):
         self.assertLess(sum(buscar.ancho(ln) + 1 for ln in lineas), 6_600)
         van = int(re.search(r"van (\d+)", aviso[0]).group(1))
         self.assertEqual(van, "".join(lineas).count("\U0001F600"))
+
+    def test_un_bloque_de_emojis_en_el_segundo_renglon_muestra_lo_que_entra(self):
+        aviso, lineas = self.avisos("titulo\n" + "\U0001F600" * 4000)
+        self.assertGreater("".join(lineas).count("\U0001F600"), 2900)
+        self.assertEqual(len(aviso), 1)
 
     def test_muchos_renglones_cortos_no_pasan_la_terminal(self):
         aviso, lineas = self.avisos("a\n" * 2000)
@@ -1199,6 +1210,10 @@ class TestAdjuntos(Base):
         out = self.correr("--chat", "Chat", "--leer-documento")[1]
         self.assertEqual(re.findall(r"\(sin leer: pedilo con --leer-documento (\d+)\)", out), ["1", "2"])
 
+    def test_el_pie_de_una_foto_de_una_palabra_no_desaparece(self):
+        self.armar([("URGENTE", b"\xff\xd8\xff")], tipo="image")
+        self.assertIn("[foto #1] URGENTE", self.correr("--chat", "Chat", "--adjuntos")[1])
+
     def test_se_puede_leer(self):
         media = self.base / "media"
         (media / "z").write_bytes(b"PK\x03\x04resto")
@@ -1314,6 +1329,8 @@ class TestOfficeHostil(unittest.TestCase):
             ("word corto", _docx("hola"), "docx", False),
             ("word largo", _docx("d" * 2001), "docx", True),
             ("csv justo", renglon * 240, "csv", False),
+            ("csv con el total después de miles de renglones vacíos", b"a,b\n" * 10 + b"\n" * 24500 + b"TOTAL,999\n", "csv", True),
+            ("csv que termina en miles de renglones vacíos", b"a,b\n" * 10 + b"\n" * 24500, "csv", False),
             ("csv con un renglon de mas", renglon * 241, "csv", True),
         ]
         for nombre, datos, ext, cortado in casos:

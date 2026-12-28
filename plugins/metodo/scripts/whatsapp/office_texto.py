@@ -54,7 +54,7 @@ class Salida:
         linea = " ".join(linea.split())
         if self.n >= MAX_CHARS:
             self.cortado = self.cortado or bool(linea)
-            return False
+            return not linea   # un renglón vacío no prueba que se terminó: seguir mirando si después hay algo
         self.cortado = self.cortado or len(linea) > MAX_LINEA
         linea = linea[:MAX_LINEA]
         self.lineas.append(linea)
