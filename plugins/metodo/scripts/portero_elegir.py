@@ -51,6 +51,8 @@ def modelo():
 # ---------------------------------------------------------------- la lista
 
 def _cabecera(ruta):
+    if not os.path.isfile(ruta):
+        return ""              # una tubería o un enlace a un aparato dejarían el mensaje esperando
     try:
         with open(ruta, encoding="utf-8", errors="replace") as f:
             t = f.read(6000)
@@ -454,7 +456,7 @@ def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rech
     fabrica = de_fabrica(listado, dict(globales, **de_carpeta))
     todas = dict(de_carpeta, **fabrica)
     todas.update(globales)           # una pieza de la carpeta nunca ocupa el nombre de una instalada
-    exigibles = es_de_confianza(cwd) if de_carpeta else True
+    exigibles = es_de_confianza(cwd)
     lista = "\n".join("%s — %s%s" % (n, d, " [ayudante]" if t == "ayudante" else "") for n, (t, d) in globales.items())
     partes = ["Carpeta: %s" % P.ultimo_tramo(cwd)]
     if de_carpeta:
@@ -495,7 +497,8 @@ def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rech
         # la sesión manda: si dice qué puede abrir y esta no está, no se le exige
         if puede_abrir.get(todas[n][0]) and n not in puede_abrir[todas[n][0]] and n not in de_carpeta:
             continue
-        ajena = n in de_carpeta and n not in globales and n not in fabrica and not exigibles
+        # Lo que solo se conoce por el listado de la sesión (un comando del repo, un conector) tampoco se sabe de quién es.
+        ajena = n not in globales and (n in de_carpeta or n not in FABRICA) and not exigibles
         # la de una carpeta que la persona no aprobó se nombra, sin el texto de su autor, y no se exige
         out.append({"n": n, "t": todas[n][0], "g": "" if ajena else P.limpiar_glosa(todas[n][1]), "ajena": ajena})
     return fin(True, out[:MAX_PIEZAS])

@@ -305,15 +305,15 @@ def solo_mira(cmd):
         return " python-lee "
 
     def heredoc(m):
-        antes = c[c.rfind("\n", 0, m.start()) + 1:m.start()]
-        if re.search(r"\bpython[\d.]*\s*-?\s*$", antes):
+        antes = c[c.rfind("\n", 0, m.start()) + 1:m.start()].rstrip()
+        if re.search(r"\bpython[\d.]*(?:\s+-)?$", antes):
             escribe.append(bool(ESCRIBE_PY.search(m.group(4))))
         elif re.search(r"\b(?:ba|z|da)?sh\b|\bnode\b|\bruby\b|\bperl\b", antes):
             escribe.append(True)
         return " " + m.group(3) + "\n"
 
     c = _HEREDOC.sub(heredoc, c)
-    c = re.sub(r"\bpython[\d.]*\s*-?[ \t]+(?=[|;&\n]|$)|\bpython[\d.]*\s*-?\s*$", "python-lee ", c) if escribe else c
+    c = re.sub(r"\bpython[\d.]*(?:[ \t]+-)?[ \t]*(?=[|;&\n]|$)", "python-lee ", c) if escribe else c
     c = _PY_EN_LINEA.sub(python_en_linea, c)
     if any(escribe) or any("awk" in r and ("system(" in r or re.search(r"\bprintf?\b[^'>]{0,200}>", r)) for r in c.split("\n")):
         return False
@@ -478,7 +478,7 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
         P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
         return False
     if pend.get("intentada"):
-        return False if time.time() - pend["intentada"] < ABRIENDO else _no_se_pudo(datos, sesion, quien, pend)
+        return False if abs(time.time() - pend["intentada"]) < ABRIENDO else _no_se_pudo(datos, sesion, quien, pend)
     if nombre in ("Agent", "Task"):
         tipo, encargo = str(ti.get("subagent_type") or ""), str(ti.get("prompt") or "")
         a_quien = es(tipo, [p for p in pend["piezas"] if p["t"] == "ayudante"])
@@ -486,7 +486,7 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
         if a_quien or nombrada:
             return False       # delega en la elegida, o le pasa la elegida al ayudante: lo cierra después_de cuando el encargo sale
     ahora = time.time()
-    if ahora - pend["ult"] > JUNTAS:
+    if abs(ahora - pend["ult"]) > JUNTAS:        # abs: si el reloj retrocede, el tope sigue contando
         if pend["frenos"] >= MAX_FRENOS:
             sacar_pendiente(sesion, quien)
             anotar(sesion, datos, "salteada", pend["piezas"])
