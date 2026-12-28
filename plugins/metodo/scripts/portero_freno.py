@@ -439,10 +439,11 @@ def _candado(sesion):
         return ""
 
 
-ELEGI_VOS = ("El elegidor de skills no contestó para este pedido. Antes de seguir, elegí vos: mirá la lista de skills y ayudantes instalados, por el tema y no por la carpeta, y abrí "
-             "con Skill la que corresponde a lo que pidió la persona, o delegale al ayudante con Agent. ")
-Y_SI_NINGUNA = {"PreToolUse": "Si ninguna corresponde, repetí lo mismo que ibas a hacer: esto frena una sola vez.",
-                "Stop": "Si con ella la respuesta cambia, dala corregida; si no cambia o ninguna corresponde, alcanza con una línea que lo diga, sin repetir la respuesta."}
+ELEGI_VOS = ("Falta abrir la skill de este pedido. El elegidor que la nombra no contestó, así que la elegís vos: recorré entera la lista de skills instaladas, por el tema y no por la "
+             "carpeta, y abrí ahora con la herramienta Skill la hecha para lo que pidió la persona. Casi siempre hay una; que el pedido sea corto, que ya sepas hacerlo o que "
+             "falten datos no es motivo para saltearla. ")
+Y_SI_NINGUNA = {"PreToolUse": "Después repetí esta misma acción. Solo si ninguna toca ese oficio, repetila directamente: esto frena una sola vez.",
+                "Stop": "Si con ella la respuesta cambia, dala corregida entera; si no cambia, una línea que lo diga. Solo si ninguna toca ese oficio, decilo en una línea."}
 
 
 def _elegir_ahora(datos, sesion, inicio, evento="PreToolUse"):

@@ -317,7 +317,7 @@ class TestCaido(Base):
         self.assertIn("no contestó", r["systemMessage"])          # se ve en pantalla
         self.assertIn("contarle a la persona", self.contexto(r))
         d = self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"}, env=env, transcript_path=self.charla(("Persona", "armame la planilla de gastos")))
-        self.assertIn("elegí vos", d["hookSpecificOutput"]["permissionDecisionReason"], "no sigue callado: se lo pide a la sesión")
+        self.assertIn("elegís vos", d["hookSpecificOutput"]["permissionDecisionReason"], "no sigue callado: se lo pide a la sesión")
         self.assertIn("que elija", d["systemMessage"])
         self.pasa_el_rato()
         self.assertEqual(self.accion(env=env), "", "frena una sola vez")
@@ -348,7 +348,7 @@ class TestCaido(Base):
         self.assertIn("xlsx", r["reason"])
         mal = {"FALSO_MODO": "basura"}
         self.pedir("armame otra planilla para la semana que viene", sesion="s2", env=mal)
-        self.assertIn("elegí vos", self.hook("Stop", sesion="s2", last_assistant_message="Va.", env=mal)["reason"])
+        self.assertIn("elegís vos", self.hook("Stop", sesion="s2", last_assistant_message="Va.", env=mal)["reason"])
         self.assertEqual(self.hook("Stop", sesion="s2", last_assistant_message="Va.", env=mal), "")
 
     def test_si_la_sesion_abre_una_por_su_cuenta_ya_esta(self):
@@ -386,7 +386,7 @@ class TestCaido(Base):
         self.pedir(env=mal)
         self.pedir("armame otra planilla distinta para mañana", env=mal)
         self.pedir("y una tercera planilla para pasado mañana")
-        self.assertIn("elegí vos", self.accion())
+        self.assertIn("elegís vos", self.accion())
         self.assertEqual(len(self.llamadas()), 4, "dos fallas, cada una reintentada")
         ruta = self.estado / "elegidor" / "salud.json"
         self.assertTrue(30 < json.loads(ruta.read_text())["hasta"] - time.time() <= 60)
@@ -429,7 +429,7 @@ class TestCaido(Base):
         (self.estado / "elegidor" / "piezas.json").write_text("{")
         self.assert_sigue(self.pedir("armame otra planilla para la semana que viene"), {})
         self.assertNotEqual(self.pedir("dale", sesion="s2"), None)
-        self.assertIn("elegí vos", self.accion(sesion="s2"))
+        self.assertIn("elegís vos", self.accion(sesion="s2"))
         self.pasa_el_rato("s2")
         self.assertEqual(self.accion(sesion="s2"), "")
         self.assertFalse((self.estado / "pendientes" / "s2.json").exists(), "no se vuelve a intentar en cada acción")
