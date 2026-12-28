@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.97.2 — 2026-12-27
+**Si un paquete queda apagado, la puesta al día te lo dice.** Llega solo con el paquete.
+- **Qué faltaba:** desde la 0.95.1, un paquete apagado dejó de figurar como falla. Pero si lo apagaba otro programa, tampoco te enterabas.
+- **Qué cambia:** te lo dice una vez, al abrir Claude, y de nuevo solo si la lista cambia. Si no fuiste vos, pedile a Claude que lo prenda.
+- **Más firme:** al pasar el catálogo a su rama estable, `metodo` queda siempre prendido: es el que mantiene todo al día.
+
 ## 0.97.1 — 2026-12-25
 **El aviso de «qué skill sirve para esto» guarda menos datos y no hace esperar.** Sugiere lo mismo que antes. Llega solo con el paquete.
 - **Tus datos:** desde ahora el registro anota solo el nombre de la carpeta, no la ruta entera, y sus archivos quedan legibles solo para tu usuario. La cuenta de qué se sugirió en cada sesión se borra a los 30 días; el registro no, solo se renueva al llegar a 1 MB.

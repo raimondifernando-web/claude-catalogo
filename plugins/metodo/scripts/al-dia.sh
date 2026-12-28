@@ -225,9 +225,15 @@ for p in ${paquetes[@]+"${paquetes[@]}"}; do
   elif [ "$p" != metodo ] && [[ $off == *" $p@$CAT "* ]]; then apag="$apag${apag:+, }$p"
   elif ! printf '%s\n' ${nuevos[@]+"${nuevos[@]}"} | grep -qx "$p"; then falta+=("$p"); fi
 done
+# Un paquete apagado no es una falla, pero tampoco puede faltar en silencio (pudo apagarlo otro programa): se dice UNA vez por cambio.
+local AV="$CC/metodo/apagados.visto"; [ -L "$AV" ] && rm -f "$AV"
+if [ "$apag" != "$(cat "$AV" 2>/dev/null)" ]; then
+  [ -z "$apag" ] || avisos=("paquetes apagados: $apag; si no los apagaste vos, pedile a Claude que los prenda" ${avisos[@]+"${avisos[@]}"})
+  printf '%s\n' "$apag" > "$AV"
+fi
 
-# 5a. Los paquetes que tenías apagados antes del cambio de rama quedan apagados; y el catálogo, en la rama estable
-for p in $APAGADOS; do [[ $p =~ ^[a-z0-9][a-z0-9-]*@$CAT$ ]] && claude plugin disable "$p" >/dev/null 2>&1; done
+# 5a. Los paquetes que tenías apagados antes del cambio de rama quedan apagados (metodo no: es el que mantiene todo al día); y el catálogo, en la rama estable
+for p in $APAGADOS; do [ "$p" != "metodo@$CAT" ] && [[ $p =~ ^[a-z0-9][a-z0-9-]*@$CAT$ ]] && claude plugin disable "$p" >/dev/null 2>&1; done
 [ "$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["source"].get("ref",""))' "$KM" "$CAT" 2>/dev/null)" = "$RAMA" ] \
   || [ "$REF" = "?" ] || falta+=("el catálogo no quedó en la rama estable")   # ilegible: no se tocó nada, no se avisa todos los días
 
