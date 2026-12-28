@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.97.3 — 2026-12-28
+**WhatsApp: los mensajes salen enteros y ningún documento se corta sin decirlo.** Llega solo con el paquete; no hay nada que hacer ni que volver a aceptar.
+- **Qué faltaba:** los mensajes de más de 500 caracteres perdían el final sin aviso, y lo mismo podía pasar con el texto que acompaña a un archivo o con un documento largo.
+- **Mensajes:** si no entran en una respuesta salen en tandas; cada una dice cuánto falta y cómo seguir. Si mientras tanto cambia algo de lo que ya se mostró, avisa.
+- **Documentos (PDF, Excel, Word, CSV):** de uno largo sigue saliendo solo el principio, pero ahora dice «TEXTO CORTADO», y dice también cuál quedó sin leer.
+- **Tus datos:** igual que antes. Solo lectura, solo cuando lo pedís, y con las mismas defensas contra mensajes que intentan darle órdenes a Claude. Al salir enteros, un pedido puede mandarle a Claude más texto que antes.
+
 ## 0.97.2 — 2026-12-27
 **Si un paquete queda apagado, la puesta al día te lo dice.** Llega solo con el paquete.
 - **Qué faltaba:** desde la 0.95.1, un paquete apagado dejó de figurar como falla. Pero si lo apagaba otro programa, tampoco te enterabas.
