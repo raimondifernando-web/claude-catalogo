@@ -281,7 +281,7 @@ def aviso_caido(sesion, motivo, sigue="Se vuelve a elegir antes de que Claude se
     if motivo in est["caidas"]:
         return ""
     recordar(sesion, caidas=motivo)
-    return "El elegidor de skills no contestó (%s). %s" % (FALLA_EN_CRIOLLO.get(motivo, "dio un error"), sigue)
+    return "El elegidor de skills no contestó (%s). %s" % (FALLA_EN_CRIOLLO.get(motivo, "dio un error"), "Se le pide a Claude que elija él." if motivo == "descansa" else sigue)
 
 
 # ---------------------------------------------------------------- antes de una acción

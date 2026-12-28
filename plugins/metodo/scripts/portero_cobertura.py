@@ -294,9 +294,11 @@ def main(args):
             res = {}
             for i in range(0, len(cuales), LOTE):        # de a lotes, anotando cada uno: si se corta, lo hecho queda
                 lote = cuales[i:i + LOTE]
-                if sola_nuevas and not alcanza(4 * len(lote)):
+                if sola_nuevas and not alcanza(8 * len(lote)):
                     break                # sin cupo no se prueba ni se cuenta el intento: siguen mañana
                 hecho = mejorar(probar(lote, ex.map), ex.map)
+                if sola_nuevas and not alcanza(1):
+                    break                # se acabó a mitad del lote: lo que falló pudo ser por eso
                 anotar(hecho)
                 res.update(hecho)
     if sola_nuevas:
