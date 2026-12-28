@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.97.1 — 2026-12-25
+**El aviso de «qué skill sirve para esto» guarda menos datos y no hace esperar.** Sugiere lo mismo que antes. Llega solo con el paquete.
+- **Tus datos:** desde ahora el registro anota solo el nombre de la carpeta, no la ruta entera, y sus archivos quedan legibles solo para tu usuario. La cuenta de qué se sugirió en cada sesión se borra a los 30 días; el registro no, solo se renueva al llegar a 1 MB.
+- **Sin espera:** la primera vez arma la lista de piezas aparte, mientras Claude ya te contesta. Si se cuelga, se corta a los dos minutos. Las sugerencias arrancan cuando la lista está lista.
+- **Más firme:** no imprime nombres de piezas ajenas con espacios o rutas (un conector puede tener hasta cuatro palabras), y si un mensaje pasa los 2 MB no lo revisa.
+- **Guías oficiales:** si la empresa muda la página dentro de su propio sitio, el lector la sigue también con el Python que trae la Mac.
+
 ## 0.97.0 — 2026-12-25
 **La revisión de tus skills y ayudantes ahora corre sola, una vez por día.** Llega solo con el paquete.
 - **Qué hace cada día:** lee las tres páginas públicas donde Anthropic, OpenAI y Google anuncian qué modelos se apagan, y busca qué skill o ayudante tuyo usa uno. No usa IA, no gasta saldo y no manda nada tuyo.
