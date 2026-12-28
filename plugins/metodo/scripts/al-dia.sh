@@ -229,8 +229,7 @@ done
 local AV="$CC/metodo/apagados.visto"; [ -L "$AV" ] && rm -f "$AV"
 if [ "$apag" != "$(cat "$AV" 2>/dev/null)" ]; then
   [ -z "$apag" ] || avisos=("paquetes apagados: $apag; si no los apagaste vos, pedile a Claude que los prenda" ${avisos[@]+"${avisos[@]}"})
-  printf '%s\n' "$apag" > "$AV"
-fi
+fi   # se anota como dicho recién al final, con el aviso ya guardado: si la corrida se corta antes, la próxima lo dice
 
 # 5a. Los paquetes que tenías apagados antes del cambio de rama quedan apagados (metodo no: es el que mantiene todo al día); y el catálogo, en la rama estable
 for p in $APAGADOS; do [ "$p" != "metodo@$CAT" ] && [[ $p =~ ^[a-z0-9][a-z0-9-]*@$CAT$ ]] && claude plugin disable "$p" >/dev/null 2>&1; done
@@ -764,6 +763,6 @@ else
 fi
 if [ ${#avisos[@]} -gt 0 ]; then   # novedades que no son fallas: se dicen acá y una vez al abrir sesión
   printf 'Además: %s\n' "$(printf '%s; ' "${avisos[@]}" | sed 's/; $//')" | tee "$CC/metodo/al-dia.aviso"
-fi
+fi && { [ "$apag" = "$(cat "$AV" 2>/dev/null)" ] || printf '%s\n' "$apag" > "$AV"; }
 }
 main "$@"

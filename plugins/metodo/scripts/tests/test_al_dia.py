@@ -151,7 +151,7 @@ D="$(dirname "$0")"
 echo "$2 $3" >> "$D/llamadas"
 """
 
-    def correr(self, apagados_antes="", d=None):
+    def correr(self, apagados_antes="", d=None, corte=False):
         if d is None:
             d = Path(tempfile.mkdtemp())
             self.addCleanup(shutil.rmtree, d, True)
@@ -167,10 +167,11 @@ echo "$2 $3" >> "$D/llamadas"
         (d / "settings.json").write_text(json.dumps({"enabledPlugins": {
             "metodo@cat": not self.metodo_apagado, "apagado@cat": False, "apagado-sin-instalar@cat": False, "roto@cat": True}}))
         bloque = TEXTO[TEXTO.index("# Los que la persona apagó a propósito"):TEXTO.index('[ "$(/usr/bin/python3 -I', TEXTO.index("# 5a. Los paquetes que tenías apagados"))]
+        final = ":" if corte else TEXTO[TEXTO.index("if [ ${#avisos[@]} -gt 0 ]; then   # novedades"):TEXTO.index('\n}\nmain "$@"')]
         guion = ("f() {\n  local falta=() nuevos=() avisos=() CC='%s' okp=0 apag='' p lista AUTO=0 AUTO_NUEVOS=1 INSTALADOS='' APAGADOS='%s' CAT=cat S='%s'\n"
                  "  local paquetes=(metodo apagado apagado-sin-instalar roto ausente)\n%s\n  echo \"OK:$okp APAGADOS:$apag\"\n"
                  "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n"
-                 "  for x in ${avisos[@]+\"${avisos[@]}\"}; do echo \"AVISO:$x\"; done\n}\nf\n") % (d, apagados_antes, d / "settings.json", bloque)
+                 "  for x in ${avisos[@]+\"${avisos[@]}\"}; do echo \"AVISO:$x\"; done\n{ %s\n} >/dev/null\n}\nf\n") % (d, apagados_antes, d / "settings.json", bloque, final)
         r = subprocess.run(["bash", "-c", guion], capture_output=True, text=True,
                            env={"PATH": "%s:/usr/bin:/bin" % d, "HOME": str(d), "LANG": "en_US.UTF-8"})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -208,6 +209,15 @@ echo "$2 $3" >> "$D/llamadas"
         self.assertEqual(avisos(), [])                                     # nada cambió: no repite
         (self.d / "metodo" / "apagados.visto").write_text("apagado\n")
         self.assertEqual(len(avisos()), 1)                                 # uno más que la última vez: lo dice
+        self.assertEqual(avisos(), [])
+
+    def test_si_la_corrida_se_corta_la_proxima_lo_dice(self):
+        def avisos(**k):
+            return [x for x in self.correr(d=self.d, **k)[0] if x.startswith("AVISO:")]
+        self.correr(corte=True)
+        self.assertFalse((self.d / "metodo" / "apagados.visto").exists())
+        self.assertEqual(len(avisos()), 1)
+        self.assertIn("paquetes apagados: apagado", (self.d / "metodo" / "al-dia.aviso").read_text())
         self.assertEqual(avisos(), [])
 
     def test_el_registro_no_sigue_un_enlace(self):
