@@ -2,7 +2,7 @@
 con `python -I -S -B -c` y la ruta como argumento. Nunca ejecuta macros ni fórmulas (usa el último valor guardado),
 no sigue enlaces externos y no escribe nada. Solo stdlib.
 
-Salida: primera línea el tipo, después el texto. Códigos: 3 = formato que no leo, 4 = demasiado grande por dentro."""
+Salida: primera línea el tipo (con « cortado» si algo quedó afuera), después el texto. Códigos: 3 = formato que no leo, 4 = demasiado grande por dentro."""
 import datetime
 import io
 import posixpath
@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 MAX_PARTE = 20_000_000      # una parte del zip, ya descomprimida
 MAX_TOTAL = 40_000_000      # todas las partes leídas (bomba zip)
 MAX_CHARS = 24_000
+MAX_LINEA = 2000
+MAX_CSV = 200_000
 MAX_HOJAS = 20
 MAX_COMPARTIDOS = 200_000
 leido = [0]
@@ -45,14 +47,19 @@ def local(tag):
 
 class Salida:
     def __init__(self):
-        self.lineas, self.n = [], 0
+        self.lineas, self.n, self.cortado = [], 0, False
 
     def sumar(self, linea):
-        """False cuando ya no entra más."""
-        linea = " ".join(linea.split())[:2000]
+        """False cuando ya no entra más. Todo lo que queda afuera se anota en `cortado`."""
+        linea = " ".join(linea.split())
+        if self.n >= MAX_CHARS:
+            self.cortado = self.cortado or bool(linea)
+            return not linea   # un renglón vacío no prueba que se terminó: seguir mirando si después hay algo
+        self.cortado = self.cortado or len(linea) > MAX_LINEA
+        linea = linea[:MAX_LINEA]
         self.lineas.append(linea)
         self.n += len(linea) + 1
-        return self.n < MAX_CHARS
+        return True
 
 
 def texto_de(el):
@@ -126,12 +133,13 @@ def xlsx(z, out):
     if "xl/sharedStrings.xml" in z.namelist():
         for _, el in ET.iterparse(io.BytesIO(parte(z, "xl/sharedStrings.xml"))):
             if local(el.tag) == "si":
-                compartidos.append(texto_de(el)[:2000])
+                compartidos.append(" ".join(texto_de(el).split())[:MAX_LINEA + 1])   # uno de más: así `sumar` se entera de que estaba cortado
                 el.clear()
                 if len(compartidos) > MAX_COMPARTIDOS:
                     raise Grande()
     fechas = estilos_fecha(z)
     lista, base = hojas(z)
+    out.cortado = len(lista) > MAX_HOJAS
     for nombre, p in lista[:MAX_HOJAS]:
         if not out.sumar("== Hoja: %s ==" % nombre):
             return
@@ -194,7 +202,10 @@ def leer(ruta, ext):
     elif ext in ("csv", "txt", "tsv"):
         tipo = ext
         with open(ruta, "rb") as fh:
-            datos = fh.read(200_000)
+            datos = fh.read(MAX_CSV + 1)
+        if len(datos) > MAX_CSV:   # se corta en un fin de renglón: en medio de una letra con tilde se leería todo mal
+            out.cortado = True
+            datos = datos[:datos.rfind(b"\n", 0, MAX_CSV) + 1] or datos[:MAX_CSV]
         if b"\x00" in datos:
             raise NoLeo()
         try:
@@ -206,7 +217,7 @@ def leer(ruta, ext):
                 break
     else:
         raise NoLeo()
-    return tipo, "\n".join(out.lineas)
+    return tipo + (" cortado" if out.cortado else ""), "\n".join(out.lineas)
 
 
 if __name__ == "__main__":

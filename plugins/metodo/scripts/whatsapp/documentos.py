@@ -322,7 +322,7 @@ def _limpiar_texto(s):
         elif lineas and not vacia:
             lineas.append("")
             vacia = True
-    return "\n".join(lineas).strip()[:MAX_TEXTO]
+    return "\n".join(lineas).strip()
 
 
 def extraer_texto(ruta, base, cfg=None, correr=None):
@@ -364,7 +364,7 @@ def extraer_texto(ruta, base, cfg=None, correr=None):
         texto = _limpiar_texto(out.decode("utf-8", "replace"))
         if not texto:
             return {"ok": False, "error": "El PDF no tiene texto (¿es un escaneo?)."}
-        return {"ok": True, "texto": texto, "paginas": paginas}
+        return {"ok": True, "texto": texto[:MAX_TEXTO], "paginas": paginas, "cortado": len(texto) > MAX_TEXTO}
     except Exception:
         return {"ok": False, "error": "No pude leer el PDF."}
 
@@ -428,11 +428,11 @@ def extraer_office(ruta, base, nombre="", correr=None):
             return {"ok": False, "error": "El archivo es demasiado grande por dentro: no lo leo."}
         if rc != 0:
             return {"ok": False, "error": "No pude leer el archivo (¿está dañado o protegido?)."}
-        _, _, texto = out.decode("utf-8", "replace").partition("\n")
+        tipo, _, texto = out.decode("utf-8", "replace").partition("\n")
         texto = _limpiar_texto(texto)
         if not texto:
             return {"ok": False, "error": "El archivo no tiene texto."}
-        return {"ok": True, "texto": texto, "paginas": None}
+        return {"ok": True, "texto": texto[:MAX_TEXTO], "paginas": None, "cortado": tipo.endswith(" cortado") or len(texto) > MAX_TEXTO}
     except Exception:
         return {"ok": False, "error": "No pude leer el archivo."}
 
@@ -603,7 +603,7 @@ def leer_cache(base):
         return {}
 
 
-def guardar_cache(base, k, paginas, texto):
+def guardar_cache(base, k, paginas, texto, cortado=False):
     """Suma una lectura a documentos.json bajo un candado propio. False si no consiguió el candado."""
     import fcntl
     import tempfile
@@ -622,7 +622,7 @@ def guardar_cache(base, k, paginas, texto):
                     return False
                 time.sleep(0.05)
         d = leer_cache(base)
-        d[k] = {"paginas": paginas, "texto": texto[:MAX_TEXTO], "leido": time.time()}
+        d[k] = {"paginas": paginas, "texto": texto[:MAX_TEXTO], "cortado": bool(cortado) or len(texto) > MAX_TEXTO, "leido": time.time()}
         for viejo in sorted(d, key=lambda x: float((d[x] or {}).get("leido") or 0))[:-100]:
             d.pop(viejo)
         tfd, tmp = tempfile.mkstemp(dir=base, prefix=".tmp-")
@@ -649,16 +649,19 @@ def leer_documento(base, cfg, m):
     """Texto del documento de un mensaje (dict con chat_jid, ts, media_path, text): del caché si está, si no lo extrae."""
     k = clave(m)
     c = leer_cache(base).get(k)
+    guardado = None
     if isinstance(c, dict) and c.get("texto"):
-        return {"ok": True, "texto": c["texto"], "paginas": c.get("paginas")}
+        guardado = {"ok": True, "texto": c["texto"], "paginas": c.get("paginas"), "cortado": c.get("cortado")}   # None: no se sabe
+        if "cortado" in c:
+            return guardado   # las lecturas de versiones anteriores no decían si algo quedó afuera: se vuelve a leer
     nombre = m.get("text_original") or m.get("text")
     if tipo_documento(nombre, ruta_valida(m.get("media_path"), base)) == "pdf":
         r = extraer_texto(m.get("media_path"), base, cfg)
     else:
         r = extraer_office(m.get("media_path"), base, nombre)
     if r.get("ok"):
-        guardar_cache(base, k, r["paginas"], r["texto"])
-    return r
+        guardar_cache(base, k, r["paginas"], r["texto"], r["cortado"])
+    return r if r.get("ok") or not guardado else guardado
 
 
 # ---------- remitente desconocido ----------
