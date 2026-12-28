@@ -76,6 +76,8 @@ def cuerpo(nombre, tipo, largo):
 
 
 def elegir(pedido):
+    # Corre de fondo: puede esperar, y si el servicio anda lento no tiene que poner a descansar al elegidor de las sesiones abiertas.
+    E.ESPERA, E._salud = 45.0, lambda cambio=None: {"fallas": 0, "hasta": 0.0}
     for _ in (1, 2):
         r = E.elegir(pedido, cwd="", inicio=time.time())
         if r["ok"]:
