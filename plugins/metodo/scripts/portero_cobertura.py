@@ -86,6 +86,16 @@ def de_fondo():
     E.CUENTA, E.CONSULTAS_POR_DIA = "fondo-", int(os.environ.get("PORTERO_COBERTURA_TOPE") or POR_DIA)
 
 
+def alcanza(consultas):
+    """¿Queda cupo de hoy para esa cantidad?"""
+    de_fondo()
+    try:
+        usadas = os.path.getsize(os.path.join(P.ESTADO, "elegidor", E.CUENTA + time.strftime("%Y%m%d")))
+    except OSError:
+        usadas = 0
+    return usadas + consultas <= E.CONSULTAS_POR_DIA
+
+
 def elegir(par):
     """`par`: (pedido, ayudas provisorias). Las provisorias viven solo en este proceso: nadie las lee hasta que se validan."""
     pedido, provisorias = par
@@ -281,8 +291,14 @@ def main(args):
         if not mia:
             return None if sola_nuevas else print("Ya hay una prueba de skills en marcha.")
         with ProcessPoolExecutor(int(os.environ.get("PORTERO_COBERTURA_JUNTAS") or 2)) as ex:
-            res = mejorar(probar(cuales, ex.map), ex.map)
-        anotar(res)
+            res = {}
+            for i in range(0, len(cuales), LOTE):        # de a lotes, anotando cada uno: si se corta, lo hecho queda
+                lote = cuales[i:i + LOTE]
+                if sola_nuevas and not alcanza(4 * len(lote)):
+                    break                # sin cupo no se prueba ni se cuenta el intento: siguen mañana
+                hecho = mejorar(probar(lote, ex.map), ex.map)
+                anotar(hecho)
+                res.update(hecho)
     if sola_nuevas:
         res, sin = {n: r for n, r in res.items() if r["estado"] != "sin-dato"}, sum(r["estado"] == "sin-dato" for r in res.values())
         if not res:

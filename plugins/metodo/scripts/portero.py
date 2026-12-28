@@ -781,7 +781,7 @@ def pedir_ayudante(datos, sesion, inicio):
         elegidas = freno().para_ayudante(datos, sesion, solo_la_tarea(pedido), inicio) if con_elegidor() else None
         if elegidas is None:
             res = linea_ayudante(ind, solo_la_tarea(pedido), tipo)
-            linea = " ".join(x for x in (res[0] if res else "", ELEGI_AYUDANTE if con_elegidor() else "") if x)
+            linea = " ".join(x for x in (res[0] if res else "", ELEGI_AYUDANTE if con_elegidor() and carga_skills(ind, tipo) else "") if x)
         else:
             linea, exigidas = linea_elegida_ayudante(ind, elegidas, tipo, str(datos.get("cwd") or ""))
     base = _sala(sesion, tipo)

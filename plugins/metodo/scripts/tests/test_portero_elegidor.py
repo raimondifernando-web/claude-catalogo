@@ -316,7 +316,7 @@ class TestCaido(Base):
     def assert_sigue(self, r, env):
         self.assertIn("no contestó", r["systemMessage"])          # se ve en pantalla
         self.assertIn("contarle a la persona", self.contexto(r))
-        d = self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"}, env=env)
+        d = self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"}, env=env, transcript_path=self.charla(("Persona", "armame la planilla de gastos")))
         self.assertIn("elegí vos", d["hookSpecificOutput"]["permissionDecisionReason"], "no sigue callado: se lo pide a la sesión")
         self.assertIn("que elija", d["systemMessage"])
         self.pasa_el_rato()
@@ -333,15 +333,17 @@ class TestCaido(Base):
         self.assertLess(self.demora, 9.5)
         self.assertIn("tardó", r["systemMessage"])
         self.assert_sigue(r, lento)
+        self.pedir("armame otra planilla distinta para mañana", env=lento)
+        self.assertLess(self.demora, 2, "muerto del todo, los que siguen no esperan")
 
     def test_una_demora_suelta_se_recupera_antes_de_trabajar(self):
+        t = self.charla(("Persona", "armame la planilla de gastos"))
         self.pedir(env={"FALSO_MODO": "basura"})
-        self.assertIn("xlsx", self.accion(), "vuelve a elegir y exige la que corresponde")
-        self.assertIn("último mensaje de la persona", self.llamadas()[-1]["pedido"])
+        self.assertIn("xlsx", self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"}, transcript_path=t)["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_si_contesta_sin_acciones_se_vuelve_a_elegir_al_cerrar(self):
         self.pedir(env={"FALSO_MODO": "basura"})
-        r = self.hook("Stop", last_assistant_message="Acá va la planilla: rubro, monto.")
+        r = self.hook("Stop", last_assistant_message="Acá va la planilla: rubro, monto.", transcript_path=self.charla(("Persona", "armame la planilla de gastos")))
         self.assertEqual(r["decision"], "block")
         self.assertIn("xlsx", r["reason"])
         mal = {"FALSO_MODO": "basura"}
@@ -379,16 +381,47 @@ class TestCaido(Base):
             self.setUp()
             self.assert_sigue(self.pedir(env={"FALSO_MODO": modo}), {"FALSO_MODO": modo})
 
-    def test_tras_dos_fallas_los_mensajes_no_esperan_por_un_minuto_y_antes_de_trabajar_se_prueba_igual(self):
+    def test_tras_dos_fallas_nadie_espera_por_un_minuto_y_elige_la_sesion(self):
         mal = {"FALSO_MODO": "basura"}
-        self.assertIn("systemMessage", self.pedir(env=mal))
+        self.pedir(env=mal)
         self.pedir("armame otra planilla distinta para mañana", env=mal)
         self.pedir("y una tercera planilla para pasado mañana")
+        self.assertIn("elegí vos", self.accion())
         self.assertEqual(len(self.llamadas()), 4, "dos fallas, cada una reintentada")
-        s = json.loads((self.estado / "elegidor" / "salud.json").read_text())
-        self.assertTrue(30 < s["hasta"] - time.time() <= 60)
-        self.assertIn("xlsx", self.accion(), "ya volvió: se elige igual")
-        self.assertEqual(json.loads((self.estado / "elegidor" / "salud.json").read_text())["hasta"], 0, "y los mensajes vuelven a preguntar")
+        ruta = self.estado / "elegidor" / "salud.json"
+        self.assertTrue(30 < json.loads(ruta.read_text())["hasta"] - time.time() <= 60)
+        ruta.write_text(json.dumps({"fallas": 2, "hasta": time.time() - 1}))
+        self.pedir("y una cuarta planilla para la semana que viene")
+        self.assertIn("xlsx", self.accion(), "pasado el minuto vuelve solo")
+
+    def charla(self, *filas):
+        t = self.tmp / "charla.jsonl"
+        t.write_text("\n".join(json.dumps({"type": "user" if q == "Persona" else "assistant", "message": {"content": x}}) for q, x in filas), encoding="utf-8")
+        return str(t)
+
+    def test_se_vuelve_a_elegir_para_el_pedido_que_fallo_aunque_quede_lejos(self):
+        t = self.charla(("Persona", "un pedido viejo"), ("Claude", "listo"), ("Persona", "armame la planilla de gastos"), *[("Claude", "miro %d %s" % (i, "x" * 60000)) for i in range(9)])
+        self.pedir(env={"FALSO_MODO": "basura"})
+        self.assertIn("xlsx", self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"}, transcript_path=t)["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertIn("Pedido nuevo: armame la planilla de gastos", self.llamadas()[-1]["pedido"])
+
+    def test_un_pedido_nuevo_a_mitad_de_la_eleccion_no_pierde_su_pieza(self):
+        t = self.charla(("Persona", "armame la planilla de gastos"))
+        self.pedir(env={"FALSO_MODO": "basura"})
+        lento = threading.Thread(target=self.hook, args=("PreToolUse",), kwargs=dict(tool_name="Write", tool_input={"file_path": "a"}, transcript_path=t, env={"FALSO_TARDA": "3"}))
+        lento.start()
+        time.sleep(1.2)
+        self.pedir("ahora sacale el tono de robot a este texto", env={"FALSO_PIEZAS": '["humanizalo"]'})
+        lento.join()
+        self.assertIn("humanizalo", self.accion())
+
+    def test_un_gracias_despues_de_una_caida_no_se_frena(self):
+        self.pedir(env={"FALSO_MODO": "basura"})
+        self.hook("Stop", last_assistant_message="¿De qué mes?")
+        self.pedir("gracias")
+        n = len(self.llamadas())
+        self.assertEqual(self.hook("Stop", last_assistant_message="De nada."), "")
+        self.assertEqual(len(self.llamadas()), n)
 
     def test_con_la_lista_rota_no_queda_el_freno_del_pedido_anterior(self):
         self.pedir()

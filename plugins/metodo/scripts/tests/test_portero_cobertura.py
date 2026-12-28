@@ -97,6 +97,16 @@ class TestCobertura(unittest.TestCase):
         self.assertFalse(list(self.estado.glob("consultas-*")))
         self.assertFalse((self.estado / "cobertura.corriendo").exists())
 
+    def test_sin_cupo_del_dia_no_prueba_ni_cuenta_el_intento(self):
+        self.correr("--armar-lista", script="portero.py")
+        self.mapa("planilla", "rara")
+        self.env["PORTERO_COBERTURA_TOPE"] = "3"
+        self.correr("nuevas")
+        self.assertNotIn("rara", self.cobertura())
+        self.env["PORTERO_COBERTURA_TOPE"] = "250"
+        self.correr("nuevas")
+        self.assertEqual(self.cobertura()["rara"]["estado"], "encontrada")
+
     def test_la_ayuda_no_le_llega_a_otra_pieza_con_el_mismo_nombre(self):
         self.estado.mkdir(parents=True)
         (self.estado / "ayudas.json").write_text(json.dumps({"planilla": {"ayuda": "AYUDA AJENA", "huella": "0000000000"}}))
