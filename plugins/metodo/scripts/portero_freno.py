@@ -26,7 +26,7 @@ MAX_FRENOS = 3           # por pedido; llamadas a la vez (menos de JUNTAS segund
 JUNTAS = 2.0
 ABRIENDO = 5.0           # lo que puede tardar en llegar el aviso de que la skill se abrió
 VENCE = 86400
-MOTIVOS = ("otro-oficio", "ya-resuelto", "muy-chico", "lo-pidio-asi", "otra-mejor", "no-abre")
+MOTIVOS = ("otro-oficio", "ya-resuelto", "lo-pidio-asi", "otra-mejor", "no-abre")
 FALLA_EN_CRIOLLO = {"tardo": "tardó más de 8 segundos", "sin-programa": "no encontré el programa de Claude", "sin-sesion": "no hay sesión de Claude iniciada",
                     "sin-mapa": "todavía no está armada la lista de lo instalado", "sin-tiempo": "no alcanzó el tiempo", "descansa": "falló dos veces seguidas y descansa 10 minutos"}
 
@@ -145,7 +145,7 @@ def _como(piezas):
 
 
 SALIDA = ("Si de verdad no corresponde a este pedido, se dice abriendo la skill metodo:no-corresponde con una de estas palabras como argumento: "
-          + " · ".join(MOTIVOS) + ". Queda anotado y se sigue sin esa pieza.")
+          + " · ".join(MOTIVOS) + ". Que el pedido sea corto o que ya sepas hacerlo no es un motivo. Queda anotado y se sigue sin esa pieza.")
 
 
 def linea_ajena(piezas):
@@ -531,7 +531,11 @@ def _despues_de(datos, sesion):
         if _corto(abrio) == P.NO_CORRESPONDE:
             if pend and not fallo:
                 dicho = P._normalizar_local(ti.get("args") or "")
-                motivo = next((m for m in MOTIVOS if m in dicho), "sin-motivo")
+                motivo = next((m for m in MOTIVOS if m in dicho), "")
+                if not motivo:           # «es muy chico» o nada: no es una salida, la pieza sigue pendiente
+                    anotar(sesion, datos, "motivo-no-vale", piezas)
+                    salida("PostToolUse", "Eso no es un motivo válido: la pieza sigue pendiente. Cómo: %s." % _como(piezas))
+                    return
                 cerrar("no-corresponde", piezas, motivo)
                 if motivo == "otro-oficio":
                     for x in piezas:

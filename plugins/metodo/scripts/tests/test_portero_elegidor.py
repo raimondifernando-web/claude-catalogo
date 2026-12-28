@@ -14,6 +14,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent
 PORTERO = SCRIPTS / "portero.py"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _bash import BASH, SIN_BASH, escribir_ejecutable, ruta_bash   # Windows: el bash de Git for Windows, no el de WSL
 
 # El Claude de mentira: anota lo que recibió y contesta según FALSO_*.
 FALSO = r'''
@@ -403,10 +405,19 @@ class TestFrenoAntesDeTrabajar(Base):
     def test_salida_honesta_queda_registrada(self):
         self.pedir()
         self.accion()
-        self.skill("metodo:no-corresponde", "muy-chico")
+        self.skill("metodo:no-corresponde", "ya-resuelto")
         self.assertEqual(self.accion(), "")
         self.assertEqual(self.registro()[-1]["evento"], "no-corresponde")
-        self.assertEqual(self.registro()[-1]["motivo"], "muy-chico")
+        self.assertEqual(self.registro()[-1]["motivo"], "ya-resuelto")
+
+    def test_decir_que_es_muy_chico_no_es_una_salida(self):
+        for i, excusa in enumerate(("muy-chico", "", "ya sé hacerlo")):
+            s = "x%d" % i
+            self.pedir(sesion=s)
+            self.assertIn("sigue pendiente", self.contexto(self.skill("metodo:no-corresponde", excusa, sesion=s)))
+            self.assertIn("xlsx", self.accion(sesion=s))
+            self.skill("xlsx", sesion=s)
+            self.assertEqual(self.accion(sesion=s), "")
 
     def test_abrir_otra_no_alcanza(self):
         self.pedir()
@@ -688,13 +699,13 @@ TRABAJOS = ["echo hola > a.txt", "rm a", "git commit -m x", "git push", "npm ins
             "echo $(rm x)", "git branch -D x", "find . -delete", "gh api -X DELETE repos/x", "cat <<E > a\nhola\nE", "sudo ls"]
 
 
-@unittest.skipUnless(shutil.which("bash"), "sin bash")
+@unittest.skipUnless(BASH, SIN_BASH)
 class TestLanzador(Base):
     """portero-freno.sh: el camino real de los frenos en cada acción."""
 
     def lanzar(self, sesion="s1", evento="PreToolUse", env=None, **mas):
         d = dict({"hook_event_name": evento, "session_id": sesion, "cwd": str(self.cwd), "tool_name": "Write", "tool_input": {}}, **mas)
-        r = subprocess.run(["bash", str(SCRIPTS / "portero-freno.sh").replace("\\", "/")], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8",
+        r = subprocess.run([BASH, str(SCRIPTS / "portero-freno.sh").replace("\\", "/")], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8",
                            env=dict(self.env, **(env or {})), timeout=60)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return r.stdout
@@ -710,10 +721,14 @@ class TestLanzador(Base):
     def test_sin_nada_pendiente_no_abre_python(self):
         roto = self.tmp / "bin"
         roto.mkdir()
-        (roto / "python3").write_text("#!/bin/sh\ntouch %s\n" % (self.tmp / "abrio"))
-        (roto / "python3").chmod(0o755)
-        self.lanzar(env={"PATH": "%s%s%s" % (roto, os.pathsep, os.environ["PATH"])})
+        for n in ("python3", "python", "py"):
+            escribir_ejecutable(roto / n, "#!/bin/sh\ntouch '%s'\n" % ruta_bash(self.tmp / "abrio"))
+        env = {"PATH": "%s%s%s" % (roto, os.pathsep, os.environ["PATH"])}
+        self.lanzar(env=env)
         self.assertFalse((self.tmp / "abrio").exists())
+        self.pedir()
+        self.lanzar(env=env)
+        self.assertTrue((self.tmp / "abrio").exists(), "con algo pendiente sí lo abre: la prueba de arriba mira lo que tiene que mirar")
 
     def test_como_en_windows(self):
         self.pedir()
