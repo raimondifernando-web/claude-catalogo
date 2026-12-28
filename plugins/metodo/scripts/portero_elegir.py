@@ -24,6 +24,7 @@ import portero as P
 
 ESPERA = 8.0             # segundos, contando todo, que un mensaje puede esperar al elegidor
 MARGEN = 0.6             # de esos, los que se guardan para cortar el proceso y contestar
+MINIMO = 5.0             # con menos que esto no vale la pena preguntar
 MODELO = "sonnet"        # medido 2026-12-28 con 92 pedidos: sonnet/low acertó más que haiku
 MAX_DESC = 200
 MAX_PIEZAS = 2
@@ -168,6 +169,22 @@ def piezas_de_carpeta(cwd):
             break
         d = os.path.dirname(d)
     return out
+
+
+def puede_abrir_skills(cwd, tipo):
+    """True/False si ese ayudante es de la carpeta (o de las de arriba) y se sabe; None si no está ahí."""
+    d = cwd
+    for _ in range(6):
+        if not d or not os.path.isabs(d) or not re.fullmatch(r"[\w.\-]{1,64}", tipo) or os.path.realpath(d) == os.path.realpath(P.HOME):
+            return None
+        cab = _cabecera(os.path.join(d, ".claude", "agents", tipo + ".md"))
+        if cab:
+            m = re.search(r"(?m)^tools:[ \t]*(.*(?:\n[ \t]+.*|\n-.*)*)", cab)
+            return not m or not m.group(1).strip() or bool(re.search(r"\bSkill\b|\*", m.group(1)))
+        if os.path.dirname(d) == d or os.path.exists(os.path.join(d, ".git")):
+            return None
+        d = os.path.dirname(d)
+    return None
 
 
 # ---------------------------------------------------------------- la charla
@@ -414,9 +431,18 @@ def apagado():
     return os.environ.get("PORTERO_ELEGIDOR_OFF") == "1" or os.path.exists(os.path.join(P.ESTADO, "elegidor-apagado"))
 
 
-def elegir(pedido, cwd="", transcript="", abiertas=(), descartadas=(), solo_skills=False, inicio=None):
-    """{"ok", "piezas": [{"n","t","g"}], "motivo", "ms"}. `inicio`: cuándo empezó el hook, para que el tope cuente todo."""
+def elegir(pedido, inicio=None, **datos):
+    """{"ok", "piezas": [{"n","t","g","ajena"}], "motivo", "ms"}. `inicio`: cuándo empezó el hook, para que el tope cuente todo.
+    Nunca levanta un error: con la lista rota o el disco lleno contesta que no pudo, como cualquier otra caída."""
     t0 = inicio or time.time()
+    try:
+        return _elegir(pedido, t0, **datos)
+    except Exception as e:
+        P.log_error("elegidor: %s" % P.donde(e))
+        return {"ok": False, "piezas": [], "motivo": "error", "ms": int((time.time() - t0) * 1000)}
+
+
+def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rechazadas=(), solo_skills=False):
     fin = lambda ok, piezas=(), motivo="": {"ok": ok, "piezas": list(piezas), "motivo": motivo, "ms": int((time.time() - t0) * 1000)}
     if _salud()["hasta"] > time.time():
         return fin(False, motivo="descansa")
@@ -440,12 +466,17 @@ def elegir(pedido, cwd="", transcript="", abiertas=(), descartadas=(), solo_skil
         partes.append("Skills ya abiertas en esta charla (si el pedido sigue con lo mismo, elegí la misma): " + ", ".join(list(abiertas)[-12:]))
     if descartadas:
         partes.append("No sirven acá, no las elijas: " + ", ".join(list(descartadas)[-12:]))
+    if rechazadas:
+        partes.append("Ya se dijo en esta charla que no eran del oficio (elegilas solo si el pedido nuevo es claramente de eso): " + ", ".join(list(rechazadas)[-12:]))
     if charla:
         partes.append("Charla previa:\n" + "\n".join("%s: %s" % c for c in charla))
     if solo_skills:
         partes.append("Es el encargo para un ayudante que ya se eligió: devolvé solo skills, ningún ayudante.")
     partes.append("Pedido nuevo: " + pedido[:MAX_PEDIDO])
-    texto, motivo = preguntar(INSTRUCCION % lista, "\n\n".join(partes), ESPERA - MARGEN - (time.time() - t0), cwd)
+    queda = ESPERA - MARGEN - (time.time() - t0)
+    if queda < MINIMO:
+        return fin(False, motivo="sin-tiempo")       # otra consulta de este mismo hook ya gastó el reloj: no es una falla del elegidor
+    texto, motivo = preguntar(INSTRUCCION % lista, "\n\n".join(partes), queda, cwd)
     if texto is None:
         _salud("mal")
         return fin(False, motivo=motivo)

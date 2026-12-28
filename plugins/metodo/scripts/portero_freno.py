@@ -12,6 +12,7 @@ El registro (elegidor.jsonl) lleva qué se eligió y qué pasó; nunca el texto 
 Disparador: encadenado (portero.py). Pruebas: scripts/tests/test_portero_elegidor.py
 """
 import glob
+import contextlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import portero_elegir as E
 
 MAX_FRENOS = 3           # por pedido; llamadas a la vez (menos de JUNTAS segundos) cuentan como una
 JUNTAS = 2.0
+ABRIENDO = 5.0           # lo que puede tardar en llegar el aviso de que la skill se abrió
 VENCE = 86400
 MOTIVOS = ("otro-oficio", "ya-resuelto", "muy-chico", "lo-pidio-asi", "otra-mejor", "no-abre")
 FALLA_EN_CRIOLLO = {"tardo": "tardó más de 8 segundos", "sin-programa": "no encontré el programa de Claude", "sin-sesion": "no hay sesión de Claude iniciada",
@@ -70,6 +72,36 @@ def limpiar():
             pass
 
 
+@contextlib.contextmanager
+def candado(nombre, espera=1.0):
+    """Un proceso por vez sobre un archivo de estado. Entrega False si no lo consiguió a tiempo; uno abandonado vence a los 5 segundos."""
+    ruta, mio, fin = os.path.join(P.ESTADO, "candados", re.sub(r"[^\w.-]", "_", nombre)[:150]), False, time.time() + espera
+    try:
+        P.asegurar_dir(os.path.dirname(ruta))
+        while not mio:
+            try:
+                os.close(os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+                mio = True
+            except (FileExistsError, PermissionError):
+                try:
+                    if time.time() - os.path.getmtime(ruta) > 5:
+                        os.unlink(ruta)
+                        continue
+                except OSError:
+                    pass
+                if time.time() > fin:
+                    break
+                time.sleep(0.02)
+    except OSError:
+        pass
+    try:
+        yield mio
+    finally:
+        if mio:
+            with contextlib.suppress(OSError):
+                os.unlink(ruta)
+
+
 def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None):
     fila = {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sesion": sesion, "carpeta": P.ultimo_tramo(str(datos.get("cwd") or "")),
             "evento": evento, "piezas": [p["n"] for p in piezas], "motivo": motivo, "ayudante": bool(datos.get("agent_id"))}
@@ -80,13 +112,14 @@ def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None):
 
 def recordar(sesion, **cambios):
     """Suma nombres a las listas de la sesión (abiertas, descartadas) o cambia si el tema ya está resuelto."""
-    est = P.leer_estado(sesion)
-    for k, v in cambios.items():
-        if k == "resuelto":
-            est[k] = bool(v)
-        elif v and v not in est[k]:
-            est[k] = (est[k] + [v])[-40:]
-    P.guardar_estado(sesion, est)
+    with candado("estado-" + sesion):
+        est = P.leer_estado(sesion)
+        for k, v in cambios.items():
+            if k == "resuelto":
+                est[k] = bool(v)
+            elif v and v not in est[k]:
+                est[k] = (est[k] + [v])[-40:]
+        P.guardar_estado(sesion, est)
 
 
 # ---------------------------------------------------------------- textos (hechos, no órdenes del sistema)
@@ -143,7 +176,7 @@ def es(nombre, piezas):
 def elegir_para(datos, sesion, pedido, inicio, solo_skills=False):
     est = P.leer_estado(sesion)
     return E.elegir(pedido, cwd=str(datos.get("cwd") or ""), transcript=str(datos.get("transcript_path") or ""), abiertas=est["abiertas"],
-                    descartadas=est["descartadas"], solo_skills=solo_skills, inicio=inicio)
+                    descartadas=est["descartadas"], rechazadas=est["rechazadas"], solo_skills=solo_skills, inicio=inicio)
 
 
 def esperar_a_que_trabaje(sesion):
@@ -154,10 +187,13 @@ def esperar_a_que_trabaje(sesion):
     poner_pendiente(sesion, "", "por-elegir")
 
 
+ES_COMANDO = re.compile(r"/([\w:.\-]{1,64})(?=\s|$)")       # «/Users/…/a.csv armame…» es una ruta arrastrada, no un comando
+
+
 def comando(sesion, prompt):
     """«/skill …» escrito por la persona: ya eligió ella."""
     sacar_pendiente(sesion)
-    m = re.match(r"/([\w:.\-]{1,64})", prompt)
+    m = ES_COMANDO.match(prompt)
     if m and P.seguro(m.group(1)):
         recordar(sesion, abiertas=m.group(1), resuelto=True)
 
@@ -200,17 +236,25 @@ def aviso_caido(sesion, motivo):
 # ---------------------------------------------------------------- antes de una acción
 
 LEEN = set("""cat head tail less more grep egrep fgrep rg ag find fd ls tree wc diff cmp stat file echo printf pwd cd sort uniq cut tr awk column jq yq
-nl tac rev basename dirname realpath readlink which type command whereis test [ [[ ]] true false sleep date uname whoami id hostname env printenv ps top
+nl tac rev basename dirname realpath readlink which type whereis test [ [[ ]] true false sleep date uname whoami id hostname printenv ps top
 df du lsof pgrep sysctl uptime sw_vers mdls mdfind md5 shasum sha256sum md5sum cksum strings hexdump xxd od seq expr history man help export set local
-for do done while until if then elif else fi case esac in read wait exit return break continue function { } ! ( ) pbpaste comm join paste fold fmt zcat
+for done fi esac in read wait exit return break continue { } ! ( ) comm join paste fold fmt zcat python-lee
 get-childitem get-content get-item get-location get-command get-process get-date select-string select-object where-object sort-object measure-object
 test-path resolve-path format-table format-list write-output write-host dir gci gc cls clear""".split())
-GIT_LEE = set("status diff log show ls-files ls-tree ls-remote rev-parse rev-list blame grep describe shortlog reflog cat-file merge-base for-each-ref name-rev show-ref fetch help version".split())
-GIT_LISTA = {"branch": r"^(?:-\S+|--\S+)?$", "worktree": r"^list", "stash": r"^(?:list|show)", "remote": r"^(?:-v|show|get-url|$)", "tag": r"^(?:-l|--list|$)", "config": r"^(?:--get|-l|--list|get|list)"}
-GH_LEE = re.compile(r"^(?:\w+[ ])?(?:view|list|status|checks|diff|search|browse)\b|^auth status|^search\b")
-ESCRIBE_PY = re.compile(r"""open\([^)]*,\s*['"][rbt]*[wax+][rbt+]*['"]|mode\s*=\s*['"][wax]|write_(?:text|bytes)|\.writelines?\(|json\.dump\(|to_(?:excel|csv|parquet)|savefig|\.save\(|unlink|os\.(?:remove|rename|replace|mkdir|makedirs|rmdir|system)|rmtree|shutil\.|subprocess|Popen|requests\.(?:post|put|patch|delete)|urlopen|smtplib|exec\(|eval\(""")
-REDIR_NADA = re.compile(r"\d?>{1,2}\s*(?:/dev/null|&\d|\$null|nul)\b|&>\s*/dev/null", re.I)
+ENVUELVEN = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time", "nice", "nohup", "env", "xargs", "timeout", "gtimeout", "command", "builtin"}
+CON_VALOR = {"xargs": {"-n", "-P", "-I", "-L", "-s", "-d"}, "nice": {"-n"}, "timeout": {"-s", "-k"}, "gtimeout": {"-s", "-k"}, "env": {"-u"}}
+GIT_LEE = set("status diff log show ls-files ls-tree ls-remote rev-parse rev-list blame grep describe shortlog cat-file merge-base for-each-ref name-rev show-ref fetch help version".split())
+GIT_LISTA = {"branch": r"^(?:(?:-[arv]+|--(?:list|all|remotes|show-current|verbose|(?:no-)?(?:merged|contains)|sort\S*|format\S*))(?: [^-\s]\S*)?(?: |$))*$", "worktree": r"^list", "stash": r"^(?:list|show)",
+             "remote": r"^(?:-v|show|get-url|$)", "tag": r"^(?:-l|--list|$)", "config": r"^(?:--global |--local )?(?:--get\S*|-l|--list|get|list|[\w.\-]+$)", "reflog": r"^(?:show|$)"}
+GH_LEE = re.compile(r"^(?:[\w-]+ )?(?:view|list|status|checks|diff)\b|^search\b")
+SUBLEEN = {"docker": {"ps", "images", "logs", "inspect", "stats", "version", "info"}, "npm": {"ls", "list", "view", "outdated"}, "pip": {"list", "show", "freeze"},
+           "pip3": {"list", "show", "freeze"}, "brew": {"list", "info", "outdated"}, "claude": {"--help"}}
+ESCRIBE_PY = re.compile(r"""(?:,\s*(?:mode\s*=\s*)?|\(\s*mode\s*=\s*|\)\.open\(\s*)['"][rbt]*[wax+][rbt+]*['"]\s*[,)]|write_(?:text|bytes)|\)\.writelines?\(|json\.dump\(|to_(?:excel|csv|parquet|json)\(|savefig|\.save\(|"""
+                        r"""unlink|\.(?:remove|rename|replace|rmdir|mkdir|makedirs|touch|system|popen|chmod|symlink)\((?!['"])|rmtree|shutil|subprocess|Popen|requests|urlopen|httpx|smtplib|socket|\bexec\(|\beval\(|__import__""")
+REDIR_NADA = re.compile(r"\d?>{1,2}\s*(?:/dev/null|&\d|\$null|nul|(?:/private)?/tmp/[\w./-]+)(?=[\s;|&)]|$)|&>\s*/dev/null", re.I)
 _CITAS = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n(.*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.S)
+_PY_EN_LINEA = re.compile(r"\bpython[\d.]*((?:\s+-[a-zA-Z]+)*?)\s+-c\s+('[^']*'|\"(?:\\.|[^\"\\])*\")")
 
 
 def solo_mira(cmd):
@@ -218,65 +262,81 @@ def solo_mira(cmd):
     c = str(cmd)
     if len(c) > 8000:
         return False
-    en_linea = re.search(r"\bpython[\d.]*\b[^\n|;&]*(?:-c\b|<<|\s-\s*(?:<|$))|\bnode\s+-e\b", c)
-    if en_linea:
-        cuerpo = c[en_linea.start():]
-        return not ESCRIBE_PY.search(cuerpo) and ("node" not in en_linea.group(0) or not re.search(r"writeFile|unlink|child_process|fetch\(", cuerpo)) \
-            and (not c[:en_linea.start()].strip(" ;&|\n") or solo_mira(c[:en_linea.start()].strip().rstrip("|&; ")))
-    c = REDIR_NADA.sub(" ", c)
-    c = re.sub(r"\\\n", " ", c)
-    c = re.sub(r"(?m)(?:^|(?<=\s))#.*$", " ", c)
-    dentro = " ".join(re.findall(r"\$\(([^()]*)\)|`([^`]*)`", c) and [a or b for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", c)] or [])
-    if dentro and not solo_mira(dentro.replace("$", "")):
+    # El código de Python escrito en el comando se mira aparte; lo que lo rodea se mira como cualquier otro comando.
+    escribe = []
+
+    def python_en_linea(m):
+        escribe.append(bool(ESCRIBE_PY.search(m.group(2))))
+        return " python-lee "
+
+    def heredoc(m):
+        antes = c[c.rfind("\n", 0, m.start()) + 1:m.start()]
+        if re.search(r"\bpython[\d.]*\s*-?\s*$", antes):
+            escribe.append(bool(ESCRIBE_PY.search(m.group(4))))
+        elif re.search(r"\b(?:ba|z|da)?sh\b|\bnode\b|\bruby\b|\bperl\b", antes):
+            escribe.append(True)
+        return " " + m.group(3) + "\n"
+
+    c = _HEREDOC.sub(heredoc, c)
+    c = re.sub(r"\bpython[\d.]*\s*-?[ \t]+(?=[|;&\n]|$)|\bpython[\d.]*\s*-?\s*$", "python-lee ", c) if escribe else c
+    c = _PY_EN_LINEA.sub(python_en_linea, c)
+    if any(escribe) or re.search(r"\bawk\b[^\n]*(?:system\(|\bprintf?\b[^'\n]*>)", c):
         return False
+    c = re.sub(r"\\\n", " ", re.sub(r"(?<=\s)-o\s+/dev/null\b", " ", REDIR_NADA.sub(" ", c)))
+    c = re.sub(r"(?m)(?:^|(?<=\s))#.*$", " ", c)
+    for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", c):
+        if not solo_mira(a or b):
+            return False
     c = re.sub(r"\$\([^()]*\)|`[^`]*`", "X", c)
     c = _CITAS.sub(lambda m: "Q" if re.search(r"[\s;|&<>()]", m.group(0)) else m.group(0)[1:-1] or "Q", c)
     if ">" in re.sub(r"[-=]>", " ", c):
         return False
-    for tramo in re.split(r"[;|&\n]+", c):
-        p = tramo.replace("(", " ").replace(")", " ").split()
-        while p and (re.match(r"\w+=", p[0]) or p[0].lower() in ("do", "then", "else", "if", "while", "until", "!", "{", "time", "command", "xargs", "nice", "sudo", "exec")):
-            if p[0] in ("sudo", "exec"):
-                return False
-            p = p[1:]
-            while p and p[0].startswith("-") and len(p) > 1:
+    return all(_tramo_mira(t.replace("(", " ").replace(")", " ").split()) for t in re.split(r"[;|&\n]+", c))
+
+
+def _tramo_mira(p):
+    while p and (re.match(r"\w+=", p[0]) or p[0].lower() in ENVUELVEN):
+        w, p = p[0].lower(), p[1:]
+        if w in ("command", "builtin") and p[:1] and p[0] in ("-v", "-V"):
+            return True
+        if w in CON_VALOR:
+            while p and p[0].startswith("-"):
+                p = p[2:] if p[0] in CON_VALOR[w] else p[1:]
+            if w.endswith("timeout"):
                 p = p[1:]
-        if not p:
-            continue
-        w, resto = os.path.basename(p[0].strip("\"'")).lower(), p[1:]
-        if w == "git":
-            while resto and resto[0].startswith("-"):
-                resto = resto[2:] if resto[0] in ("-C", "-c") else resto[1:]
-            sub = resto[0] if resto else "help"
-            if sub in GIT_LEE or (sub in GIT_LISTA and re.search(GIT_LISTA[sub], " ".join(resto[1:]))):
-                continue
-            return False
-        if w == "gh":
-            if GH_LEE.search(" ".join(resto)) or (resto[:1] == ["api"] and not re.search(r"-X|--method|-f\b|-F\b|--field|--input", " ".join(resto))):
-                continue
-            return False
-        if w == "sed":
-            if any(x.startswith(("-i", "--in-place")) or re.match(r"-[nEr]*i", x) for x in resto):
-                return False
-            continue
-        if w in ("curl", "wget"):
-            if w == "curl" and not re.search(r"(?:^|\s)(?:-X|--request|-d|--data\S*|-F|--form\S*|-T|-o|-O|--output|--json)", " " + " ".join(resto)):
-                continue
-            return False
-        if w == "find" and re.search(r"-(?:delete|exec|ok|fprint)", " ".join(resto)) and not re.search(r"-exec (?:grep|cat|ls|head|wc|stat) ", " ".join(resto)):
-            return False
-        if w not in LEEN:
-            return False
-    return True
+    if not p:
+        return True
+    w, resto = os.path.basename(p[0].strip("\"'")).lower(), p[1:]
+    todo = " ".join(resto)
+    if resto in (["--version"], ["-V"], ["-v"], ["--help"], ["-h"], ["version"]):
+        return True
+    if w == "git":
+        while resto and resto[0].startswith("-"):
+            resto = resto[2:] if resto[0] in ("-C", "-c") else resto[1:]
+        sub, todo = resto[0] if resto else "help", " ".join(resto[1:])
+        return (sub in GIT_LEE and "--output" not in todo) or bool(sub in GIT_LISTA and re.search(GIT_LISTA[sub], todo))
+    if w == "gh":
+        return bool(GH_LEE.search(todo)) or (resto[:1] == ["api"] and not re.search(r"(?:^| )(?:-X|--method|-f|-F|--field|--raw-field|--input)", todo))
+    if w in SUBLEEN:
+        return bool(resto) and resto[0] in SUBLEEN[w]
+    if w == "curl":
+        return not re.search(r"(?:^| )(?:-[a-zA-Z]*[XdFToO]|--(?:request|data|form|upload|output|remote|json))", re.sub(r"(?:-X|--request) ?GET\b", "", todo))
+    if w in ("sed", "yq"):
+        return not re.search(r"(?:^| )(?:--in-?place|-[a-zA-Z]*i)", todo)
+    if w == "sort":
+        return not re.search(r"(?:^| )(?:-[a-zA-Z]*o|--output)", todo)
+    if w == "find":
+        return not re.search(r"-(?:delete|exec|ok|fprint)", re.sub(r"-exec(?:dir)? (?:grep|cat|ls|head|wc|stat) ", "", todo))
+    return w in LEEN
 
 
-MCP_LEE = re.compile(r"(?i)(?:^|[_\-])(?:get|list|search|read|fetch|find|query|view|describe|lookup|show|status|check|context|screenshot|inspect|discover|count|browse|resolve|validate|"
-                     r"examples?|docs?|guide|help|history|logs?|preview|whoami|ask|scrape|map|page_text|buscar|leer|listar|ver|estado|resumen|movimientos|patrimonio)(?:[_\-]|$)")
-MCP_HACE = re.compile(r"(?i)(?:^|[_\-])(?:create|update|delete|remove|write|send|add|set|edit|insert|append|publish|deploy|upload|move|rename|execute|run|post|put|patch|merge|reply|draft|"
-                      r"duplicate|copy|archive|trash|generate|crear|editar|borrar|agregar|anotar|activate|export|import|batch)(?:[_\-]|$)")
+MCP_LEE = set("""get list search read fetch find query view describe lookup show status check checks context screenshot inspect discover count browse resolve validate
+example examples doc docs guide help history log logs preview whoami ask scrape map buscar leer listar ver estado resumen movimientos patrimonio""".split())
+MCP_HACE = set("""create update delete remove write send add set edit insert append publish deploy upload move rename execute run post put patch merge reply draft
+duplicate copy archive trash generate crear editar borrar agregar anotar activate export import""".split())
 MCP_APP = re.compile(r"mcp__(?:ccd_|visualize__read_me|scheduled-tasks__list|mcp-registry|terminal__(?:read|list))")
 NAVEGADOR_HACE = {"left_click", "right_click", "double_click", "triple_click", "type", "key", "left_click_drag"}
-TRABAJAN = {"Write", "Edit", "MultiEdit", "NotebookEdit", "Workflow", "ExitPlanMode"}
+TRABAJAN = {"Artifact", "Write", "Edit", "MultiEdit", "NotebookEdit", "Workflow", "ExitPlanMode"}
 
 
 def es_trabajo(nombre, ti):
@@ -295,7 +355,8 @@ def es_trabajo(nombre, ti):
             return ti.get("action") in NAVEGADOR_HACE
         if corto in ("navigate", "tabs_context", "tabs_create", "tabs_context_mcp", "tabs_create_mcp", "javascript_tool", "resize_window", "preview_start", "tabs_select", "tabs_close"):
             return False
-        return bool(MCP_HACE.search(corto)) or not MCP_LEE.search(corto)
+        verbo = next((v for v in re.split(r"[_\-]+", corto.lower()) if v in MCP_LEE or v in MCP_HACE), "")       # manda el primer verbo: get_draft lee
+        return verbo not in MCP_LEE
     return False
 
 
@@ -358,21 +419,28 @@ def antes_de_actuar(datos, sesion, inicio):
     quien, nombre = str(datos.get("agent_id") or ""), str(datos.get("tool_name") or "")
     ti = datos.get("tool_input") if isinstance(datos.get("tool_input"), dict) else {}
     pend = leer_pendiente(sesion, quien)
-    if pend and nombre == "Skill" and es(str(ti.get("skill") or "").lstrip("/"), pend["piezas"]):
-        # Se está abriendo. Si la persona o un permiso la frena no llega ningún aviso de «se abrió»: con el intento anotado no se exige de nuevo.
-        pend["intentada"] = True
+    if not pend:
+        return False
+    if nombre == "SubagentHandback":
+        return bool(quien) and _al_entregar(datos, sesion, quien)
+    abriendo = nombre == "Skill" and es(str(ti.get("skill") or "").lstrip("/"), pend["piezas"])
+    if not abriendo and not es_trabajo(nombre, ti):
+        return False
+    if pend["estado"] == "por-elegir" and not _elegir_ahora(datos, sesion, inicio):
+        return False
+    with candado("pendiente-%s-%s" % (sesion, quien)) as mio:
+        pend = leer_pendiente(sesion, quien) if mio else None       # se relee adentro: otra llamada pudo resolverla recién
+        return bool(pend and pend["piezas"]) and _frenar(datos, sesion, quien, pend, nombre, ti, abriendo)
+
+
+def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
+    if abriendo:
+        # Si la persona o un permiso la rechaza no llega ningún aviso de «se abrió»: con el intento anotado no se exige de nuevo.
+        pend["intentada"] = time.time()
         P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
         return False
-    if not pend or not es_trabajo(nombre, ti):
-        return False
     if pend.get("intentada"):
-        return _no_se_pudo(datos, sesion, quien, pend)
-    if pend["estado"] == "por-elegir":
-        pend = _elegir_ahora(datos, sesion, inicio)
-        if not pend:
-            return False
-    if not pend["piezas"]:
-        return False
+        return False if time.time() - pend["intentada"] < ABRIENDO else _no_se_pudo(datos, sesion, quien, pend)
     if nombre in ("Agent", "Task"):
         tipo, encargo = str(ti.get("subagent_type") or ""), str(ti.get("prompt") or "")
         a_quien = es(tipo, [p for p in pend["piezas"] if p["t"] == "ayudante"])
@@ -400,6 +468,11 @@ def antes_de_actuar(datos, sesion, inicio):
 # ---------------------------------------------------------------- después de una skill o de un encargo
 
 def despues_de(datos, sesion):
+    with candado("pendiente-%s-%s" % (sesion, str(datos.get("agent_id") or ""))):
+        _despues_de(datos, sesion)
+
+
+def _despues_de(datos, sesion):
     """PostToolUse y PostToolUseFailure de Skill y Agent: qué pasó con la elegida."""
     quien, nombre = str(datos.get("agent_id") or ""), str(datos.get("tool_name") or "")
     ti = datos.get("tool_input") if isinstance(datos.get("tool_input"), dict) else {}
@@ -422,6 +495,9 @@ def despues_de(datos, sesion):
                 dicho = P._normalizar_local(ti.get("args") or "")
                 motivo = next((m for m in MOTIVOS if m in dicho), "sin-motivo")
                 cerrar("no-corresponde", piezas, motivo)
+                if motivo == "otro-oficio":
+                    for x in piezas:
+                        recordar(sesion, rechazadas=x["n"])
             return
         cual = es(abrio, piezas)
         if fallo:
@@ -457,6 +533,8 @@ def despues_de(datos, sesion):
 def al_cerrar(datos, sesion):
     """Stop y SubagentStop: una respuesta sin acciones también pasa por la pieza. Una sola vez por elección."""
     quien = str(datos.get("agent_id") or "")
+    if datos.get("hook_event_name") == "SubagentStop" and not quien:
+        return                 # un ayudante interno de Claude Code: no es el cierre de la sesión
     pend = leer_pendiente(sesion, quien)
     if not pend:
         return
@@ -469,15 +547,37 @@ def al_cerrar(datos, sesion):
         anotar(sesion, datos, "salteada-al-cierre", pend["piezas"])
         return
     ultimo = str(datos.get("last_assistant_message") or "").strip()
-    if not quien and 0 < len(ultimo) < 600 and ultimo.rstrip("*_`»\")").endswith("?"):
+    if not quien and es_pregunta(ultimo):
+        anotar(sesion, datos, "pregunta-antes", pend["piezas"])
         return                 # está preguntando algo antes de empezar: la pendiente queda para cuando le contesten
+    print(json.dumps({"decision": "block", "reason": _marcar_cierre(datos, sesion, quien, pend)}, ensure_ascii=False))
+
+
+def es_pregunta(texto):
+    """¿El mensaje es, casi todo, una pregunta para poder empezar? «Los gastos suman 340. ¿Lo guardo?» ya es una respuesta."""
+    t = texto.strip().rstrip("*_`»\")")
+    if not (0 < len(t) < 600 and t.endswith("?")):
+        return False
+    frases = [f for f in re.split(r"(?<=[.!?…])\s+|\n+", t) if f.strip()]
+    return sum(len(f) for f in frases if f.rstrip("*_`»\")").endswith("?")) >= 0.7 * sum(map(len, frases))
+
+
+def _al_entregar(datos, sesion, quien):
+    """El ayudante que entrega con SubagentHandback manda su informe antes de cerrar: el control va ahí, una sola vez."""
+    pend = leer_pendiente(sesion, quien)
+    if not pend or not pend["piezas"] or pend["cierre"] or pend.get("intentada"):
+        return False
+    motivo = _marcar_cierre(datos, sesion, quien, pend)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}}, ensure_ascii=False))
+    return True
+
+
+def _marcar_cierre(datos, sesion, quien, pend):
     pend["cierre"] = True      # la marca va antes que el freno: si no se puede escribir, no se frena y no hay forma de repetirlo
     P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
     anotar(sesion, datos, "freno-al-cierre", pend["piezas"])
-    print(json.dumps({"decision": "block", "reason":
-                      "Falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Si con ella la respuesta cambia, se da la respuesta corregida "
-                      "completa; si no cambia, alcanza con una línea que lo diga, sin repetirla. %s" % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA)},
-                     ensure_ascii=False))
+    return ("Falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Si con ella la respuesta cambia, se da la respuesta corregida "
+                      "completa; si no cambia, alcanza con una línea que lo diga, sin repetirla. %s" % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA))
 
 
 # ---------------------------------------------------------------- ayudantes
@@ -487,5 +587,7 @@ def para_ayudante(datos, sesion, pedido, inicio):
     r = elegir_para(datos, sesion, pedido, inicio, solo_skills=True)
     anotar(sesion, dict(datos, agent_id="x"), "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
     if not r["ok"]:
+        if r["motivo"] != "sin-tiempo":
+            salida("PreToolUse", aviso=aviso_caido(sesion, r["motivo"]))
         return None
     return [p for p in r["piezas"] if not p.get("ajena")]

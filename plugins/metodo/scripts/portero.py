@@ -641,7 +641,7 @@ def nombra_pieza(texto, nombres):
     return False
 
 
-LISTAS_ESTADO = ("abiertas", "descartadas", "caidas")    # skills abiertas, las que no se pudieron abrir y las caídas ya avisadas
+LISTAS_ESTADO = ("abiertas", "descartadas", "rechazadas", "caidas")    # skills abiertas, las que no se pudieron abrir, las de otro oficio y las caídas ya avisadas
 
 
 def leer_estado(sesion):
@@ -711,11 +711,22 @@ def carga_skills(ind, tipo):
     return all(p.get("sk", True) for p in fichas if p["n"] == tipo) if any(p["n"] == tipo for p in fichas) else all(p.get("sk", True) for p in fichas)
 
 
-def linea_elegida_ayudante(ind, piezas, tipo):
+def seguro_carga_skills(ind, tipo, cwd):
+    """Para exigirle algo a un ayudante hay que SABER que puede abrirla; con la duda, no."""
+    import portero_elegir
+    de_carpeta = portero_elegir.puede_abrir_skills(cwd, tipo)
+    if de_carpeta is not None:
+        return de_carpeta
+    if tipo.lower() in ("general-purpose", "claude"):
+        return True
+    return any(p["t"] == "agente" and tipo in (p["n"], p["c"]) for p in ind["piezas"]) and carga_skills(ind, tipo)
+
+
+def linea_elegida_ayudante(ind, piezas, tipo, cwd=""):
     """(línea, piezas que se le van a exigir). El que no trae Skill la lee con Read, y a ese no se le exige nada."""
     if not piezas:
         return "", []
-    if carga_skills(ind, tipo):
+    if seguro_carga_skills(ind, tipo, cwd):
         return freno().linea_elegida(piezas), piezas
     con_ruta = [(p, _ruta_skill(p["n"])) for p in piezas]
     partes = ["%s%s → %s" % (p["n"], " (%s)" % p["g"] if p["g"] else "", r) for p, r in con_ruta if r]
@@ -769,7 +780,7 @@ def pedir_ayudante(datos, sesion, inicio):
             res = linea_ayudante(ind, solo_la_tarea(pedido), tipo)
             linea = res[0] if res else ""
         else:
-            linea, exigidas = linea_elegida_ayudante(ind, elegidas, tipo)
+            linea, exigidas = linea_elegida_ayudante(ind, elegidas, tipo, str(datos.get("cwd") or ""))
     base = _sala(sesion, tipo)
     asegurar_dir(os.path.dirname(base))
     ahora = time.time()
@@ -838,7 +849,7 @@ def mensaje_con_elegidor(datos, sesion, prompt, inicio):
     F, p = freno(), quitar_etiquetas(prompt).strip()
     if not p or any(e in quitar_etiquetas(prompt) for e in ETIQUETAS):
         return None                    # solo avisos del sistema: lo pendiente sigue como estaba
-    if p.startswith("/"):
+    if F.ES_COMANDO.match(p):
         return F.comando(sesion, p)
     toks = re.findall(r"[a-z0-9]+", _normalizar_local(p[:2000]))
     if es_confirmacion(p[:2000]) and toks[0] == "no":
@@ -907,6 +918,7 @@ def main():
             caida = mensaje_con_elegidor(datos, sesion, prompt, inicio)
         except Exception as e:         # el elegidor roto nunca se lleva puesto el mensaje
             log_error("elegidor: %s" % donde(e))
+            freno().sacar_pendiente(sesion)      # se avisa «sin frenos»: que no quede uno del pedido anterior
             caida = freno().aviso_caido(sesion, "error")
         if caida is None:
             return

@@ -299,7 +299,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Workflow|ExitPlanMode|Skill|mcp__.*",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Workflow|ExitPlanMode|Artifact|Skill|SubagentHandback|mcp__.*",
         "hooks": [
           {
             "type": "command",

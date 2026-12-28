@@ -287,6 +287,22 @@ class TestCaido(Base):
         s = json.loads((self.estado / "elegidor" / "salud.json").read_text())
         self.assertGreater(s["hasta"], time.time() + 500)
 
+    def test_con_la_lista_rota_no_queda_el_freno_del_pedido_anterior(self):
+        self.pedir()
+        (self.cfg / "mapa" / "mapa.json").write_text('{"skills_person')
+        self.assert_sigue(self.pedir("armame otra planilla para la semana que viene"))
+        self.assertNotEqual(self.pedir("dale", sesion="s2"), None)
+        self.assertEqual(self.accion(sesion="s2"), "")
+        self.assertFalse((self.estado / "pendientes" / "s2.json").exists(), "no se vuelve a intentar en cada acción")
+
+    def test_quedarse_sin_tiempo_no_cuenta_como_falla(self):
+        self.pedir("dale")
+        lento = {"FALSO_TARDA": "3.5", "FALSO_PIEZAS": "[]"}
+        self.assertEqual(self.accion("Agent", {"subagent_type": "analista", "prompt": "armá el tablero de ventas del mes"}, env=lento), "")
+        self.assertLess(self.demora, 9)
+        self.assertEqual(len(self.llamadas()), 1)
+        self.assertFalse((self.estado / "elegidor" / "salud.json").exists())
+
     def test_corta_tambien_lo_que_abrio_el_proceso(self):
         if os.name == "nt":
             self.skipTest("en Windows lo corta taskkill /T")
@@ -312,7 +328,7 @@ class TestFrenoAntesDeTrabajar(Base):
         self.pedir()
         libres = [("Read", {"file_path": "a"}), ("Glob", {"pattern": "*"}), ("Grep", {"pattern": "x"}), ("WebSearch", {"query": "x"}), ("ToolSearch", {"query": "x"}),
                   ("Skill", {"skill": "xlsx"}), ("AskUserQuestion", {}), ("Agent", {"subagent_type": "Explore", "prompt": "buscá dónde está"}),
-                  ("mcp__notion__search", {}), ("mcp__x__get_values", {}), ("mcp__ccd_session__mark_chapter", {}), ("mcp__chrome__computer", {"action": "screenshot"})]
+                  ("mcp__notion__search", {}), ("mcp__x__get_values", {}), ("mcp__x__get_draft", {}), ("mcp__x__firecrawl_batch_status", {}), ("mcp__ccd_session__mark_chapter", {}), ("mcp__chrome__computer", {"action": "screenshot"})]
         libres += [("Bash", {"command": c}) for c in LECTURAS]
         for n, ti in libres:
             self.assertEqual(self.accion(n, ti), "", (n, ti))
@@ -348,6 +364,8 @@ class TestFrenoAntesDeTrabajar(Base):
         self.pedir()
         self.assertNotEqual(self.accion(), "")
         self.assertEqual(self.accion("Skill", {"skill": "xlsx"}), "")     # la intenta; el permiso la rechaza y no hay PostToolUse
+        ruta = self.estado / "pendientes" / "s1.json"
+        d = json.loads(ruta.read_text()); d["intentada"] -= 6; ruta.write_text(json.dumps(d))
         self.assertEqual(self.accion(), "")
         self.pedir("armame otra planilla de gastos para el mes que viene")
         self.accion("Skill", {"skill": "xlsx"})
@@ -375,6 +393,25 @@ class TestFrenoAntesDeTrabajar(Base):
         for p in procs:
             self.assertIn(b"deny", p.stdout.read()); p.wait(); p.stdout.close()
         self.assertLessEqual(json.loads((self.estado / "pendientes" / "s1.json").read_text())["frenos"], 2)
+
+    def test_si_llega_junto_con_la_skill_pasa_sin_anotar_una_falla(self):
+        self.pedir()
+        self.accion("Skill", {"skill": "xlsx"})
+        self.assertEqual(self.accion(), "")
+        self.skill("xlsx")
+        self.assertEqual(self.eventos(), ["elegida", "abierta"])
+
+    def test_abrir_y_trabajar_a_la_vez_nunca_revive_lo_resuelto(self):
+        import threading
+        for i in range(6):
+            s = "carrera%d" % i
+            self.pedir(sesion=s)
+            hilos = [threading.Thread(target=self.accion, kwargs={"sesion": s}) for _ in range(3)] + [threading.Thread(target=self.skill, args=("xlsx",), kwargs={"sesion": s})]
+            for h in hilos:
+                h.start()
+            for h in hilos:
+                h.join()
+            self.assertEqual(self.accion(sesion=s), "")
 
     def test_delegar_en_el_ayudante_elegido_resuelve(self):
         self.pedir(env={"FALSO_PIEZAS": '["analista"]'})
@@ -445,6 +482,17 @@ class TestCharlaDeVariosMensajes(Base):
         self.pedir("/humanizalo este texto")
         self.assertEqual(self.accion(), "")
 
+    def test_una_ruta_arrastrada_no_es_un_comando(self):
+        self.pedir("/Users/ana/datos/ventas.csv armame la planilla con esto")
+        self.assertEqual(len(self.llamadas()), 1)
+        self.assertIn("xlsx", self.accion())
+
+    def test_la_rechazada_por_otro_oficio_se_le_dice_al_elegidor(self):
+        self.pedir()
+        self.skill("no-corresponde", "otro-oficio")
+        self.pedir("seguí armando lo que falta del informe del mes")
+        self.assertIn("no eran del oficio (elegilas solo si el pedido nuevo es claramente de eso): xlsx", self.llamadas()[1]["pedido"])
+
     def test_pedido_nuevo_reemplaza_al_anterior(self):
         self.pedir()
         self.pedir("ahora escribime un texto que no suene a máquina", env={"FALSO_PIEZAS": '["humanizalo"]'})
@@ -470,6 +518,15 @@ class TestFrenoAntesDeContestar(Base):
         self.pedir("contame qué opinás de esta nota de ayer", env={"FALSO_PIEZAS": "[]"})
         self.assertEqual(self.hook("Stop", last_assistant_message="Opino esto."), "")
         self.assertEqual(self.hook("Stop", sesion="nunca-vista", last_assistant_message="x"), "")
+
+    def test_una_respuesta_que_termina_en_pregunta_tambien_pasa_por_la_pieza(self):
+        self.pedir()
+        self.assertEqual(self.hook("Stop", last_assistant_message="Los gastos suman 340. ¿Querés que lo guarde?")["decision"], "block")
+
+    def test_el_cierre_de_un_ayudante_interno_no_cuenta(self):
+        self.pedir()
+        self.assertEqual(self.hook("SubagentStop", agent_type="", last_assistant_message="x"), "")
+        self.assertIn("xlsx", self.accion())
 
     def test_si_no_se_puede_anotar_la_marca_no_frena(self):
         if os.name == "nt" or os.getuid() == 0:
@@ -504,6 +561,21 @@ class TestAyudantes(Base):
         self.assertEqual(r["decision"], "block")
         self.assertEqual(self.hook("SubagentStop", agent_id="ag1", agent_type="analista", stop_hook_active=True), "")
 
+    def test_el_que_entrega_con_handback_se_frena_antes_de_entregar_una_vez(self):
+        self.encargar("analista")
+        self.assertIn("xlsx", self.accion("SubagentHandback", {"message": "listo"}, agent_id="ag1"))
+        self.assertEqual(self.accion("SubagentHandback", {"message": "listo"}, agent_id="ag1"), "")
+        self.assertEqual(self.hook("SubagentStop", agent_id="ag1", agent_type="analista"), "")
+
+    def test_uno_de_la_carpeta_sin_skill_o_desconocido_no_se_frena(self):
+        d = self.cwd / ".claude" / "agents"
+        d.mkdir(parents=True)
+        (d / "cerrado.md").write_text("---\nname: cerrado\ntools: Read, Write\n---\n")
+        (d / "abierto.md").write_text("---\nname: abierto\ntools:\n  - Read\n  - Skill\n---\n")
+        for i, (tipo, frena) in enumerate((("cerrado", False), ("desconocido", False), ("abierto", True))):
+            self.encargar(tipo, aid="z%d" % i)
+            self.assertEqual(bool(self.accion(agent_id="z%d" % i)), frena, tipo)
+
     def test_dos_ayudantes_a_la_vez_cada_uno_lo_suyo(self):
         self.encargar("analista", aid="ag1")
         self.encargar("analista", "escribí el texto para que no suene a máquina", aid="ag2", env={"FALSO_PIEZAS": '["humanizalo"]'})
@@ -536,9 +608,14 @@ LECTURAS = ["ls -la", "cat a.txt | head -20", "grep -rn 'def x' src 2>/dev/null;
             "git -C /x diff HEAD~1 -- a.py", "gh pr checks 12", "gh pr view 3 --json title", "gh api repos/x/y", "find . -name '*.md' -newer a | xargs wc -l",
             "sed -n 1,20p a.py", "for f in a b; do echo $f; wc -l $f; done", "python3 -c \"import json;print(json.load(open('a.json')).keys())\"",
             "python3 - <<'E'\nimport json\nfor x in open('a'): print(x)\nE", "rg foo | sort | uniq -c", "git branch --show-current", "echo $(git rev-parse HEAD)",
+            "command -v python3", "python3 --version", "git config user.name", "git branch -a --list", "grep x a 2>/tmp/err", "timeout 10 cat a", "ls | xargs -n 1 cat",
+            "docker ps", "npm ls", "curl -s -o /dev/null https://x", "env LC_ALL=C sort a", "python3 -c \"print('a.b'.replace('.','-'))\" | head -3", "awk '$1 > 5' a",
             "Get-ChildItem -Recurse | Select-String foo", "X=1; [ -f a ] && cat a || true", "curl -s https://example.com | head", "ls > /dev/null 2>&1"]
 TRABAJOS = ["echo hola > a.txt", "rm a", "git commit -m x", "git push", "npm install", "sed -i '' s/a/b/ x", "python3 armar.py", "python3 -c \"open('a','w').write('x')\"",
             "python3 - <<'E'\nfrom pathlib import Path\nPath('a').write_text('x')\nE", "ls && mkdir x", "cat a | tee b", "gh pr create -t x", "curl -X POST https://x",
+            "python3 -c \"print(1)\" && git push", "python3 - <<'E'\nprint(1)\nE\nnpm run deploy", "python3 -c \"open(os.path.join(a,b),'w').write('x')\"",
+            "python3 -c \"Path('a').open('w')\"", "env X=1 npm install", "case x in a) touch y;; esac", "curl -sXPOST https://x", "yq -i .a=1 x.yml", "sort -o a a",
+            "awk '{print > \"f\"}' a", "bash <<E\nrm x\nE", "xargs -n 1 rm", "timeout 10 npm test", "git config user.name Ana", "awk 'BEGIN{system(\"rm x\")}'",
             "echo $(rm x)", "git branch -D x", "find . -delete", "gh api -X DELETE repos/x", "cat <<E > a\nhola\nE", "sudo ls"]
 
 
