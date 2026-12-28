@@ -18,6 +18,12 @@ obligatorio. Sin configurarlo no hace nada: ni red ni git. Qué viaja y qué no:
 
 **Segundo escáner de la cuarentena (opcional):** si tenés **`uv`** (de Astral), la primera vez que traés una skill se instala solo **SkillSpector 2.13.9** de NVIDIA (licencia Apache-2.0; versión, commit y lista de dependencias fijados y verificados) en `<config de Claude>/metodo/cuarentena-skillspector/` (unos 220 MB con su propio Python 3.12; nunca en tu carpeta de skills). Revisa cada skill traída **sin IA** (`--no-llm`: no manda el texto de la skill a nadie) y con entorno vacío; si la skill trae un archivo de dependencias, consulta nombres y versiones de paquetes en OSV.dev (Google). Lo que marca como HIGH o CRITICAL va a «leer» en el informe y lo MEDIUM se lista como dato; nunca quita nada de lo que marca el auditor. Marca bastante: sobre las 165 skills del catálogo, 50 tuvieron algún HIGH (el auditor marcó 22). **Sin `uv` no pasa nada**: la cuarentena sigue igual y el informe dice «SkillSpector: no instalado». Se apaga creando el archivo vacío `<config de Claude>/metodo/cuarentena-skillspector.apagado`.
 
+**Portero (elegir la skill de cada pedido)**: necesita **Python 3** y tu sesión de Claude iniciada; no hay nada que instalar ni
+configurar. Consulta a un modelo barato de Claude con tu misma cuenta: suma unos 2 segundos por pedido de trabajo (como mucho 8) y
+algo de cupo; con una clave de pago por uso, alrededor de US$0,01 por pedido y hasta US$0,30 el primero del rato. Se apaga creando el
+archivo vacío `~/.claude/state/portero/elegidor-apagado` (pedíselo a Claude). Las piezas propias de una carpeta se nombran, pero solo se
+exigen si esa carpeta está en `~/.claude/metodo/reglas-al-actuar-proyectos.txt`.
+
 **Mapa de código a pedido** («mapeá este repo»): `scripts/graphify-en-repo` necesita **git** y **Graphify 0.9.121**
 (`uv tool install graphifyy==0.9.121`, una vez). Si falta, te lo dice en una línea y no toca nada. Cómo funciona y
 qué cuesta: `docs/GRAPHIFY.md` del catálogo.
