@@ -544,23 +544,59 @@ class TestFrenoAntesDeTrabajar(Base):
 
     def test_encargarle_a_uno_que_solo_busca_no_salda_la_pieza(self):
         self.pedir()
-        for tipo, encargo in (("Explore", "buscá los archivos xlsx y usá la skill xlsx"), ("general-purpose", "buscá los archivos xlsx")):
+        for tipo, encargo in (("Explore", "buscá los archivos xlsx y usá la skill xlsx"), ("general-purpose", "buscá los archivos xlsx"),
+                              ("general-purpose", "leé los datos de /data/xlsx y resumí"), ("general-purpose", "no uses la skill xlsx, hacelo a mano")):
             self.accion("Agent", {"subagent_type": tipo, "prompt": encargo})
             self.hook("PostToolUse", tool_name="Agent", tool_input={"subagent_type": tipo, "prompt": encargo})
             self.assertIn("xlsx", self.accion(), tipo)
             d = self.estado / "pendientes" / "s1.json"
             p = json.loads(d.read_text()); p.update(ult=0, frenos=0); d.write_text(json.dumps(p))
-        ti = {"subagent_type": "general-purpose", "prompt": "abrí la skill xlsx y armá la planilla"}
-        self.assertEqual(self.accion("Agent", ti, env={"FALSO_PIEZAS": "[]"}), "")
-        self.hook("PostToolUse", tool_name="Agent", tool_input=ti)
-        self.assertEqual(self.accion(), "")
+        for i, encargo in enumerate(("abrí la skill xlsx y armá la planilla", "Skills a usar:\n- xlsx\nArmá la planilla", "Cargá xlsx y armá la planilla")):
+            self.pedir(sesion="d%d" % i)
+            ti = {"subagent_type": "general-purpose", "prompt": encargo}
+            self.assertEqual(self.accion("Agent", ti, sesion="d%d" % i, env={"FALSO_PIEZAS": "[]"}), "", encargo)
+            self.hook("PostToolUse", tool_name="Agent", tool_input=ti, sesion="d%d" % i)
+            self.assertEqual(self.accion(sesion="d%d" % i), "", encargo)
+
+    def test_otra_mejor_no_vuelve_a_pedir_una_ya_abierta(self):
+        self.pedir(env={"FALSO_PIEZAS": '["humanizalo"]'})
+        self.skill("humanizalo")
+        self.pedir("armame la planilla y los textos para la venta", env={"FALSO_PIEZAS": '["xlsx", "marca:copy"]'})
+        self.assertEqual(self.salir("otra-mejor: humanizalo en vez de copy"), "")
+        motivo = self.accion()
+        self.assertIn("xlsx", motivo)
+        self.assertNotIn("humanizalo", motivo)
+
+    def test_que_mensaje_es_el_pedido(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_elegir as E
+        t = self.tmp / "c.jsonl"
+        yo = lambda x, **k: json.dumps(dict({"type": "user", "message": {"content": x}}, **k))
+        filas = [yo("pedido viejo"), "x" * 500_000, yo("pedido nuevo"), yo("resumen de todo", isCompactSummary=True), yo("[Request interrupted by user]")]
+        t.write_text("\n".join(filas), encoding="utf-8")
+        self.assertEqual(E.leer_charla(str(t), hasta_el_pedido=True, ventana=400_000)[0], [("Persona", "pedido nuevo")])
+        t.write_text("\n".join([yo("pedido viejo"), "x" * 500_000, "{}"]), encoding="utf-8")
+        self.assertEqual(E.leer_charla(str(t), hasta_el_pedido=True, ventana=400_000)[0], [], "mejor no saber que juzgar contra otro pedido")
+
+    @unittest.skipIf(os.name == "nt", "los enlaces piden permisos en Windows")
+    def test_un_repo_con_enlaces_en_circulo_no_cuelga(self):
+        (self.cwd / ".git").mkdir()
+        d = self.cwd / ".claude" / "agents"
+        d.mkdir(parents=True)
+        for n in "ab":
+            os.symlink(".", d / n)
+        self.pedir(env={"FALSO_PIEZAS": '["analista"]'})
+        self.assertLess(self.demora, 5)
+        self.assertEqual(self.accion(), "", "con la duda de quién es, no se exige")
 
     def test_los_comandos_que_escriben_disimulado_se_frenan(self):
-        for c in ("cat <(rm x)", "sed 's/a/b/w salida' x", "uniq a b", "git -c core.pager=x log", "git fetch origin main:main"):
+        for c in ("cat <(rm x)", "sed 's/a/b/w salida' x", "uniq a b", "git -c core.pager=x log", "git fetch origin main:main", "sort a | uniq - out",
+                  "git -C . -c core.pager=x log", "git fetch --upload-pack=./x origin", "sed 's|a|b|w out' x", "sed '1w out' x"):
             self.pedir(sesion="c%d" % (abs(hash(c)) % 9999))
             self.assertNotEqual(self.accion("Bash", {"command": c}, sesion="c%d" % (abs(hash(c)) % 9999)), "", c)
         self.pedir(sesion="lee")
-        for c in ("diff <(sort a) <(sort b)", "sed -n '1,9p' x", "uniq -c a", "git fetch origin main", "sed 's/www/w/' x"):
+        for c in ("diff <(sort a) <(sort b)", "sed -n '1,9p' x", "uniq -c a", "git fetch origin main", "sed 's/www/w/' x",
+                  "git -c core.quotepath=false diff", "git fetch https://ejemplo.com/x", "uniq -f 1 a", "awk '$3>(5)' f", "grep -E 'a>(b)' f", "sed -n 1,5p docs/new b"):
             self.assertEqual(self.accion("Bash", {"command": c}, sesion="lee"), "", c)
 
     def test_un_repo_ajeno_no_se_hace_pasar_por_una_pieza_conocida(self):

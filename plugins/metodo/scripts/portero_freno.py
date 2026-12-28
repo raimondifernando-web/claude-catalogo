@@ -320,9 +320,10 @@ def solo_mira(cmd):
     c = _PY_EN_LINEA.sub(python_en_linea, c)
     if any(escribe) or any("awk" in r and ("system(" in r or re.search(r"\bprintf?\b[^'>]{0,200}>", r)) for r in c.split("\n")):
         return False
-    if re.search(r"\bg?sed\b[^|;&\n]*/[a-zA-Z0-9]*w [^\s|]", c):
-        return False               # s/…/…/w archivo: escribe
-    c = re.sub(r"[<>]\(", "$(", c)          # <(comando) corre el comando igual que $(comando)
+    for m in re.finditer(r"\bg?sed\b((?:'[^']*'|\"[^\"]*\"|[^|;&\n'\"])*)", c):
+        if any(re.search(r"(?:[/|][a-zA-Z0-9]*w|^\d*w|;[ ]*\d*w) [^\s|]", q[1:-1]) for q in re.findall(r"'[^']*'|\"[^\"]*\"", m.group(1))):
+            return False           # s/…/…/w archivo: escribe
+    c = re.sub(r"(?<=\s)[<>]\(", "$(", _CITAS.sub(lambda m: m.group(0).replace("(", " ").replace(")", " ") if "$(" not in m.group(0) else m.group(0), c))   # <(comando) corre el comando
     c = re.sub(r"\\\n", " ", re.sub(r"(?<=\s)-o\s+/dev/null\b", " ", REDIR_NADA.sub(" ", c)))
     c = re.sub(r"(?m)(?:^|(?<=\s))#.*$", " ", c)
     for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", c):
@@ -354,14 +355,15 @@ def _tramo_mira(p):
     if w.startswith("python") and resto[:2] == ["-m", "json.tool"]:
         return len(resto) < 4          # con dos archivos, el segundo es adonde escribe
     if w == "uniq":
-        return len([x for x in resto if not x.startswith("-")]) < 2          # el segundo archivo es adonde escribe
+        sueltos = re.sub(r"(?:^| )-[fsw] \d+", "", todo).split()
+        return len([x for x in sueltos if x == "-" or not x.startswith("-")]) < 2          # el segundo archivo es adonde escribe
     if w == "git":
-        if resto[:1] == ["-c"]:
-            return False           # un ajuste puede ser un programa a correr
         while resto and resto[0].startswith("-"):
+            if resto[0] == "-c" and not re.match(r"(?:color\.|core\.quotepath=)", " ".join(resto[1:2])):
+                return False           # un ajuste puede ser un programa a correr
             resto = resto[2:] if resto[0] in ("-C", "-c") else resto[1:]
         sub, todo = resto[0] if resto else "help", " ".join(resto[1:])
-        return (sub in GIT_LEE and "--output" not in todo and not (sub == "fetch" and ":" in todo)) or bool(sub in GIT_LISTA and re.search(GIT_LISTA[sub], todo))
+        return (sub in GIT_LEE and "--output" not in todo and not (sub == "fetch" and ("--upload-pack" in todo or ":" in " ".join([x for x in resto[1:] if not x.startswith("-")][1:])))) or bool(sub in GIT_LISTA and re.search(GIT_LISTA[sub], todo))
     if w == "gh":
         return bool(GH_LEE.search(todo)) or (resto[:1] == ["api"] and not re.search(r"(?:^| )(?:-X|--method|-f|-F|--field|--raw-field|--input)", todo))
     if w in SUBLEEN:
@@ -567,6 +569,15 @@ def _la_otra(datos, quien, dichas, piezas, cwd):
     return {"n": n, "t": todas[n][0], "g": P.limpiar_glosa(todas[n][1])}, ""
 
 
+def _la_encarga(corto, encargo):
+    """¿El encargo dice que abra esa skill? Nombrarla de paso, en una ruta o para decir que no la use, no cuenta."""
+    for m in re.finditer(r"(?i)(?:\bskills?\b[^.;]{0,120}?|\b(?:carg|abr|us|invoc|segu|aplic|load|use|open|invoke)\w*[ \t]+(?:l[ao]s? )?[`«\"']?|(?:^|(?<=\s))/|`)"
+                         r"(?<![\w-])(?:[\w.-]+:)?%s(?![\w/.-]*[\w/])" % re.escape(corto), encargo):
+        if not re.search(r"(?i)\b(?:no|sin|nunca|not|without)\b[^.\n]{0,25}$", encargo[max(0, m.start() - 40):m.start()]):
+            return True
+    return False
+
+
 def delegadas(ti, piezas, cwd):
     """Las que este encargo resuelve: el ayudante elegido, o una skill que se le nombra como instrucción a uno que puede abrirla. A uno que solo busca
     no se le puede pasar el trabajo, y «buscá los archivos xlsx» no es pedirle que abra la skill xlsx."""
@@ -574,8 +585,7 @@ def delegadas(ti, piezas, cwd):
     a_quien = es(tipo, [p for p in piezas if p["t"] == "ayudante"])
     out = [a_quien] if a_quien else []
     if tipo.lower() not in P.SIN_SUGERIR:
-        dichas = [p for p in piezas if p["t"] == "skill" and re.search(
-            r"(?i)(?:\bskills?\b[^.\n]{0,60}?|/|`)(?<![\w-])(?:[\w.-]+:)?%s(?![\w-])%s" % (re.escape(_corto(p["n"])), "|" + re.escape(p["n"]) if ":" in p["n"] else ""), encargo)]
+        dichas = [p for p in piezas if p["t"] == "skill" and _la_encarga(_corto(p["n"]), encargo)]
         if dichas and P.seguro_carga_skills(P.cargar_indice() or {"piezas": []}, tipo, cwd):
             out += dichas
     return out
@@ -650,7 +660,9 @@ def _despues_de(datos, sesion):
         quedan = [p for p in piezas if p not in cuales]
         if not quedan:
             return cerrar(evento, cuales, motivo)
-        pend.update(piezas=quedan, aprobada="", salen=[])
+        pend["piezas"] = quedan
+        if not any(p["n"] in pend["salen"] for p in quedan):      # si se cruzó con otra apertura, la aprobación de la que sigue pendiente vale
+            pend.update(aprobada="", salen=[])
         guardar(sesion, quien, pend)
         anotar(sesion, datos, evento, cuales, motivo=motivo)
         if any(p["n"] not in pend["intentos"] for p in quedan):
@@ -668,8 +680,9 @@ def _despues_de(datos, sesion):
                 faltan = separar_abiertas(sesion, piezas)[1]
                 if not faltan:
                     return cerrar("abierta", piezas)
+                pend["piezas"] = faltan
                 guardar(sesion, quien, pend)
-                salida("PostToolUse", "Vale. Entonces falta: %s." % _como(piezas))
+                salida("PostToolUse", "Vale. Entonces falta: %s." % _como(faltan))
             elif motivo:
                 salen = [p for p in piezas if p["n"] in pend["salen"]] or piezas
                 menos("no-corresponde", salen, motivo)

@@ -976,7 +976,9 @@ if __name__ == "__main__":
             pass
     try:
         if sys.argv[1:] in (["--armar-mapa"], ["--armar-lista"]):
-            __import__("threading").Timer(150, os._exit, (0,)).start()      # un disco de red colgado no deja procesos sueltos
+            corte = __import__("threading").Timer(150, os._exit, (0,))      # un disco de red colgado no deja procesos sueltos
+            corte.daemon = True
+            corte.start()
             if sys.argv[1] == "--armar-mapa":
                 armar_mapa()
             __import__("portero_elegir").rehacer_lista()

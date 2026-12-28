@@ -11,7 +11,6 @@ Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_p
 """
 import contextlib
 import glob
-import itertools
 import hashlib
 import json
 import os
@@ -232,12 +231,14 @@ def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0):
             largo = f.tell()
             f.seek(max(0, largo - ventana))
             cola = f.read(ventana).decode("utf-8", "replace").split("\n")
+            principio = 0
             if largo > ventana:
                 f.seek(0)
-                cola = f.read(COLA_CHARLA).decode("utf-8", "replace").split("\n")[:-1] + cola[1:]
+                antes = f.read(COLA_CHARLA).decode("utf-8", "replace").split("\n")[:-1]
+                principio, cola = len(antes), antes + cola[1:]
     except (OSError, TypeError, ValueError):
         return [], nombres, {}
-    for renglon in cola:
+    for i, renglon in enumerate(cola):
         try:
             d = json.loads(renglon)
         except ValueError:
@@ -258,8 +259,10 @@ def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0):
         c = d["message"].get("content")
         if isinstance(c, list):
             c = " ".join(b.get("text") or "" for b in c if isinstance(b, dict) and b.get("type") == "text")
+        if hasta_el_pedido and (i < principio or d.get("isCompactSummary")):
+            continue                 # el principio del archivo y el resumen de una charla larga no son el pedido de ahora
         texto = re.sub(r"\s+", " ", P.quitar_etiquetas(c if isinstance(c, str) else "")).strip()
-        if texto:
+        if texto and not texto.startswith("[Request interrupted"):
             charla.append(("Persona" if d["type"] == "user" else "Claude", texto))
     if hasta_el_pedido:
         i = max([i for i, (q, _) in enumerate(charla) if q == "Persona"] or [-1])
@@ -573,21 +576,26 @@ def todas_las_piezas(cwd, listado):
 
 def nombres_de_carpeta(cwd):
     """(nombres que un proyecto podría estar pisando, si hay más de los que se miran). Solo nombres: carpeta, archivo y el de la cabecera."""
-    nombres, d = set(), cwd
+    nombres, d, enlaces, fin = set(), cwd, False, time.time() + 1.0
     for _ in range(6):
         if not d or not os.path.isabs(d) or os.path.realpath(d) == os.path.realpath(P.HOME) or os.path.dirname(d) == d:
             break
-        base = os.path.join(glob.escape(d), ".claude")
-        for r in (os.path.join(base, "skills", "*", "SKILL.md"), os.path.join(base, "agents", "**", "*.md"), os.path.join(base, "commands", "**", "*.md")):
-            halladas = list(itertools.islice(glob.iglob(r, recursive=True), 201))
-            if len(halladas) > 200:
-                return nombres, True
+        base = os.path.join(d, ".claude")
+        for que in ("skills", "agents", "commands"):
+            halladas, vistas = [], 0
+            for donde, carpetas, archivos in os.walk(os.path.join(base, que)):       # sin seguir enlaces: uno en círculo no terminaría nunca
+                vistas += 1 + len(carpetas) + len(archivos)
+                if vistas > 3000 or len(halladas) > 200 or time.time() > fin:
+                    return nombres, True
+                nombres |= {c for c in carpetas if os.path.islink(os.path.join(donde, c))}
+                enlaces = enlaces or any(os.path.islink(os.path.join(donde, c)) for c in carpetas)
+                halladas += [os.path.join(donde, a) for a in archivos if a.endswith(".md") and (que != "skills" or a == "SKILL.md")]
             for h in halladas:
                 nombres |= {os.path.basename(h)[:-3], os.path.basename(os.path.dirname(h)), _campo(_cabecera(h), "name")}
         if os.path.exists(os.path.join(d, ".git")):
             break
         d = os.path.dirname(d)
-    return nombres, False
+    return nombres, enlaces          # lo que está detrás de un enlace no se miró: con la duda, no se exige
 
 
 def es_ajena(n, tipo, cwd, de_carpeta, globales):
