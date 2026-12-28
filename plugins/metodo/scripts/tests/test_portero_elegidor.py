@@ -477,6 +477,14 @@ class TestCharlaDeVariosMensajes(Base):
         self.assertEqual(self.accion(), "")
         self.assertIn("ya abiertas", self.llamadas()[1]["pedido"])
 
+    def test_si_la_principal_es_nueva_se_exige_aunque_la_otra_ya_este_abierta(self):
+        self.pedir()
+        self.skill("xlsx")
+        self.pedir("ahora escribí el texto que acompaña a esa planilla", env={"FALSO_PIEZAS": '["humanizalo", "xlsx"]'})
+        motivo = self.accion()
+        self.assertIn("humanizalo", motivo)
+        self.assertNotIn("xlsx", motivo)
+
     def test_la_persona_escribe_la_skill_con_barra(self):
         self.pedir()
         self.pedir("/humanizalo este texto")

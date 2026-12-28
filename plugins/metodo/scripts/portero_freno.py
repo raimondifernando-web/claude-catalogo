@@ -210,17 +210,24 @@ def mensaje(datos, sesion, pedido, inicio):
         anotar(sesion, datos, "ninguna", ms=r["ms"])
         return True, ""
     anotar(sesion, datos, "elegida", r["piezas"], ms=r["ms"])
-    ya = [p for p in r["piezas"] if es(p["n"], [{"n": a} for a in P.leer_estado(sesion)["abiertas"]])]
-    if ya:
+    ya, faltan = separar_abiertas(sesion, r["piezas"])
+    if not faltan:
         recordar(sesion, resuelto=True)
         salida("UserPromptSubmit", linea_elegida(ya, abiertas=True))
         return True, "x"
     recordar(sesion, resuelto=False)
-    propias = [p for p in r["piezas"] if not p.get("ajena")]
+    propias = [p for p in faltan if not p.get("ajena")]
     if propias:
         poner_pendiente(sesion, "", "elegida", propias)
-    salida("UserPromptSubmit", " ".join(x for x in (linea_elegida(propias) if propias else "", linea_ajena([p for p in r["piezas"] if p.get("ajena")])) if x))
+    salida("UserPromptSubmit", " ".join(x for x in (linea_elegida(propias) if propias else "", linea_ajena([p for p in faltan if p.get("ajena")])) if x))
     return True, "x"
+
+
+def separar_abiertas(sesion, piezas):
+    """(las que ya se abrieron en esta charla, las que faltan). La primera es la más específica: si esa ya está abierta, no falta ninguna."""
+    abiertas = [{"n": a} for a in P.leer_estado(sesion)["abiertas"]]
+    ya = [p for p in piezas if es(p["n"], abiertas)]
+    return ya, [] if ya and ya[0] is piezas[0] else [p for p in piezas if p not in ya]
 
 
 def aviso_caido(sesion, motivo):
@@ -389,9 +396,8 @@ def _elegir_ahora(datos, sesion, inicio):
         r = elegir_para(datos, sesion, "(La persona confirmó o mandó un mensaje corto y Claude se está poniendo a trabajar: "
                         "elegí para el trabajo que surge de la charla.)", inicio)
         anotar(sesion, datos, "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
-        abiertas = [{"n": a} for a in P.leer_estado(sesion)["abiertas"]]
-        exigidas = [p for p in r["piezas"] if not p.get("ajena")]
-        if not exigidas or any(es(p["n"], abiertas) for p in r["piezas"]):
+        exigidas = [p for p in separar_abiertas(sesion, r["piezas"])[1] if not p.get("ajena")]
+        if not exigidas:
             sacar_pendiente(sesion)
             if not r["ok"]:
                 caida = aviso_caido(sesion, r["motivo"])
