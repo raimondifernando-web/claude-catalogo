@@ -47,7 +47,7 @@ def leer_pendiente(sesion, ayudante=""):
         if d["estado"] not in ("elegida", "por-elegir") or time.time() - float(d["ts"]) > VENCE:
             return None
         d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("juicios", 0), ("cambiada", 0), ("caida", 0), ("propia", 0), ("intentos", {}), ("aprobada", ""), ("salen", []))})
-        d["piezas"] = [{"n": str(x["n"]), "t": str(x["t"]), "g": str(x.get("g") or "")} for x in d["piezas"] if P.seguro(x["n"])]
+        d["piezas"] = [{"n": str(x["n"]), "t": str(x["t"]), "g": str(x.get("g") or ""), **({"ruta": str(x["ruta"])} if x.get("ruta") else {})} for x in d["piezas"] if P.seguro(x["n"])]
         return d
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -138,8 +138,8 @@ def _decir(piezas):
 
 
 def _como(piezas):
-    s, a = [p["n"] for p in piezas if p["t"] == "skill"], [p["n"] for p in piezas if p["t"] == "ayudante"]
-    partes = []
+    s, a = [p["n"] for p in piezas if p["t"] == "skill" and not p.get("ruta")], [p["n"] for p in piezas if p["t"] == "ayudante"]
+    partes = ["leer su guía con Read (%s)" % p["ruta"] for p in piezas if p.get("ruta")]
     if s:
         partes.append("abrir con la herramienta Skill: %s" % " y ".join(s))
     if a:
@@ -501,7 +501,7 @@ def faltantes(datos, sesion, quien, pend, evento, cerrando=False):
     o dio error. Se saca, se anota y se le dice a la persona."""
     faltan, abriendo, no = [], [], []
     for p in pend["piezas"]:
-        t = pend["intentos"].get(p["n"])
+        t = None if p.get("ruta") else pend["intentos"].get(p["n"])
         (faltan if t is None else abriendo if not cerrando and abs(time.time() - t) < ABRIENDO else no).append(p)
     if no:
         pend["piezas"] = faltan + abriendo
@@ -700,6 +700,12 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
 
 # ---------------------------------------------------------------- después de una skill o de un encargo
 
+# Una skill puede traer un comando que corre al abrirse. Si un permiso lo frena, no abre, pero su guía se puede leer igual: solo se pierde ese dato.
+COMANDO_FRENADO = "Shell command permission check failed"
+LEELA = ("La skill %s no abrió porque corre un comando al abrirse y acá no está permitido. Sigue siendo la que corresponde: leé su guía con Read (%s) "
+         "y seguila. Ese comando no se corre por otra vía: si su dato hace falta, se dice que no se pudo consultar.")
+
+
 def despues_de(datos, sesion):
     with candado("pendiente-%s-%s" % (sesion, str(datos.get("agent_id") or ""))):
         _despues_de(datos, sesion)
@@ -731,7 +737,13 @@ def _despues_de(datos, sesion):
         if any(p["n"] not in pend["intentos"] for p in quedan):
             salida("PostToolUse", "Para la otra parte del pedido falta: %s." % _como(quedan))
 
-    if nombre == "Skill":
+    if nombre == "Read":
+        leida = [p for p in piezas if p.get("ruta") and os.path.realpath(str(ti.get("file_path") or "")) == os.path.realpath(p["ruta"])]
+        if leida and not fallo:
+            menos("leida", leida)
+            if not quien:
+                recordar(sesion, abiertas=leida[0]["n"])
+    elif nombre == "Skill":
         abrio = str(ti.get("skill") or "").lstrip("/")[:64]
         if not P.seguro(abrio):
             return
@@ -755,7 +767,15 @@ def _despues_de(datos, sesion):
             return
         cual = es(abrio, piezas)
         if fallo:
-            if cual:
+            if cual and cual.get("ruta"):
+                return                 # la volvió a intentar: sigue valiendo leer la guía
+            ruta = P._ruta_skill(cual["n"]) if cual and COMANDO_FRENADO in str(datos.get("error") or "") else ""
+            if ruta:
+                cual["ruta"] = ruta
+                guardar(sesion, quien, pend)
+                anotar(sesion, datos, "por-guia", [cual])
+                salida("PostToolUseFailure", LEELA % (cual["n"], ruta))
+            elif cual:
                 recordar(sesion, descartadas=cual["n"])
                 quedan = [p for p in piezas if p is not cual]
                 if quedan:
@@ -808,9 +828,9 @@ def al_cerrar(datos, sesion, inicio):
         return
     if pend["cierres"] >= MAX_CIERRES or pend["frenos"] >= MAX_FRENOS:
         return soltar(datos, sesion, quien, pend, evento)
-    if not quien and es_pregunta(ultimo):
+    if not quien and pend["cierres"] and es_pregunta(ultimo):
         anotar(sesion, datos, "pregunta-antes", pend["piezas"])
-        return                 # está preguntando algo antes de empezar: la pendiente queda para cuando le contesten
+        return                 # ya se le pidió una vez (la guía dice qué preguntar) y sigue preguntando: la pendiente queda para cuando le contesten
     decir({"decision": "block", "reason": _marcar_cierre(datos, sesion, quien, pend)})
 
 

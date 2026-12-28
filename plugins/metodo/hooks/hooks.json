@@ -160,6 +160,16 @@
         ]
       },
       {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/portero-freno.sh\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
         "matcher": "Skill|Agent|Task",
         "hooks": [
           {

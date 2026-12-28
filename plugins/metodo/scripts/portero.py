@@ -19,7 +19,7 @@ Qué se guarda: qué pieza se eligió y si se abrió. Nunca el texto del pedido 
 Archivos: índice ~/.claude/mapa/portero-indice.json · en ~/.claude/state/portero/: <sesión>.json (estado), pendientes/, elegidor/,
 elegidor.jsonl (qué se eligió y qué pasó), registro.jsonl (el aviso por palabras; formato fijo), errores.log.
 
-Disparador: automático (UserPromptSubmit; PreToolUse; PostToolUse y PostToolUseFailure de Skill|Agent|Task; SubagentStart; Stop y SubagentStop).
+Disparador: automático (UserPromptSubmit; PreToolUse; PostToolUse y PostToolUseFailure de Skill|Agent|Task; PostToolUse de Read (con una pieza pendiente); SubagentStart; Stop y SubagentStop).
 Apagado: PORTERO_OFF=1 o ~/.claude/state/portero/apagado (todo) · PORTERO_ELEGIDOR_OFF=1 o ~/.claude/state/portero/elegidor-apagado (queda
 el aviso por palabras, sin IA ni frenos).
 Probar: echo '{"prompt":"armame un Excel de gastos del mes","session_id":"x","cwd":"/tmp"}' | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/portero.py"
@@ -54,6 +54,7 @@ MAX_LINEA = 800
 PEDIDO_DE_MIRAR = ("Antes de hacerlo a mano, mirá tu lista de skills y ayudantes: si una es del oficio de este pedido, abrila con la "
                    "herramienta Skill. Si ninguna cambia cómo se hace, seguí sin nombrarlas. Para esto: ")
 MIN_PEDIDO = 25
+MIN_PALABRAS = 4         # con el elegidor: «no doy más con esto» es corto y es un pedido; de la charla se ocupa es_charla
 MAX_ENTRADA = 2_000_000  # bytes que se guardan de lo que manda Claude Code: con más, calla
 DIAS_ESTADO = 30         # un estado de sesión más viejo se borra
 ESPERA_MAPA = 120        # segundos que puede tardar el armado suelto del mapa; después se corta
@@ -865,7 +866,7 @@ def mensaje_con_elegidor(datos, sesion, prompt, inicio):
     toks = re.findall(r"[a-z0-9]+", _normalizar_local(p[:2000]))
     if es_confirmacion(p[:2000]) and toks[0] == "no":
         return F.sacar_pendiente(sesion)
-    if not toks or es_confirmacion(p[:2000]) or es_charla(p) or (len(p) < MIN_PEDIDO and not set(toks) & VERBOS_TAREA):
+    if not toks or es_confirmacion(p[:2000]) or es_charla(p) or (len(toks) < MIN_PALABRAS and not set(toks) & VERBOS_TAREA):
         return F.esperar_a_que_trabaje(sesion)
     F.aviso_de_nuevas()
     tarea = solo_la_tarea(p) or p[:1500]

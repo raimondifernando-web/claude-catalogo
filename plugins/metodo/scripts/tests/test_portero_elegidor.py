@@ -787,6 +787,28 @@ class TestFrenoAntesDeTrabajar(Base):
         self.pedir("armame otra planilla de gastos para el mes que viene")
         self.assertEqual(self.accion(), "", "la que falló no se vuelve a exigir en esta sesión")
 
+    def test_si_se_frena_el_comando_que_corre_al_abrirse_se_lee_la_guia(self):
+        guia = self.cfg / "skills" / "xlsx" / "SKILL.md"
+        guia.parent.mkdir(parents=True)
+        guia.write_text("---\nname: xlsx\ndescription: planillas\n---\nPasos.", encoding="utf-8")
+        self.pedir()
+        fallo = dict(tool_name="Skill", tool_input={"skill": "xlsx"}, error="Shell command permission check failed for pattern \"!`x`\"")
+        self.assertIn(str(guia), self.hook("PostToolUseFailure", **fallo)["hookSpecificOutput"]["additionalContext"])
+        self.assertIn(str(guia), str(self.accion()), "hasta que no la lee, no trabaja")
+        self.assertEqual(self.hook("PostToolUseFailure", **fallo), "", "reintentarla no la descarta")
+        self.hook("PostToolUse", tool_name="Read", tool_input={"file_path": "/otro/SKILL.md"})
+        self.assertIn(str(guia), self.hook("Stop", last_assistant_message="Listo.")["reason"])
+        self.hook("PostToolUse", tool_name="Read", tool_input={"file_path": str(guia)})
+        self.assertEqual(self.accion(), "")
+        self.assertEqual([e for e in self.eventos() if e in ("no-se-pudo", "por-guia", "leida")], ["por-guia", "leida"])
+        self.assertEqual(len(self.llamadas()), 1, "no hace falta elegir otra")
+
+    def test_un_pedido_corto_sin_verbo_conocido_tambien_se_mira(self):
+        self.pedir("esto no da para más")
+        self.assertEqual(len(self.llamadas()), 1)
+        self.pedir("todo mal hoy", sesion="s2")
+        self.assertEqual(len(self.llamadas()), 1)
+
     def test_si_un_permiso_frena_la_skill_no_se_exige_de_nuevo(self):
         self.pedir()
         self.assertNotEqual(self.accion(), "")
@@ -862,7 +884,8 @@ class TestFrenoAntesDeTrabajar(Base):
 class TestCharlaDeVariosMensajes(Base):
     def test_confirmacion_conserva_lo_pendiente(self):
         self.pedir()
-        self.assertEqual(self.hook("Stop", last_assistant_message="¿La querés por mes o por semana?"), "", "preguntar antes de empezar no se frena")
+        self.assertIn("xlsx", self.hook("Stop", last_assistant_message="¿La querés por mes o por semana?")["reason"], "primero se abre: la guía dice qué preguntar")
+        self.assertEqual(self.hook("Stop", last_assistant_message="¿La querés por mes o por semana?"), "", "si sigue preguntando, pasa y queda para la respuesta")
         self.pedir("dale")
         self.assertIn("xlsx", self.accion())
         self.assertEqual(len(self.llamadas()), 1)
