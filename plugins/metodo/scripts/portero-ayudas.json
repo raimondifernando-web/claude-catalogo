@@ -1,27 +1,102 @@
 {
- "base-segura:planner": "Para planificar con estrategia: un consultor que te entrevista y sigue un flujo de preguntas. Se pide como «ayudame a armar un plan» o «entrevistame antes de planificar».",
- "customer-support:customer-research": "Para investigar en varias fuentes, citando cada una: un cliente pregunta algo , ¿ya reportaron este bug? , ¿qué le dijimos a esta cuenta? o juntar contexto antes de redactar una respuesta.",
- "desktop-commander:desktop-commander-overview": "Para «dejá un servidor o REPL corriendo», «leé este Excel, Word o PDF», «analizá un CSV grande», SSH o archivos fuera del proyecto. Usa Desktop Commander: procesos largos y estado entre turnos.",
- "documentation-engineer": "Para crear, diseñar o rehacer a fondo sistemas de documentación: API, tutoriales y guías para desarrolladores, al día con el código. Se pide: «documentá la API», «rehacé la documentación».",
- "escala-desarrollo:analista-de-bi": "Para definir KPIs, armar tableros de gestión o validar métricas de la pyme: «definir KPIs de ventas», «cuadrar métricas de facturación», «diseñar informe en moneda constante».",
- "escala-desarrollo:code-reviewer": "Para revisar tu app antes de entregar o publicar: «revisá mi código». Da veredicto y fallas por gravedad con arreglo propuesto. Es de solo lectura: no edita archivos ni ejecuta comandos.",
- "escala-desarrollo:data-researcher": "Para buscar, reunir y validar datos de varias fuentes: «¿qué fuentes hay?», «juntá datasets», «revisá su calidad», «preparalos». Da datos listos para analizar o modelar, no el análisis.",
- "escala-desarrollo:security-reviewer": "Para pedir «revisá la seguridad de mi app» o «¿hay claves en el código?»: explica riesgos OWASP y en qué orden arreglarlos. Es de solo lectura: no edita, no ejecuta ni corre escáneres.",
- "legal-advisor": "Para revisar o redactar contratos, NDA, términos, privacidad o licencias, o ver un riesgo legal antes de firmar o publicar (Argentina). Ej.: «¿puedo firmar esto?», «armame un NDA», marcas.",
- "marketing:content-creation": "Usala para redactar contenido de marketing: blog, redes, newsletter, landing, gacetilla o caso de éxito. Ej.: «escribime un posteo», «dame titulares», «texto SEO» o «un llamado a la acción».",
- "oh-my-claudecode:omc-review": "Para revisar un trabajo ya terminado antes de entregarlo: señala defectos, riesgos y qué simplificar. Se pide como «revisá esto antes de publicarlo» o «¿está listo para salir?».",
- "pr-review-toolkit:silent-failure-hunter": "Para revisar cambios de un pull request, o tras programar manejo de errores, catch o fallbacks: detecta fallos silenciosos, errores mal manejados y alternativas de respaldo inadecuadas.",
- "project-idea-validator": "Antes de construir algo: «destrozame esta idea», «¿vale la pena?», «¿quién compite?». Da crítica sin vueltas, desarme de competidores, validación de mercado y un sí o no claro para avanzar.",
- "research-deep-dive": "Para investigar a fondo un tema, mercado o competidor: «investigación profunda», «dame todo sobre X». Tres agentes dan un informe accionable con datos validados. No es para consultas rápidas.",
- "sales:draft-outreach": "Para redactar un correo o secuencia de contacto a un prospecto y dejarlo en borrador: «escribile en frío a », «draft outreach to ». Si se pide, suma el contacto a una secuencia de ventas.",
- "scientific-literature-researcher": "Para buscar en la literatura científica y sacar datos experimentales estructurados de textos completos: métodos, resultados, tamaño de muestra y calidad. Ej.: «¿qué evidencia hay sobre X?»",
- "voltagent-biz:assumption-mapping": "Para detectar y priorizar supuestos riesgosos de una idea de producto, función o estrategia: «¿qué puede salir mal?», «validar», «supuesto más riesgoso», «reducir riesgo», «mapa de supuestos».",
- "voltagent-biz:ux-microcopy-reviewer": "Tras cambiar textos de interfaz (botones, errores, formularios): «revisá estos mensajes». Informa claridad, coherencia y accesibilidad, con archivo:línea y reescritura propuesta. No edita.",
- "voltagent-core-dev:backend-developer": "Para crear APIs de servidor, microservicios o sistemas backend listos para producción, con arquitectura robusta y plan de escalado. Se pide: «armá una API», «diseñá el backend». No es de interfaz.",
- "voltagent-core-dev:frontend-developer": "Para crear aplicaciones frontend completas en React, Vue o Angular: «armame la app web». Se distingue por exigir dominio de varios frameworks e integración full-stack.",
- "voltagent-core-dev:fullstack-developer": "Para construir una función completa que abarca base de datos, API y frontend como un todo. Se pide: «armá la feature de punta a punta», «full stack». Distinta de tocar una sola capa.",
- "voltagent-core-dev:websocket-engineer": "Para implementar comunicación en tiempo real y bidireccional a escala con WebSockets, Socket.IO o similares; p. ej. «quiero un chat en vivo». A diferencia de otras, se centra en ese canal.",
- "voltagent-data-ai:nlp-engineer": "Para crear sistemas de PLN en producción, cadenas de procesamiento de texto o modelos de lenguaje: «reconocé entidades», «analizá el sentimiento», «traducí automáticamente». Se centra en lenguaje.",
- "voltagent-meta:knowledge-synthesizer": "Para extraer patrones repetidos de logs de agentes, transcripciones e historial de flujos, y redactar hallazgos con evidencia accionables. P. ej. «¿qué se repite en las sesiones?».",
- "voltagent-qa-sec:security-auditor": "Para auditar la seguridad o el cumplimiento de sistemas, infraestructura o procesos: «auditá esto», «buscá vulnerabilidades», «evaluá riesgos». Da hallazgos con evidencia y brechas normativas."
+ "base-segura:planner": {
+  "ayuda": "Para planificar con estrategia: un consultor que te entrevista y sigue un flujo de preguntas. Se pide como «ayudame a armar un plan» o «entrevistame antes de planificar».",
+  "huella": "d1f1053c4e"
+ },
+ "customer-support:customer-research": {
+  "ayuda": "Para investigar en varias fuentes, citando cada una: un cliente pregunta algo , ¿ya reportaron este bug? , ¿qué le dijimos a esta cuenta? o juntar contexto antes de redactar una respuesta.",
+  "huella": "ff8b0280ee"
+ },
+ "desktop-commander:desktop-commander-overview": {
+  "ayuda": "Para «dejá un servidor o REPL corriendo», «leé este Excel, Word o PDF», «analizá un CSV grande», SSH o archivos fuera del proyecto. Usa Desktop Commander: procesos largos y estado entre turnos.",
+  "huella": "1c9d0562db"
+ },
+ "documentation-engineer": {
+  "ayuda": "Para crear, diseñar o rehacer a fondo sistemas de documentación: API, tutoriales y guías para desarrolladores, al día con el código. Se pide: «documentá la API», «rehacé la documentación».",
+  "huella": "1d4e99b0d5"
+ },
+ "escala-desarrollo:analista-de-bi": {
+  "ayuda": "Para definir KPIs, armar tableros de gestión o validar métricas de la pyme: «definir KPIs de ventas», «cuadrar métricas de facturación», «diseñar informe en moneda constante».",
+  "huella": "e37aa82abb"
+ },
+ "escala-desarrollo:code-reviewer": {
+  "ayuda": "Para revisar tu app antes de entregar o publicar: «revisá mi código». Da veredicto y fallas por gravedad con arreglo propuesto. Es de solo lectura: no edita archivos ni ejecuta comandos.",
+  "huella": "01e1a7d7d7"
+ },
+ "escala-desarrollo:data-researcher": {
+  "ayuda": "Para buscar, reunir y validar datos de varias fuentes: «¿qué fuentes hay?», «juntá datasets», «revisá su calidad», «preparalos». Da datos listos para analizar o modelar, no el análisis.",
+  "huella": "5796d4813e"
+ },
+ "escala-desarrollo:security-reviewer": {
+  "ayuda": "Para pedir «revisá la seguridad de mi app» o «¿hay claves en el código?»: explica riesgos OWASP y en qué orden arreglarlos. Es de solo lectura: no edita, no ejecuta ni corre escáneres.",
+  "huella": "9e7c82148a"
+ },
+ "legal-advisor": {
+  "ayuda": "Para revisar o redactar contratos, NDA, términos, privacidad o licencias, o ver un riesgo legal antes de firmar o publicar (Argentina). Ej.: «¿puedo firmar esto?», «armame un NDA», marcas.",
+  "huella": "125bb31b18"
+ },
+ "marketing:content-creation": {
+  "ayuda": "Usala para redactar contenido de marketing: blog, redes, newsletter, landing, gacetilla o caso de éxito. Ej.: «escribime un posteo», «dame titulares», «texto SEO» o «un llamado a la acción».",
+  "huella": "226c573c8d"
+ },
+ "oh-my-claudecode:omc-review": {
+  "ayuda": "Para revisar un trabajo ya terminado antes de entregarlo: señala defectos, riesgos y qué simplificar. Se pide como «revisá esto antes de publicarlo» o «¿está listo para salir?».",
+  "huella": "c8f53d3628"
+ },
+ "pr-review-toolkit:silent-failure-hunter": {
+  "ayuda": "Para revisar cambios de un pull request, o tras programar manejo de errores, catch o fallbacks: detecta fallos silenciosos, errores mal manejados y alternativas de respaldo inadecuadas.",
+  "huella": "eb9fdaab5e"
+ },
+ "project-idea-validator": {
+  "ayuda": "Antes de construir algo: «destrozame esta idea», «¿vale la pena?», «¿quién compite?». Da crítica sin vueltas, desarme de competidores, validación de mercado y un sí o no claro para avanzar.",
+  "huella": "84d0120b86"
+ },
+ "research-deep-dive": {
+  "ayuda": "Para investigar a fondo un tema, mercado o competidor: «investigación profunda», «dame todo sobre X». Tres agentes dan un informe accionable con datos validados. No es para consultas rápidas.",
+  "huella": "c32edd27c7"
+ },
+ "sales:draft-outreach": {
+  "ayuda": "Para redactar un correo o secuencia de contacto a un prospecto y dejarlo en borrador: «escribile en frío a », «draft outreach to ». Si se pide, suma el contacto a una secuencia de ventas.",
+  "huella": "be3d4e4a9e"
+ },
+ "scientific-literature-researcher": {
+  "ayuda": "Para buscar en la literatura científica y sacar datos experimentales estructurados de textos completos: métodos, resultados, tamaño de muestra y calidad. Ej.: «¿qué evidencia hay sobre X?»",
+  "huella": "f1427ae572"
+ },
+ "voltagent-biz:assumption-mapping": {
+  "ayuda": "Para detectar y priorizar supuestos riesgosos de una idea de producto, función o estrategia: «¿qué puede salir mal?», «validar», «supuesto más riesgoso», «reducir riesgo», «mapa de supuestos».",
+  "huella": "33664a1c09"
+ },
+ "voltagent-biz:ux-microcopy-reviewer": {
+  "ayuda": "Tras cambiar textos de interfaz (botones, errores, formularios): «revisá estos mensajes». Informa claridad, coherencia y accesibilidad, con archivo:línea y reescritura propuesta. No edita.",
+  "huella": "cedc2709b7"
+ },
+ "voltagent-core-dev:backend-developer": {
+  "ayuda": "Para crear APIs de servidor, microservicios o sistemas backend listos para producción, con arquitectura robusta y plan de escalado. Se pide: «armá una API», «diseñá el backend». No es de interfaz.",
+  "huella": "61b3af656e"
+ },
+ "voltagent-core-dev:frontend-developer": {
+  "ayuda": "Para crear aplicaciones frontend completas en React, Vue o Angular: «armame la app web». Se distingue por exigir dominio de varios frameworks e integración full-stack.",
+  "huella": "04f326da6f"
+ },
+ "voltagent-core-dev:fullstack-developer": {
+  "ayuda": "Para construir una función completa que abarca base de datos, API y frontend como un todo. Se pide: «armá la feature de punta a punta», «full stack». Distinta de tocar una sola capa.",
+  "huella": "0453820c17"
+ },
+ "voltagent-core-dev:websocket-engineer": {
+  "ayuda": "Para implementar comunicación en tiempo real y bidireccional a escala con WebSockets, Socket.IO o similares; p. ej. «quiero un chat en vivo». A diferencia de otras, se centra en ese canal.",
+  "huella": "fb1fc7f0bd"
+ },
+ "voltagent-data-ai:nlp-engineer": {
+  "ayuda": "Para crear sistemas de PLN en producción, cadenas de procesamiento de texto o modelos de lenguaje: «reconocé entidades», «analizá el sentimiento», «traducí automáticamente». Se centra en lenguaje.",
+  "huella": "e7aa3fc716"
+ },
+ "voltagent-meta:knowledge-synthesizer": {
+  "ayuda": "Para extraer patrones repetidos de logs de agentes, transcripciones e historial de flujos, y redactar hallazgos con evidencia accionables. P. ej. «¿qué se repite en las sesiones?».",
+  "huella": "5af6fa72e3"
+ },
+ "voltagent-qa-sec:security-auditor": {
+  "ayuda": "Para auditar la seguridad o el cumplimiento de sistemas, infraestructura o procesos: «auditá esto», «buscá vulnerabilidades», «evaluá riesgos». Da hallazgos con evidencia y brechas normativas.",
+  "huella": "f53589de26"
+ }
 }

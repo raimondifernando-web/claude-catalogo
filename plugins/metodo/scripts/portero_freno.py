@@ -501,6 +501,9 @@ def reelegir(datos, sesion, quien, pend):
     r = elegir_para(datos, sesion, dichos[-1], time.time(), solo_skills=bool(quien))
     piezas = [p for p in separar_abiertas("" if quien else sesion, r["piezas"])[1] if not p.get("ajena")]
     anotar(sesion, datos, "elegida-otra" if piezas else "sin-otra", piezas, motivo=r["motivo"], ms=r["ms"])
+    actual = leer_pendiente(sesion, quien)
+    if actual and actual["ts"] != pend["ts"]:
+        return False                 # mientras se elegía llegó otro pedido con su propia pieza
     if piezas:
         pend.update(piezas=piezas, intentos={}, aprobada="", salen=[], cambiada=1)
         guardar(sesion, quien, pend)

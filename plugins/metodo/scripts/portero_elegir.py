@@ -30,6 +30,7 @@ MINIMO = 5.0             # con menos que esto no vale la pena preguntar
 MODELO = "sonnet"        # medido 2026-12-28 con 92 pedidos: sonnet/low acertó más que haiku
 MAX_DESC = 300            # las que trae el mapa: a 200 quedaba afuera lo que distingue a una pieza de su vecina
 CONSULTAS_POR_DIA = 1500
+CUENTA = "consultas-"      # la prueba de fondo de piezas nuevas lleva la suya: no le gasta el tope a las sesiones
 MAX_PIEZAS = 3           # una por cada parte del pedido, y se abren todas
 VUELTA = 2.5             # segundos que tienen que quedar para preguntar por segunda vez
 MAX_PEDIDO = 1500
@@ -149,14 +150,28 @@ def piezas_instaladas():
     return rehacer_lista()
 
 
-def ayudas():
-    """Cuándo usar las piezas que no se encontraban con su propia explicación (portero_cobertura.py): las que trae el paquete y las de esta computadora."""
+def huella(explicacion):
+    return hashlib.sha1(explicacion[:150].encode("utf-8")).hexdigest()[:10]
+
+
+def huellas():
+    """{pieza: huella de la explicación de su autor}, sin la ayuda agregada."""
+    try:
+        with open(os.path.join(P.ESTADO, "elegidor", "piezas.json"), encoding="utf-8") as f:
+            return dict(json.load(f)["huellas"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def ayudas(huellas):
+    """Cuándo usar las piezas que no se encontraban con su propia explicación (portero_cobertura.py): las que trae el paquete y las de esta computadora.
+    Cada una vale solo para la explicación con la que se escribió: otra pieza con el mismo nombre, o una que su autor cambió, no la recibe."""
     out = {}
     for r in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "portero-ayudas.json"), os.path.join(P.ESTADO, "elegidor", "ayudas.json")):
         try:
             with open(r, encoding="utf-8") as f:
-                out.update({str(n): re.sub(r"[\x00-\x1f\x7f<>]", " ", str(a))[:220] for n, a in json.load(f).items() if a})
-        except (OSError, ValueError, AttributeError):
+                out.update({n: re.sub(r"[\x00-\x1f\x7f<>]", " ", str(a["ayuda"]))[:220] for n, a in json.load(f).items() if a["huella"] == huellas.get(n)})
+        except (OSError, ValueError, AttributeError, KeyError, TypeError):
             pass
     return out
 
@@ -164,15 +179,16 @@ def ayudas():
 def rehacer_lista():
     if not os.path.isfile(P.MAPA_JSON):
         return {}
-    guardada, huella = os.path.join(P.ESTADO, "elegidor", "piezas.json"), [os.path.getmtime(P.MAPA_JSON), os.path.getmtime(os.path.abspath(__file__))]
+    guardada, cambio = os.path.join(P.ESTADO, "elegidor", "piezas.json"), [os.path.getmtime(P.MAPA_JSON), os.path.getmtime(os.path.abspath(__file__))]
     with open(P.MAPA_JSON, encoding="utf-8") as f:
         m = json.load(f)
     cerradas = {n for n, r in _rutas_skills().items() if _solo_persona(r)}
     piezas = armar_piezas(m, cerradas)
-    for n, ayuda in ayudas().items():
+    huellas = {n: huella(d) for n, (_, d) in piezas.items()}
+    for n, ayuda in ayudas(huellas).items():
         if n in piezas:
             piezas[n] = (piezas[n][0], (ayuda + ". " + piezas[n][1])[:MAX_DESC + 120])
-    P.escribir_atomico(guardada, json.dumps({"huella": huella, "piezas": piezas}, ensure_ascii=False))
+    P.escribir_atomico(guardada, json.dumps({"huella": cambio, "piezas": piezas, "huellas": huellas}, ensure_ascii=False))
     return piezas
 
 
@@ -451,12 +467,12 @@ def preguntar(instruccion, pedido, segundos, cwd=""):
 
 def _queda_hoy():
     """Un byte por consulta. Es un seguro contra algo que se quede dando vueltas, no un límite al uso."""
-    ruta = os.path.join(P.ESTADO, "elegidor", "consultas-" + time.strftime("%Y%m%d"))
+    ruta = os.path.join(P.ESTADO, "elegidor", CUENTA + time.strftime("%Y%m%d"))
     try:
         if os.path.getsize(ruta) >= CONSULTAS_POR_DIA:
             return False
     except OSError:
-        for r in glob.glob(os.path.join(glob.escape(os.path.dirname(ruta)), "consultas-*")):
+        for r in glob.glob(os.path.join(glob.escape(os.path.dirname(ruta)), CUENTA + "*")):
             with contextlib.suppress(OSError):
                 os.unlink(r)
     try:

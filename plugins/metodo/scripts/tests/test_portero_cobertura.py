@@ -22,10 +22,12 @@ if "escribí UN pedido" in sis:
 elif "Para cada caso hay un pedido" in sis:
     r = {i: "igual" if e == "gemela" else "peor" for i, e in re.findall(r"(?s)(\d+)\. Pedido.*?Esperada: (\S+)", q)}
 elif "no se encuentra cuando hace falta" in sis:
-    r = {"cuando": "afinar la guitarra" if q.startswith("rara") else "cualquier cosa"}
+    r = {"cuando": "lo de todas" if q.startswith("ladrona") else "afinar la guitarra" if q.startswith("rara") else "cualquier cosa"}
 else:
     p = q.split("algo de ")[-1].split()[0]
-    r = {"trabajo": True, "partes": [{"pide": "x", "pieza": "rara" if p == "rara" and "guitarra" in sis else "planilla"}]}
+    if os.environ.get("FALSO_CAIDO"):
+        sys.exit(1)
+    r = {"trabajo": True, "partes": [{"pide": "x", "pieza": "ladrona" if "lo de todas" in sis else "rara" if p == "rara" and "guitarra" in sis else "planilla"}]}
 print(json.dumps({"is_error": False, "result": json.dumps(r)}))
 '''
 
@@ -60,9 +62,46 @@ class TestCobertura(unittest.TestCase):
         c = self.cobertura()
         self.assertEqual({n: c[n]["estado"] for n in c}, {"planilla": "encontrada", "rara": "encontrada", "gemela": "cubierta", "perdida": "no-aparece", "interna": "interna"})
         self.assertTrue(c["rara"]["mejorada"])
-        self.assertEqual(json.loads((self.estado / "ayudas.json").read_text(encoding="utf-8")), {"rara": "afinar la guitarra"}, "la ayuda que no sirvió no queda")
+        self.assertEqual(list(json.loads((self.estado / "ayudas.json").read_text(encoding="utf-8"))), ["rara"], "la ayuda que no sirvió no queda")
         self.assertIn("no aparece: perdida", r.stdout)
         self.assertNotIn("necesito algo", (self.estado / "cobertura.json").read_text(encoding="utf-8"))
+
+    def test_una_explicacion_que_le_saca_pedidos_a_otra_no_queda(self):
+        self.mapa("planilla", "ladrona")
+        self.correr("todo")
+        self.assertEqual(self.cobertura()["ladrona"]["estado"], "no-aparece")
+        self.assertFalse((self.estado / "ayudas.json").exists())
+
+    def test_con_el_servicio_caido_no_dice_que_estan_bien_y_reintenta_con_tope(self):
+        self.correr("--armar-lista", script="portero.py")
+        self.mapa("planilla", "rara")
+        self.correr("ver")
+        self.env["FALSO_CAIDO"] = "1"
+        for i in range(3):
+            self.correr("nuevas")
+            self.assertEqual(self.cobertura()["rara"]["intentos"], i + 1)
+        gasto = (self.tmp / "log").stat().st_size
+        self.correr("nuevas")
+        self.assertEqual((self.tmp / "log").stat().st_size, gasto, "a la tercera deja de insistir")
+        self.assertFalse((self.estado / "aviso-cobertura").exists())
+
+    def test_una_corrida_por_vez_y_su_gasto_va_aparte(self):
+        self.correr("--armar-lista", script="portero.py")
+        self.mapa("planilla", "rara")
+        (self.estado / "cobertura.corriendo").write_text("")
+        self.correr("nuevas")
+        self.assertFalse((self.tmp / "log").exists())
+        (self.estado / "cobertura.corriendo").unlink()
+        self.correr("nuevas")
+        self.assertTrue(list(self.estado.glob("fondo-*")))
+        self.assertFalse(list(self.estado.glob("consultas-*")))
+        self.assertFalse((self.estado / "cobertura.corriendo").exists())
+
+    def test_la_ayuda_no_le_llega_a_otra_pieza_con_el_mismo_nombre(self):
+        self.estado.mkdir(parents=True)
+        (self.estado / "ayudas.json").write_text(json.dumps({"planilla": {"ayuda": "AYUDA AJENA", "huella": "0000000000"}}))
+        self.correr("--armar-lista", script="portero.py")
+        self.assertNotIn("AYUDA AJENA", (self.estado / "piezas.json").read_text(encoding="utf-8"))
 
     def esperar(self, archivo):
         for _ in range(150):

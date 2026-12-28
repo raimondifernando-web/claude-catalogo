@@ -494,6 +494,18 @@ class TestFrenoAntesDeTrabajar(Base):
             self.assertEqual(self.accion(sesion=s), "", "la segunda que falla ya no se reemplaza")
             self.assertEqual(len(self.llamadas()), antes)
 
+    def test_la_reeleccion_de_un_pedido_viejo_no_pisa_al_nuevo(self):
+        t = self.tmp / "charla.jsonl"
+        t.write_text(json.dumps({"type": "user", "message": {"content": "armame la planilla de gastos"}}), encoding="utf-8")
+        self.pedir()
+        lento = threading.Thread(target=self.hook, args=("PostToolUseFailure",), kwargs=dict(
+            tool_name="Skill", tool_input={"skill": "xlsx"}, transcript_path=str(t), env={"FALSO_TARDA": "3", "FALSO_PIEZAS": '["humanizalo"]'}))
+        lento.start()
+        time.sleep(1.2)
+        self.pedir("ahora escribime el texto de venta para la web", env={"FALSO_PIEZAS": '["marca:copy"]'})
+        lento.join()
+        self.assertIn("marca:copy", self.accion())
+
     def test_no_abre_vale_solo_si_la_intento(self):
         self.pedir()
         self.assertIn("nadie intentó", self.salir("no-abre"))

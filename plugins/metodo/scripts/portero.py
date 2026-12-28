@@ -873,7 +873,7 @@ def mensaje_con_elegidor(datos, sesion, prompt, inicio):
         if not est["hueco"]:
             est["hueco"] = True
             guardar_estado(sesion, est)
-            print(SIN_PIEZA)
+            F.salida("UserPromptSubmit", SIN_PIEZA)
     return None
 
 

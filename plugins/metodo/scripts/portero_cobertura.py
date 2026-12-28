@@ -8,12 +8,13 @@ de cuándo usarla y se prueba de nuevo: si así se encuentra, queda en ayudas.js
 Disparador: encadenado — lo lanza portero.py --armar-lista cuando en lo instalado aparece una pieza nueva o cambia su explicación (de a POR_VEZ). A mano: probar <nombre>… | todo | ver.
 Lo que ya estaba instalado la primera vez se da por visto: probar todo gasta cupo y lo pide la persona.
 """
-import hashlib
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 import portero as P
@@ -21,6 +22,9 @@ import portero_elegir as E
 
 POR_VEZ = 60             # piezas nuevas por vez: instalar un paquete enorme no se come el cupo; las demás quedan para la próxima
 LOTE = 10
+POR_DIA = 250            # consultas de la prueba automática; la que pide la persona (todo, o por nombre) no tiene tope
+TOPE = 1500              # segundos que puede durar una corrida automática
+REINTENTOS = 3
 ESCRIBIR = (
     "Para cada herramienta de la lista escribí UN pedido que haría una persona que no sabe que la herramienta existe y necesita justo lo que ella aporta. "
     "En castellano rioplatense, concreto, de 8 a 25 palabras, con lo que la distingue de herramientas parecidas. No la nombres ni copies su explicación. "
@@ -54,6 +58,7 @@ def guardar(nombre, d):
 
 
 def pedir_json(instruccion, texto, segundos=90):
+    de_fondo()
     for _ in (1, 2):
         r, _motivo = E.preguntar(instruccion, texto, segundos)
         try:
@@ -75,14 +80,29 @@ def cuerpo(nombre, tipo, largo):
         return ""
 
 
-def elegir(pedido):
-    # Corre de fondo: puede esperar, y si el servicio anda lento no tiene que poner a descansar al elegidor de las sesiones abiertas.
+def de_fondo():
+    """Corre de fondo: puede esperar, y ni una demora ni su gasto les tocan el elegidor a las sesiones abiertas."""
     E.ESPERA, E._salud = 45.0, lambda cambio=None: {"fallas": 0, "hasta": 0.0}
-    for _ in (1, 2):
-        r = E.elegir(pedido, cwd="", inicio=time.time())
-        if r["ok"]:
-            return [p["n"] for p in r["piezas"]]
-    return None                       # el servicio no contestó: no dice nada sobre la pieza
+    E.CUENTA, E.CONSULTAS_POR_DIA = "fondo-", int(os.environ.get("PORTERO_COBERTURA_TOPE") or POR_DIA)
+
+
+def elegir(par):
+    """`par`: (pedido, ayudas provisorias). Las provisorias viven solo en este proceso: nadie las lee hasta que se validan."""
+    pedido, provisorias = par
+    de_fondo()
+    de_verdad, todas = E.piezas_instaladas, dict(E.piezas_instaladas())
+    for n, a in provisorias.items():
+        if n in todas:
+            todas[n] = (todas[n][0], (a + ". " + todas[n][1])[:E.MAX_DESC + 120])
+    E.piezas_instaladas = lambda: todas
+    try:
+        for _ in (1, 2):
+            r = E.elegir(pedido, cwd="", inicio=time.time())
+            if r["ok"]:
+                return [p["n"] for p in r["piezas"]]
+        return None                   # el servicio no contestó: no dice nada sobre la pieza
+    finally:
+        E.piezas_instaladas = de_verdad
 
 
 def _corto(n):
@@ -94,7 +114,7 @@ def probar(nombres, mapear=map, decir=lambda *_: None):
     todas = E.piezas_instaladas()
     nombres, out = [n for n in nombres if n in todas], {}
     lotes = [nombres[i:i + LOTE] for i in range(0, len(nombres), LOTE)]
-    textos = ["\n\n".join("%s [%s]\n%s\n%s" % (n, todas[n][0], todas[n][1], cuerpo(n, todas[n][0], 500)) for n in lote) for lote in lotes]
+    textos = [_ficha(lote, todas) for lote in lotes]
     pedidos = {}
     for lote, d in zip(lotes, mapear(_escribir, textos)):
         pedidos.update({n: str(d.get(n) or "")[:400] if d else None for n in lote})
@@ -104,7 +124,7 @@ def probar(nombres, mapear=map, decir=lambda *_: None):
         if n not in con:
             out[n] = {"estado": "sin-dato" if pedidos.get(n) is None else "interna", "eligio": []}
     dudosas = []
-    for n, eligio in zip(con, mapear(elegir, [pedidos[n] for n in con])):
+    for n, eligio in zip(con, mapear(elegir, [(pedidos[n], {}) for n in con])):
         bien = eligio is not None and any(_corto(x) == _corto(n) for x in eligio)
         out[n] = {"estado": "encontrada" if bien else "sin-dato" if eligio is None else "no-aparece", "eligio": eligio or [], "pedido": pedidos[n]}
         if not bien and eligio:
@@ -117,6 +137,10 @@ def probar(nombres, mapear=map, decir=lambda *_: None):
             if d.get(str(i + 1)) == "igual":
                 out[n]["estado"] = "cubierta"
     return out
+
+
+def _ficha(lote, todas):
+    return "\n\n".join("%s [%s]\n%s\n%s" % (n, todas[n][0], todas[n][1], cuerpo(n, todas[n][0], 500)) for n in lote)
 
 
 def _escribir(t):
@@ -134,35 +158,83 @@ def _explicar(par):
 
 
 def mejorar(res, mapear=map):
-    """A cada una que no aparece le escribe cuándo usarla y repite el MISMO pedido. Queda solo si así se encuentra."""
+    """A cada una que no aparece le escribe cuándo usarla y repite el MISMO pedido. Queda solo si así se encuentra y no le saca un pedido a su vecina."""
     todas = E.piezas_instaladas()
-    faltan = [n for n, r in res.items() if r["estado"] == "no-aparece"]
-    nuevas = {n: a for n, a in zip(faltan, mapear(_explicar, [(n,) + tuple(todas[n]) for n in faltan])) if a}
-    if not nuevas:
+    faltan = [n for n, r in res.items() if r["estado"] == "no-aparece" and n in todas]
+    provisorias = {n: a for n, a in zip(faltan, mapear(_explicar, [(n,) + tuple(todas[n]) for n in faltan])) if a}
+    if not provisorias:
         return res
-    antes = leer("ayudas.json", {})
-    guardar("ayudas.json", dict(antes, **nuevas))
-    E.rehacer_lista()
-    for n, eligio in zip(nuevas, mapear(elegir, [res[n]["pedido"] for n in nuevas])):
-        if eligio and any(_corto(x) == _corto(n) for x in eligio):
-            res[n] = dict(res[n], estado="encontrada", mejorada=True, eligio=eligio)
-            antes[n] = nuevas[n]
-    guardar("ayudas.json", antes)
-    E.rehacer_lista()
+    sirven = {n: eligio for n, eligio in zip(provisorias, mapear(elegir, [(res[n]["pedido"], provisorias) for n in provisorias]))
+              if eligio and any(_corto(x) == _corto(n) for x in eligio)}
+    vecinas = sorted({v for n in sirven for v in res[n]["eligio"] if v in todas})
+    lotes = [vecinas[i:i + LOTE] for i in range(0, len(vecinas), LOTE)]
+    pedidos = {}
+    for lote, d in zip(lotes, mapear(_escribir, [_ficha(lote, todas) for lote in lotes])):
+        pedidos.update({v: str(d[v])[:400] for v in lote if d.get(v)})
+    for v, eligio in zip(pedidos, mapear(elegir, [(q, provisorias) for q in pedidos.values()])):
+        if eligio and v not in eligio:
+            for x in eligio:
+                sirven.pop(x, None)      # se quedó con lo de otra: su explicación promete de más
+    if sirven:
+        huellas = E.huellas()
+        ya = leer("ayudas.json", {})     # se relee recién ahora: solo se suma lo validado
+        ya.update({n: {"ayuda": provisorias[n], "huella": huellas[n]} for n in sirven if n in huellas})
+        guardar("ayudas.json", ya)
+        E.rehacer_lista()
+    for n, eligio in sirven.items():
+        res[n] = dict(res[n], estado="encontrada", mejorada=True, eligio=eligio)
     return res
 
 
 def anotar(res):
-    """Resultado por pieza, sin los pedidos."""
-    c, todas = leer("cobertura.json", {}), E.piezas_instaladas()
-    c.update({n: {"visto": huella(n, todas), "estado": r["estado"], "eligio": r["eligio"][:3], "fecha": time.strftime("%Y-%m-%d"), "mejorada": bool(r.get("mejorada"))} for n, r in res.items()})
+    """Resultado por pieza, sin los pedidos. La que no se pudo medir no se da por vista: se reintenta, hasta REINTENTOS veces."""
+    c, h = leer("cobertura.json", {}), E.huellas()
+    for n, r in res.items():
+        if n not in h:
+            continue                     # la desinstalaron mientras se probaba
+        fila = {"visto": h[n], "estado": r["estado"], "eligio": r["eligio"][:3], "fecha": time.strftime("%Y-%m-%d"), "mejorada": bool(r.get("mejorada"))}
+        if r["estado"] == "sin-dato":
+            antes = c.get(n) or {}
+            fila["intentos"] = 1 + (antes.get("intentos") or 0 if antes.get("intentada") == h[n] else 0)
+            fila["intentada"] = h[n]
+            if fila["intentos"] < REINTENTOS:
+                fila["visto"] = ""
+        c[n] = fila
     guardar("cobertura.json", c)
 
 
-def huella(n, todas):
-    """La explicación con la que se probó, sin la ayuda agregada: si su autor la cambia, se prueba de nuevo."""
-    d, a = todas[n][1], E.ayudas().get(n)
-    return hashlib.sha1((d[len(a) + 2:] if a and d.startswith(a) else d)[:150].encode("utf-8")).hexdigest()[:10]
+@contextlib.contextmanager
+def sola(tope):
+    """Una corrida por vez en la computadora. Pasado el tope se corta, con sus procesos."""
+    r, mia = ruta("cobertura.corriendo"), False
+    try:
+        P.asegurar_dir(os.path.dirname(r))
+        with contextlib.suppress(OSError):
+            if time.time() - os.path.getmtime(r) > 7200:
+                os.unlink(r)
+        os.close(os.open(r, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        mia = True
+    except OSError:
+        pass
+
+    def cortar():
+        import multiprocessing
+        for p in multiprocessing.active_children():
+            p.terminate()
+        with contextlib.suppress(OSError):
+            os.unlink(r)
+        os._exit(1)
+    reloj = threading.Timer(tope, cortar)
+    reloj.daemon = True
+    if mia:
+        reloj.start()
+    try:
+        yield mia
+    finally:
+        reloj.cancel()
+        if mia:
+            with contextlib.suppress(OSError):
+                os.unlink(r)
 
 
 def lanzar_si_hay_nuevas():
@@ -176,11 +248,12 @@ def lanzar_si_hay_nuevas():
 
 def nuevas():
     """Lo que apareció desde la última vez. La primera vez todo se da por visto."""
-    todas, c = E.piezas_instaladas(), leer("cobertura.json", {})
+    E.piezas_instaladas()
+    h, c = E.huellas(), leer("cobertura.json", {})
     if not c:
-        guardar("cobertura.json", {n: {"estado": "ya-estaba", "visto": huella(n, todas)} for n in todas})
+        guardar("cobertura.json", {n: {"estado": "ya-estaba", "visto": x} for n, x in h.items()})
         return []
-    return [n for n in todas if (c.get(n) or {}).get("visto") != huella(n, todas)][:POR_VEZ]
+    return [n for n, x in h.items() if (c.get(n) or {}).get("visto") != x][:POR_VEZ]
 
 
 def main(args):
@@ -196,16 +269,26 @@ def main(args):
         return
     if E.apagado():
         return
+    E.rehacer_lista()                    # lo instalado de ahora, no la lista guardada
     cuales = nuevas() if args[0] == "nuevas" else list(E.piezas_instaladas()) if args == ["todo"] else args
     if not cuales:
         return
+    sola_nuevas = args[0] == "nuevas"
+    if not sola_nuevas:
+        os.environ["PORTERO_COBERTURA_TOPE"] = "1000000"
     from concurrent.futures import ProcessPoolExecutor       # procesos y no hilos: cada consulta maneja sus señales
-    with ProcessPoolExecutor(int(os.environ.get("PORTERO_COBERTURA_JUNTAS") or 2)) as ex:
-        res = mejorar(probar(cuales, ex.map), ex.map)
-    anotar(res)
-    if args[0] == "nuevas":
+    with sola(TOPE if sola_nuevas else 7000) as mia:
+        if not mia:
+            return None if sola_nuevas else print("Ya hay una prueba de skills en marcha.")
+        with ProcessPoolExecutor(int(os.environ.get("PORTERO_COBERTURA_JUNTAS") or 2)) as ex:
+            res = mejorar(probar(cuales, ex.map), ex.map)
+        anotar(res)
+    if sola_nuevas:
+        res, sin = {n: r for n, r in res.items() if r["estado"] != "sin-dato"}, sum(r["estado"] == "sin-dato" for r in res.values())
+        if not res:
+            return                       # no se pudo medir ninguna: se reintenta sola
         mal = [n for n, r in res.items() if r["estado"] == "no-aparece"]
-        P.escribir_atomico(ruta("aviso-cobertura"), "Skills nuevas o cambiadas, probadas: %d. %s" % (len(res), "Claude las encuentra cuando hacen falta ✓" if not mal else
+        P.escribir_atomico(ruta("aviso-cobertura"), "Skills nuevas o cambiadas, probadas: %d%s. %s" % (len(res), " (%d sin medir todavía)" % sin if sin else "", "Claude las encuentra cuando hacen falta ✓" if not mal else
                                                     "Estas no aparecen cuando hacen falta ✗: " + ", ".join(mal[:8])))
     else:
         if os.environ.get("PORTERO_COBERTURA_DETALLE"):
