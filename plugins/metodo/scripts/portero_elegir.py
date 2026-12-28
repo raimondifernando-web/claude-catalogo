@@ -342,7 +342,7 @@ def de_fabrica(listado, globales):
 
 
 def carpetas_aprobadas():
-    """Las que la persona anotó como suyas (la misma lista que usa reglas-al-actuar): un repo ajeno no puede exigir sus piezas."""
+    """Las que la persona anotó como suyas (la misma lista que usa reglas-al-actuar). No hace falta para el portero: suma otros repos suyos a los que se entra desde una sesión abierta en otro lado."""
     try:
         with open(os.path.join(P.CFG, "metodo", "reglas-al-actuar-proyectos.txt"), encoding="utf-8") as f:
             return {os.path.realpath(os.path.expanduser(r.strip())) for r in f if r.strip() and not r.startswith("#")}
@@ -350,7 +350,53 @@ def carpetas_aprobadas():
         return set()
 
 
+def _repo(d):
+    """La raíz del repo de esa carpeta ('' si no está en uno). Una copia de trabajo (worktree) cuenta como su repo, si el repo la reconoce."""
+    d = os.path.realpath(d)
+    while True:
+        marca = os.path.join(d, ".git")
+        if os.path.isfile(marca):
+            try:
+                with open(marca, encoding="utf-8") as f:
+                    adentro = os.path.join(d, f.read(4000).partition("gitdir:")[2].strip())
+                with open(os.path.join(adentro, "gitdir"), encoding="utf-8") as f:
+                    vuelta = os.path.join(adentro, f.read(4000).strip())
+                trabajos = os.path.dirname(os.path.realpath(adentro))
+                comun = os.path.dirname(trabajos)
+                if os.path.basename(trabajos) == "worktrees" and os.path.basename(comun) == ".git" and _igual(vuelta, marca):
+                    return os.path.dirname(comun)
+            except (OSError, ValueError):
+                pass
+            return d
+        if os.path.exists(marca):
+            return d
+        if os.path.dirname(d) == d:
+            return ""
+        d = os.path.dirname(d)
+
+
+def _igual(a, b):
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def abierta_por_la_persona(carpeta):
+    """¿Es del proyecto en el que la persona abrió la sesión? Con eso alcanza, en cualquier carpeta y sin anotar nada: Claude Code ya le preguntó
+    si confiaba en ella. Vale lo mismo que ahí: todo ese repo, o lo que cuelga de esa carpeta, pero no otro repo bajado adentro."""
+    abierta = os.environ.get("CLAUDE_PROJECT_DIR") or ""
+    if not (os.path.isabs(abierta) and os.path.isabs(carpeta)):
+        return False
+    suyo, este = _repo(abierta), _repo(carpeta)
+    if suyo or este:
+        return bool(suyo and este) and _igual(suyo, este) and not _igual(suyo, P.HOME)
+    raiz, d = os.path.normcase(os.path.realpath(abierta)), os.path.normcase(os.path.realpath(carpeta))
+    if (os.path.normcase(os.path.realpath(P.HOME)) + os.sep).startswith(raiz.rstrip(os.sep) + os.sep):
+        return False                 # abrir la carpeta personal no es confiar en todo lo que hay en la computadora
+    return (d + os.sep).startswith(raiz.rstrip(os.sep) + os.sep)
+
+
 def es_de_confianza(carpeta):
+    if abierta_por_la_persona(carpeta):
+        return True
     d, aprobadas = os.path.realpath(carpeta), carpetas_aprobadas()
     while aprobadas:
         if d in aprobadas:
@@ -645,7 +691,7 @@ def nombres_de_carpeta(cwd):
 
 
 def es_ajena(n, tipo, cwd, de_carpeta, globales):
-    """¿Puede ser de un repo que la persona no aprobó? Se nombra, sin el texto de su autor, y no se exige."""
+    """¿Puede ser de un repo ajeno (ni el que abrió la persona ni uno aprobado)? Se nombra, sin el texto de su autor, y no se exige."""
     if es_de_confianza(cwd):
         return False
     if n not in globales and (n in de_carpeta or n not in FABRICA):

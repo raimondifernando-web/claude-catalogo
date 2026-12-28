@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -61,7 +62,7 @@ class Base(unittest.TestCase):
         self.log = self.tmp / "llamadas.jsonl"
         self.cwd = self.tmp / "proyecto-a"
         self.cwd.mkdir()
-        limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_"))}
+        limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_", "CLAUDE_PROJECT_DIR"))}
         self.env = dict(limpio, HOME=str(self.tmp), USERPROFILE=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_CLAUDE=str(self.falso),
                         FALSO_LOG=str(self.log), CLAUDECODE="1")
         self.mapa()
@@ -251,6 +252,39 @@ class TestElegidor(Base):
             d["ult"] = time.time() + 3600
             ruta.write_text(json.dumps(d))
         self.assertEqual(frenos, 4)
+
+    def test_en_cualquier_proyecto_que_abre_la_persona_se_exige_sin_anotar_nada(self):
+        self.pieza_de_carpeta()
+        env = {"FALSO_PIEZAS": '["ayuda-general"]', "CLAUDE_PROJECT_DIR": str(self.cwd)}
+        self.pedir(env=env)
+        self.assertIn("ayuda-general", self.accion(env=env))
+
+    def test_de_quien_es_la_carpeta(self):
+        import portero_elegir as E
+        def carpeta(*p):
+            d = self.tmp.joinpath(*p)
+            d.mkdir(parents=True, exist_ok=True)
+            return d
+        repo, suelta = carpeta("mio"), carpeta("suelta")
+        carpeta("mio", ".git", "worktrees", "w")
+        copia = carpeta("copia")
+        (copia / ".git").write_text("gitdir: %s\n" % (repo / ".git" / "worktrees" / "w"), encoding="utf-8")
+        (repo / ".git" / "worktrees" / "w" / "gitdir").write_text("%s\n" % (copia / ".git"), encoding="utf-8")
+        falsa = carpeta("falsa")                 # un zip ajeno que dice ser copia de trabajo de un repo mío
+        (falsa / ".git").write_text("gitdir: %s\n" % (repo / ".git" / "worktrees" / "w"), encoding="utf-8")
+        carpeta("mio", "bajado", ".git")
+        carpeta("suelta", "bajado", ".git")
+        casos = [(repo, repo, True), (repo, carpeta("mio", "a", "b"), True), (carpeta("mio", "a"), repo, True), (repo, copia, True), (copia, repo, True), (copia, copia, True),
+                 (repo, falsa, False), (repo, repo / "bajado", False), (repo, suelta, False), (suelta, carpeta("suelta", "x"), True),
+                 (suelta, suelta / "bajado", False), (suelta, carpeta("suelta-otra"), False), (suelta / "bajado", suelta / "bajado", True)]
+        import portero as P
+        with mock.patch.object(P, "HOME", str(self.tmp)):
+            for abierta, donde, va in casos + [(self.tmp, suelta, False), (self.tmp.parent, suelta, False)]:
+                with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(abierta)}):
+                    self.assertEqual(E.abierta_por_la_persona(str(donde)), va, "%s → %s" % (abierta, donde))
+            with mock.patch.dict(os.environ):
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+                self.assertFalse(E.abierta_por_la_persona(str(repo)))
 
     def test_en_una_carpeta_aprobada_por_la_persona_si_se_exige(self):
         self.pieza_de_carpeta()
