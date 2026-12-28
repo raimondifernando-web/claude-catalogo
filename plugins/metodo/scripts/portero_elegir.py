@@ -149,6 +149,18 @@ def piezas_instaladas():
     return rehacer_lista()
 
 
+def ayudas():
+    """Cuándo usar las piezas que no se encontraban con su propia explicación (portero_cobertura.py): las que trae el paquete y las de esta computadora."""
+    out = {}
+    for r in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "portero-ayudas.json"), os.path.join(P.ESTADO, "elegidor", "ayudas.json")):
+        try:
+            with open(r, encoding="utf-8") as f:
+                out.update({str(n): re.sub(r"[\x00-\x1f\x7f<>]", " ", str(a))[:220] for n, a in json.load(f).items() if a})
+        except (OSError, ValueError, AttributeError):
+            pass
+    return out
+
+
 def rehacer_lista():
     if not os.path.isfile(P.MAPA_JSON):
         return {}
@@ -157,6 +169,9 @@ def rehacer_lista():
         m = json.load(f)
     cerradas = {n for n, r in _rutas_skills().items() if _solo_persona(r)}
     piezas = armar_piezas(m, cerradas)
+    for n, ayuda in ayudas().items():
+        if n in piezas:
+            piezas[n] = (piezas[n][0], (ayuda + ". " + piezas[n][1])[:MAX_DESC + 120])
     P.escribir_atomico(guardada, json.dumps({"huella": huella, "piezas": piezas}, ensure_ascii=False))
     return piezas
 

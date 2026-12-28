@@ -196,6 +196,17 @@ def salida(evento, contexto="", aviso=""):
 
 # ---------------------------------------------------------------- mensaje nuevo
 
+def aviso_de_nuevas():
+    """El resultado de probar lo recién instalado (portero_cobertura.py), una sola vez."""
+    ruta = os.path.join(P.ESTADO, "elegidor", "aviso-cobertura")
+    if os.path.isfile(ruta):
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            with open(ruta, encoding="utf-8") as f:
+                texto = f.read(600)
+            os.unlink(ruta)
+            salida("UserPromptSubmit", aviso=texto)
+
+
 def _corto(n):
     return n.split(":")[-1]
 
@@ -473,8 +484,27 @@ def faltantes(datos, sesion, quien, pend, evento, cerrando=False):
         pend["piezas"] = faltan + abriendo
         guardar(sesion, quien, pend) if pend["piezas"] else sacar_pendiente(sesion, quien)
         anotar(sesion, datos, "no-se-pudo", no)
+        for p in no:
+            recordar(sesion, descartadas=p["n"])
         salida(evento, aviso="No se pudo abrir la pieza de este pedido (%s): falta un permiso o dio error." % ", ".join(p["n"] for p in no))
+        if not pend["piezas"] and reelegir(datos, sesion, quien, pend):
+            faltan = pend["piezas"]
     return faltan, abriendo
+
+
+def reelegir(datos, sesion, quien, pend):
+    """La elegida no abrió: se busca la que le sigue, una sola vez por pedido. Cambia `pend`; False si no hay otra."""
+    charla = transcripcion(datos, quien)
+    dichos = [t for q, t in E.leer_charla(charla, bool(quien), True, E.VENTANA_JUEZ)[0] if q == "Persona"] if charla else []
+    if pend["cambiada"] or not dichos:
+        return False
+    r = elegir_para(datos, sesion, dichos[-1], time.time(), solo_skills=bool(quien))
+    piezas = [p for p in separar_abiertas("" if quien else sesion, r["piezas"])[1] if not p.get("ajena")]
+    anotar(sesion, datos, "elegida-otra" if piezas else "sin-otra", piezas, motivo=r["motivo"], ms=r["ms"])
+    if piezas:
+        pend.update(piezas=piezas, intentos={}, aprobada="", salen=[], cambiada=1)
+        guardar(sesion, quien, pend)
+    return bool(piezas)
 
 
 def soltar(datos, sesion, quien, pend, evento):
@@ -563,7 +593,7 @@ def _la_otra(datos, quien, dichas, piezas, cwd):
     todas, de_carpeta, _, globales = E.todas_las_piezas(cwd, E.leer_charla(charla, bool(quien))[2] if charla else {})
     n = next((n for n in (E.nombre_real(d, todas) for d in dichas) if n and not es(n, piezas)), None)
     if not n:
-        return None, "falta el nombre de la otra pieza"
+        return None, "falta el nombre exacto de la otra pieza en la razón"
     if E.es_ajena(n, todas[n][0], cwd, de_carpeta, globales):
         return None, "esa pieza es de una carpeta que la persona no aprobó"
     return {"n": n, "t": todas[n][0], "g": P.limpiar_glosa(todas[n][1])}, ""
@@ -701,6 +731,8 @@ def _despues_de(datos, sesion):
                     anotar(sesion, datos, "no-se-pudo", [cual])
                 else:
                     cerrar("no-se-pudo", [cual], resuelto=False)
+                    if reelegir(datos, sesion, quien, pend):
+                        salida("PostToolUseFailure", "%s no abrió. En su lugar corresponde: %s." % (cual["n"], _como(pend["piezas"])))
             return
         if not quien:
             recordar(sesion, abiertas=abrio)

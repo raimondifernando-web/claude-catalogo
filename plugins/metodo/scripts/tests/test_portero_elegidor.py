@@ -473,6 +473,27 @@ class TestFrenoAntesDeTrabajar(Base):
         self.assertEqual(self.accion(), "")
         self.assertIn("juez-caido", self.eventos())
 
+    def test_si_la_elegida_no_abre_se_elige_otra_una_sola_vez(self):
+        t = self.tmp / "charla.jsonl"
+        t.write_text(json.dumps({"type": "user", "message": {"content": "armame la planilla de gastos"}}), encoding="utf-8")
+        yo, otra = {"transcript_path": str(t)}, {"FALSO_PIEZAS": '["humanizalo"]'}
+        for i, modo in enumerate(("error", "permiso")):
+            s = "f%d" % i
+            self.pedir(sesion=s)
+            self.accion("Skill", {"skill": "xlsx"}, sesion=s, **yo)
+            if modo == "error":
+                r = self.hook("PostToolUseFailure", tool_name="Skill", tool_input={"skill": "xlsx"}, sesion=s, env=otra, **yo)
+                self.assertIn("humanizalo", self.contexto(r))
+            else:                      # un permiso la rechaza: no llega ningún aviso y se descubre al cerrar
+                r = self.hook("Stop", sesion=s, env=otra, last_assistant_message="Listo.", **yo)
+                self.assertIn("humanizalo", r["reason"])
+            self.assertIn("humanizalo", self.accion(sesion=s))
+            self.accion("Skill", {"skill": "humanizalo"}, sesion=s, **yo)
+            antes = len(self.llamadas())
+            self.hook("PostToolUseFailure", tool_name="Skill", tool_input={"skill": "humanizalo"}, sesion=s, env=otra, **yo)
+            self.assertEqual(self.accion(sesion=s), "", "la segunda que falla ya no se reemplaza")
+            self.assertEqual(len(self.llamadas()), antes)
+
     def test_no_abre_vale_solo_si_la_intento(self):
         self.pedir()
         self.assertIn("nadie intentó", self.salir("no-abre"))
@@ -684,9 +705,9 @@ class TestFrenoAntesDeTrabajar(Base):
         d = json.loads(ruta.read_text()); d["intentos"]["xlsx"] -= 6; ruta.write_text(json.dumps(d))
         self.assertIn("No se pudo abrir", self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"})["systemMessage"])
         self.assertEqual(self.accion(), "")
-        self.pedir("armame otra planilla de gastos para el mes que viene")
-        self.accion("Skill", {"skill": "xlsx"})
-        self.assertIn("No se pudo abrir", self.hook("Stop", last_assistant_message="Listo.")["systemMessage"])
+        self.pedir("armame otra planilla de gastos para el mes que viene", sesion="s2")
+        self.accion("Skill", {"skill": "xlsx"}, sesion="s2")
+        self.assertIn("No se pudo abrir", self.hook("Stop", sesion="s2", last_assistant_message="Listo.")["systemMessage"])
         self.assertEqual(self.eventos().count("no-se-pudo"), 2)
 
     def test_nunca_traba_despues_de_cuatro_deja_pasar_y_se_ve(self):

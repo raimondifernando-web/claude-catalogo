@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Pruebas de «¿Claude encuentra cada pieza?», con un Claude de mentira y una carpeta personal temporal."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent
+# El elegidor de mentira solo encuentra «rara» si su explicación dice «guitarra»; a «planilla» siempre; por «gemela» elige «planilla»; «perdida», nunca.
+FALSO = r'''
+import json, os, re, sys
+q = sys.stdin.buffer.read().decode("utf-8"); a = sys.argv
+sis = open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read()
+open(os.environ["FALSO_LOG"], "a").write("x")
+if "escribí UN pedido" in sis:
+    r = {n: "" if n == "interna" else "necesito algo de " + n for n in re.findall(r"(?m)^(\S+) \[", q)}
+elif "Para cada caso hay un pedido" in sis:
+    r = {i: "igual" if e == "gemela" else "peor" for i, e in re.findall(r"(?s)(\d+)\. Pedido.*?Esperada: (\S+)", q)}
+elif "no se encuentra cuando hace falta" in sis:
+    r = {"cuando": "afinar la guitarra" if q.startswith("rara") else "cualquier cosa"}
+else:
+    p = q.split("algo de ")[-1].split()[0]
+    r = {"trabajo": True, "partes": [{"pide": "x", "pieza": "rara" if p == "rara" and "guitarra" in sis else "planilla"}]}
+print(json.dumps({"is_error": False, "result": json.dumps(r)}))
+'''
+
+
+class TestCobertura(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="portero-"))
+        self.cfg = self.tmp / "cfg"
+        self.estado = self.cfg / "state" / "portero" / "elegidor"
+        (self.cfg / "mapa").mkdir(parents=True)
+        (self.tmp / "falso.py").write_text(FALSO, encoding="utf-8")
+        limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_"))}
+        self.env = dict(limpio, HOME=str(self.tmp), USERPROFILE=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_CLAUDE=str(self.tmp / "falso.py"),
+                        FALSO_LOG=str(self.tmp / "log"), PYTHONUTF8="1")
+        self.mapa("planilla")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def mapa(self, *nombres):
+        (self.cfg / "mapa" / "mapa.json").write_text(json.dumps({"skills_personales": [{"nombre": n, "descripcion": "hace " + n} for n in nombres]}), encoding="utf-8")
+
+    def correr(self, *args, script="portero_cobertura.py"):
+        return subprocess.run([sys.executable, str(SCRIPTS / script), *args], capture_output=True, text=True, encoding="utf-8", env=self.env, timeout=120)
+
+    def cobertura(self):
+        return json.loads((self.estado / "cobertura.json").read_text(encoding="utf-8"))
+
+    def test_dice_cuales_aparecen_y_mejora_la_que_se_puede(self):
+        self.mapa("planilla", "rara", "gemela", "perdida", "interna")
+        r = self.correr("todo")
+        c = self.cobertura()
+        self.assertEqual({n: c[n]["estado"] for n in c}, {"planilla": "encontrada", "rara": "encontrada", "gemela": "cubierta", "perdida": "no-aparece", "interna": "interna"})
+        self.assertTrue(c["rara"]["mejorada"])
+        self.assertEqual(json.loads((self.estado / "ayudas.json").read_text(encoding="utf-8")), {"rara": "afinar la guitarra"}, "la ayuda que no sirvió no queda")
+        self.assertIn("no aparece: perdida", r.stdout)
+        self.assertNotIn("necesito algo", (self.estado / "cobertura.json").read_text(encoding="utf-8"))
+
+    def esperar(self, archivo):
+        for _ in range(150):
+            if (self.estado / archivo).exists():
+                return (self.estado / archivo).read_text(encoding="utf-8")
+            time.sleep(0.2)
+        self.fail("no apareció " + archivo)
+
+    def test_al_instalar_una_pieza_se_prueba_sola_y_avisa_una_vez(self):
+        self.correr("--armar-lista", script="portero.py")           # la primera vez: lo instalado se da por visto, sin gastar
+        self.assertEqual(self.cobertura()["planilla"]["estado"], "ya-estaba")
+        self.assertFalse((self.tmp / "log").exists())
+        self.mapa("planilla", "rara", "perdida")
+        self.correr("--armar-lista", script="portero.py")
+        self.assertIn("perdida", self.esperar("aviso-cobertura"))
+        c = self.cobertura()
+        self.assertEqual((c["planilla"]["estado"], c["rara"]["estado"], c["perdida"]["estado"]), ("ya-estaba", "encontrada", "no-aparece"))
+        yo = lambda: subprocess.run([sys.executable, str(SCRIPTS / "portero.py")], capture_output=True, text=True, encoding="utf-8", env=self.env, timeout=60, input=json.dumps(
+            {"hook_event_name": "UserPromptSubmit", "session_id": "s", "cwd": str(self.tmp), "prompt": "armame la planilla de gastos del mes"})).stdout
+        self.assertIn("perdida", json.loads(yo())["systemMessage"])
+        self.assertNotIn("Skills nuevas", yo())
+        gasto = (self.tmp / "log").stat().st_size
+        os.utime(self.estado / "cobertura-nuevas", (1, 1))
+        self.correr("--armar-lista", script="portero.py")
+        time.sleep(1)
+        self.assertEqual((self.tmp / "log").stat().st_size, gasto, "sin nada nuevo no se prueba de nuevo")
+
+
+if __name__ == "__main__":
+    unittest.main()
