@@ -407,13 +407,13 @@ def armar_mapa():
         log_error("mapa actualizar: se cortó a los %s s" % ESPERA_MAPA)
 
 
-def lanzar_mapa():
-    """Pide el mapa suelto: el mensaje no espera."""
-    if not lanzador_mapa():
+def lanzar_mapa(que="--armar-mapa"):
+    """Pide el mapa (o la lista del elegidor) suelto: el mensaje no espera."""
+    if que == "--armar-mapa" and not lanzador_mapa():
         return
     aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
     try:
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--armar-mapa"], stdin=subprocess.DEVNULL,
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), que], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **aparte)
     except Exception as e:
         log_error("mapa actualizar: %s" % e)
@@ -968,7 +968,12 @@ if __name__ == "__main__":
         except (AttributeError, ValueError):
             pass
     try:
-        armar_mapa() if sys.argv[1:] == ["--armar-mapa"] else main()
+        if sys.argv[1:] in (["--armar-mapa"], ["--armar-lista"]):
+            if sys.argv[1] == "--armar-mapa":
+                armar_mapa()
+            __import__("portero_elegir").rehacer_lista()
+        else:
+            main()
     except Exception as e:  # nunca una excepción hacia afuera
         log_error(donde(e))
     try:

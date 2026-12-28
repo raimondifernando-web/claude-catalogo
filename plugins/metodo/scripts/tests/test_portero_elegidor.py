@@ -35,7 +35,15 @@ if modo == "basura":
     print("cualquier cosa"); sys.exit(0)
 if modo == "charla":
     print(json.dumps({"is_error": False, "result": "Creo que conviene xlsx"})); sys.exit(0)
-print(json.dumps({"is_error": False, "result": "Acá va: " + json.dumps({"piezas": json.loads(os.environ.get("FALSO_PIEZAS", '["xlsx"]'))})}))
+if "Controlás una excusa" in open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read():
+    if os.environ.get("FALSO_JUEZ") == "caido":
+        sys.exit(1)
+    print(json.dumps({"is_error": False, "result": json.dumps({"vale": os.environ.get("FALSO_JUEZ") != "no", "por_que": "porque sí"})})); sys.exit(0)
+piezas = json.loads(os.environ.get("FALSO_PIEZAS", '["xlsx"]'))
+if "Contestaste que es un trabajo" in pedido:
+    piezas = json.loads(os.environ.get("FALSO_SEGUNDA", "[]"))
+print(json.dumps({"is_error": False, "result": "Acá va: " + json.dumps({"trabajo": bool(piezas) or "FALSO_SEGUNDA" in os.environ,
+                                                                       "partes": [{"pide": "algo", "pieza": p} for p in piezas]})}))
 '''
 
 
@@ -92,6 +100,16 @@ class Base(unittest.TestCase):
             return r["hookSpecificOutput"]["permissionDecisionReason"]
         return ""
 
+    def salir(self, args="", sesion="s1", env=None, **k):
+        """Claude abre no-corresponde. '' si se lo aprueban; si no, por qué lo frenan."""
+        t = self.tmp / ("charla-%s.jsonl" % sesion)
+        t.write_text(json.dumps({"type": "user", "message": {"content": "armame la planilla de gastos del mes con totales"}}), encoding="utf-8")
+        ti = {"skill": "metodo:no-corresponde", "args": args}
+        motivo = self.accion("Skill", ti, sesion=sesion, env=env, transcript_path=str(t), **k)
+        if not motivo:
+            self.hook("PostToolUse", tool_name="Skill", tool_input=ti, sesion=sesion, **k)
+        return motivo
+
     def skill(self, nombre, args="", fallo=False, **k):
         return self.hook("PostToolUseFailure" if fallo else "PostToolUse", tool_name="Skill", tool_input={"skill": nombre, "args": args}, **k)
 
@@ -134,8 +152,9 @@ class TestElegidor(Base):
     def test_mira_todo_lo_prendido_y_nada_mas(self):
         self.pedir()
         lista = self.llamadas()[0]["instruccion"]
-        for si in ("xlsx — armar", "humanizalo — ", "marca:copy — Write copy", "analista — tableros y métricas [ayudante]"):
+        for si in ("xlsx — armar", "humanizalo — ", "marca:copy — Write copy", "analista — tableros y métricas"):
             self.assertIn(si, lista)
+        self.assertGreater(lista.index("analista — "), lista.index("AYUDANTES"))
         for no in ("hojas:apagada", "pm-ventas", "arrancar —", "de-otro-proyecto"):
             self.assertNotIn(no, lista)
 
@@ -222,7 +241,7 @@ class TestElegidor(Base):
             d = json.loads(ruta.read_text())
             d["ult"] = time.time() + 3600
             ruta.write_text(json.dumps(d))
-        self.assertEqual(frenos, 3)
+        self.assertEqual(frenos, 4)
 
     def test_en_una_carpeta_aprobada_por_la_persona_si_se_exige(self):
         self.pieza_de_carpeta()
@@ -271,7 +290,7 @@ class TestElegidor(Base):
     def test_el_registro_no_guarda_el_pedido(self):
         self.pedir("armame la planilla de ventas confidenciales de Ferretería Zeta")
         self.accion()
-        self.skill("no-corresponde", "otro-oficio porque Ferretería Zeta vende tornillos")
+        self.salir("otro-oficio porque Ferretería Zeta vende tornillos")
         self.pedir("dale")
         for f in self.estado.rglob("*"):
             if f.is_file():
@@ -322,6 +341,7 @@ class TestCaido(Base):
     def test_con_la_lista_rota_no_queda_el_freno_del_pedido_anterior(self):
         self.pedir()
         (self.cfg / "mapa" / "mapa.json").write_text('{"skills_person')
+        (self.estado / "elegidor" / "piezas.json").write_text("{")
         self.assert_sigue(self.pedir("armame otra planilla para la semana que viene"))
         self.assertNotEqual(self.pedir("dale", sesion="s2"), None)
         self.assertEqual(self.accion(sesion="s2"), "")
@@ -405,8 +425,12 @@ class TestFrenoAntesDeTrabajar(Base):
     def test_salida_honesta_queda_registrada(self):
         self.pedir()
         self.accion()
-        self.skill("metodo:no-corresponde", "ya-resuelto")
+        self.assertEqual(self.salir("ya-resuelto: eso ya está en la charla de Ferretería Zeta"), "")
         self.assertEqual(self.accion(), "")
+        juicio = self.llamadas()[-1]["pedido"]
+        for si in ("Pedido de la persona: armame la planilla", "xlsx [skill] — armar planilla", "ya-resuelto"):
+            self.assertIn(si, juicio)
+        self.assertFalse([f for f in self.estado.rglob("*") if f.is_file() and "Zeta" in f.read_text(errors="replace")], "la razón no se guarda")
         self.assertEqual(self.registro()[-1]["evento"], "no-corresponde")
         self.assertEqual(self.registro()[-1]["motivo"], "ya-resuelto")
 
@@ -414,10 +438,82 @@ class TestFrenoAntesDeTrabajar(Base):
         for i, excusa in enumerate(("muy-chico", "", "ya sé hacerlo")):
             s = "x%d" % i
             self.pedir(sesion=s)
-            self.assertIn("sigue pendiente", self.contexto(self.skill("metodo:no-corresponde", excusa, sesion=s)))
+            self.assertIn("sigue pendiente", self.salir(excusa, sesion=s))
             self.assertIn("xlsx", self.accion(sesion=s))
             self.skill("xlsx", sesion=s)
             self.assertEqual(self.accion(sesion=s), "")
+        self.assertEqual(len(self.llamadas()), 3, "sin un motivo de la lista no se gasta en el juez")
+
+    def test_si_el_juez_no_la_aprueba_sigue_frenado(self):
+        self.pedir()
+        self.assertIn("No vale como salida (porque sí)", self.salir("otro-oficio: esto es legal", env={"FALSO_JUEZ": "no"}))
+        self.assertIn("xlsx", self.accion())
+        self.assertEqual(self.registro()[1]["evento"], "salida-rechazada")
+
+    def test_insistir_con_excusas_llega_al_tope_y_queda_a_la_vista(self):
+        self.pedir()
+        for _ in range(4):
+            self.assertNotEqual(self.salir("otro-oficio: no es", env={"FALSO_JUEZ": "no"}), "")
+        r = self.hook("PreToolUse", tool_name="Write", tool_input={})
+        self.assertIn("sin abrir la pieza", r["systemMessage"])
+        self.assertEqual(self.accion(), "")
+
+    def test_con_el_juez_caido_no_se_traba(self):
+        self.pedir()
+        self.assertEqual(self.salir("otro-oficio: no es", env={"FALSO_JUEZ": "caido"}), "")
+        self.assertEqual(self.accion(), "")
+        self.assertIn("juez-caido", self.eventos())
+
+    def test_no_abre_vale_solo_si_la_intento(self):
+        self.pedir()
+        self.assertIn("nadie intentó", self.salir("no-abre"))
+        self.accion("Skill", {"skill": "xlsx"})
+        self.assertEqual(self.salir("no-abre"), "")
+        self.assertEqual(len(self.llamadas()), 1, "eso se sabe sin preguntar")
+
+    def test_no_abre_con_dos_piezas_suelta_solo_la_que_se_intento(self):
+        self.pedir(env={"FALSO_PIEZAS": '["xlsx", "humanizalo"]'})
+        self.accion("Skill", {"skill": "xlsx"})
+        motivo = self.salir("no-abre")
+        self.assertIn("humanizalo", motivo)
+        self.assertNotIn("xlsx", motivo)
+        self.assertIn("humanizalo", self.accion())
+
+    def test_otra_mejor_pasa_a_ser_la_que_se_exige(self):
+        self.pedir()
+        self.assertIn("falta el nombre", self.salir("otra-mejor: hay una más justa"))
+        self.assertEqual(self.salir("otra-mejor: humanizalo, porque es un texto"), "")
+        self.assertIn("humanizalo", self.accion())
+        self.skill("humanizalo")
+        self.assertEqual(self.accion(), "")
+
+    def test_dos_partes_se_abren_las_dos(self):
+        self.pedir(env={"FALSO_PIEZAS": '["xlsx", "humanizalo"]'})
+        self.assertIn("xlsx y humanizalo", self.accion())
+        self.assertIn("humanizalo", self.contexto(self.skill("xlsx")))
+        motivo = self.accion()
+        self.assertIn("humanizalo", motivo)
+        self.assertNotIn("xlsx", motivo)
+        self.skill("humanizalo")
+        self.assertEqual(self.accion(), "")
+
+    def test_ninguna_ante_un_trabajo_se_pregunta_una_vez_mas(self):
+        self.assertIn("xlsx", self.contexto(self.pedir(env={"FALSO_PIEZAS": "[]", "FALSO_SEGUNDA": '["xlsx"]'})))
+        self.assertEqual(len(self.llamadas()), 2)
+        self.assertEqual(self.pedir("ayer salió el sol temprano y estuvo lindo en la costa", sesion="s2", env={"FALSO_PIEZAS": "[]"}), "")
+        self.assertEqual(len(self.llamadas()), 3)
+
+    def test_con_la_lista_vieja_no_se_espera_a_rehacerla(self):
+        self.pedir()
+        self.mapa(skills_personales=[{"nombre": "nueva", "descripcion": "otra cosa"}])
+        self.pedir(sesion="s2")
+        self.assertIn("xlsx — ", self.llamadas()[1]["instruccion"])
+        for _ in range(60):
+            time.sleep(0.2)
+            if "nueva" in (self.estado / "elegidor" / "piezas.json").read_text(encoding="utf-8"):
+                break
+        self.pedir(sesion="s3")
+        self.assertIn("nueva — ", self.llamadas()[2]["instruccion"])
 
     def test_abrir_otra_no_alcanza(self):
         self.pedir()
@@ -436,18 +532,18 @@ class TestFrenoAntesDeTrabajar(Base):
         self.assertNotEqual(self.accion(), "")
         self.assertEqual(self.accion("Skill", {"skill": "xlsx"}), "")     # la intenta; el permiso la rechaza y no hay PostToolUse
         ruta = self.estado / "pendientes" / "s1.json"
-        d = json.loads(ruta.read_text()); d["intentada"] -= 6; ruta.write_text(json.dumps(d))
+        d = json.loads(ruta.read_text()); d["intentos"]["xlsx"] -= 6; ruta.write_text(json.dumps(d))
+        self.assertIn("No se pudo abrir", self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"})["systemMessage"])
         self.assertEqual(self.accion(), "")
         self.pedir("armame otra planilla de gastos para el mes que viene")
         self.accion("Skill", {"skill": "xlsx"})
-        self.assertEqual(self.hook("Stop", last_assistant_message="Listo."), "")
+        self.assertIn("No se pudo abrir", self.hook("Stop", last_assistant_message="Listo.")["systemMessage"])
         self.assertEqual(self.eventos().count("no-se-pudo"), 2)
 
-    def test_nunca_traba_despues_de_tres_deja_pasar_y_se_ve(self):
+    def test_nunca_traba_despues_de_cuatro_deja_pasar_y_se_ve(self):
         self.pedir()
-        sys.path.insert(0, str(SCRIPTS))
         ruta = self.estado / "pendientes" / "s1.json"
-        for i in range(3):
+        for i in range(4):
             self.assertNotEqual(self.accion(), "", i)
             d = json.loads(ruta.read_text()); d["ult"] = 0; ruta.write_text(json.dumps(d))
         r = self.hook("PreToolUse", tool_name="Write", tool_input={})
@@ -551,7 +647,7 @@ class TestCharlaDeVariosMensajes(Base):
     def test_si_la_principal_es_nueva_se_exige_aunque_la_otra_ya_este_abierta(self):
         self.pedir()
         self.skill("xlsx")
-        self.pedir("ahora escribí el texto que acompaña a esa planilla", env={"FALSO_PIEZAS": '["humanizalo", "xlsx"]'})
+        self.pedir("ahora escribí el texto que acompaña a esa planilla", env={"FALSO_PIEZAS": '["xlsx", "humanizalo"]'})
         motivo = self.accion()
         self.assertIn("humanizalo", motivo)
         self.assertNotIn("xlsx", motivo)
@@ -568,9 +664,9 @@ class TestCharlaDeVariosMensajes(Base):
 
     def test_la_rechazada_por_otro_oficio_se_le_dice_al_elegidor(self):
         self.pedir()
-        self.skill("no-corresponde", "otro-oficio")
+        self.salir("otro-oficio")
         self.pedir("seguí armando lo que falta del informe del mes")
-        self.assertIn("no eran del oficio (elegilas solo si el pedido nuevo es claramente de eso): xlsx", self.llamadas()[1]["pedido"])
+        self.assertIn("no eran del oficio (elegilas solo si el pedido nuevo es claramente de eso): xlsx", self.llamadas()[-1]["pedido"])
 
     def test_pedido_nuevo_reemplaza_al_anterior(self):
         self.pedir()
@@ -584,14 +680,16 @@ class TestCharlaDeVariosMensajes(Base):
 
 
 class TestFrenoAntesDeContestar(Base):
-    def test_una_sola_vez_y_sin_bucle(self):
+    def test_dos_veces_y_sin_bucle(self):
         self.pedir()
         r = self.hook("Stop", last_assistant_message="Acá tenés la respuesta.")
         self.assertEqual(r["decision"], "block")
         self.assertIn("xlsx", r["reason"])
-        for _ in range(3):
-            self.assertEqual(self.hook("Stop", stop_hook_active=True, last_assistant_message="Acá tenés la respuesta."), "")
-        self.assertEqual(self.eventos(), ["elegida", "freno-al-cierre", "salteada-al-cierre"])
+        otra = lambda: self.hook("Stop", stop_hook_active=True, last_assistant_message="Acá tenés la respuesta.")
+        self.assertEqual(otra()["decision"], "block")
+        self.assertIn("sin abrir la pieza", otra()["systemMessage"])
+        self.assertEqual(otra(), "")
+        self.assertEqual(self.eventos(), ["elegida", "freno-al-cierre", "freno-al-cierre", "salteada"])
 
     def test_sin_eleccion_no_frena(self):
         self.pedir("contame qué opinás de esta nota de ayer", env={"FALSO_PIEZAS": "[]"})
@@ -634,14 +732,16 @@ class TestAyudantes(Base):
         self.skill("xlsx", agent_id="ag1", agent_type="analista")
         self.assertEqual(self.accion(agent_id="ag1", agent_type="analista"), "")
 
-    def test_al_terminar_se_frena_una_sola_vez(self):
+    def test_al_terminar_se_frena_dos_veces_y_sigue(self):
         self.encargar("analista")
         r = self.hook("SubagentStop", agent_id="ag1", agent_type="analista", last_assistant_message="¿Listo?")
         self.assertEqual(r["decision"], "block")
-        self.assertEqual(self.hook("SubagentStop", agent_id="ag1", agent_type="analista", stop_hook_active=True), "")
+        self.assertEqual(self.hook("SubagentStop", agent_id="ag1", agent_type="analista", stop_hook_active=True)["decision"], "block")
+        self.assertIn("systemMessage", self.hook("SubagentStop", agent_id="ag1", agent_type="analista", stop_hook_active=True))
 
-    def test_el_que_entrega_con_handback_se_frena_antes_de_entregar_una_vez(self):
+    def test_el_que_entrega_con_handback_se_frena_antes_de_entregar_dos_veces(self):
         self.encargar("analista")
+        self.assertIn("xlsx", self.accion("SubagentHandback", {"message": "listo"}, agent_id="ag1"))
         self.assertIn("xlsx", self.accion("SubagentHandback", {"message": "listo"}, agent_id="ag1"))
         self.assertEqual(self.accion("SubagentHandback", {"message": "listo"}, agent_id="ag1"), "")
         self.assertEqual(self.hook("SubagentStop", agent_id="ag1", agent_type="analista"), "")

@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 import portero as P
 import portero_elegir as E
 
-MAX_FRENOS = 3           # por pedido; llamadas a la vez (menos de JUNTAS segundos) cuentan como una
+MAX_FRENOS = 4           # por pedido, sumando acciones, cierres y excusas rechazadas; llamadas a la vez (menos de JUNTAS segundos) cuentan como una
+MAX_CIERRES = 2
 JUNTAS = 2.0
 ABRIENDO = 5.0           # lo que puede tardar en llegar el aviso de que la skill se abrió
 VENCE = 86400
@@ -44,6 +45,7 @@ def leer_pendiente(sesion, ayudante=""):
             d = json.load(f)
         if d["estado"] not in ("elegida", "por-elegir") or time.time() - float(d["ts"]) > VENCE:
             return None
+        d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("intentos", {}), ("aprobada", ""))})
         d["piezas"] = [{"n": str(x["n"]), "t": str(x["t"]), "g": str(x.get("g") or "")} for x in d["piezas"] if P.seguro(x["n"])]
         return d
     except (OSError, ValueError, KeyError, TypeError):
@@ -53,7 +55,7 @@ def leer_pendiente(sesion, ayudante=""):
 def poner_pendiente(sesion, ayudante, estado, piezas=(), **mas):
     limpiar()
     P.escribir_atomico(ruta_pendiente(sesion, ayudante), json.dumps(
-        dict({"estado": estado, "piezas": list(piezas), "frenos": 0, "ult": 0, "cierre": False, "ts": time.time()}, **mas), ensure_ascii=False))
+        dict({"estado": estado, "piezas": list(piezas), "frenos": 0, "ult": 0, "cierres": 0, "intentos": {}, "aprobada": "", "ts": time.time()}, **mas), ensure_ascii=False))
 
 
 def sacar_pendiente(sesion, ayudante=""):
@@ -138,14 +140,14 @@ def _como(piezas):
     s, a = [p["n"] for p in piezas if p["t"] == "skill"], [p["n"] for p in piezas if p["t"] == "ayudante"]
     partes = []
     if s:
-        partes.append("abrir con la herramienta Skill: %s" % " o ".join(s))
+        partes.append("abrir con la herramienta Skill: %s" % " y ".join(s))
     if a:
-        partes.append("delegar con Agent a: %s" % " o ".join(a))
-    return "; o ".join(partes)
+        partes.append("delegar con Agent a: %s" % " y ".join(a))
+    return "; y ".join(partes)
 
 
-SALIDA = ("Si de verdad no corresponde a este pedido, se dice abriendo la skill metodo:no-corresponde con una de estas palabras como argumento: "
-          + " · ".join(MOTIVOS) + ". Que el pedido sea corto o que ya sepas hacerlo no es un motivo. Queda anotado y se sigue sin esa pieza.")
+SALIDA = ("Si de verdad no corresponde a este pedido, se dice abriendo la skill metodo:no-corresponde con una de estas palabras y la razón en una frase: "
+          + " · ".join(MOTIVOS) + ". Otro modelo lee el pedido y decide si vale; que sea corto, que ya sepas hacerlo o que falten datos no vale.")
 
 
 def linea_ajena(piezas):
@@ -155,8 +157,8 @@ def linea_ajena(piezas):
 def linea_elegida(piezas, abiertas=False):
     if abiertas:
         return "Para este pedido corresponde %s, que ya está abierta en esta charla: sus pasos valen también para esto." % _decir(piezas)
-    return ("Para este pedido corresponde: %s. Se eligió mirando todo lo instalado; el tema manda, no la carpeta. La respuesta se arma con esa pieza: "
-            "la skill se abre con la herramienta Skill antes de contestar o de empezar, y al ayudante se le delega con Agent. %s" % (_decir(piezas), SALIDA))
+    return ("Para este pedido corresponde%s: %s. Se eligió mirando todo lo instalado; el tema manda, no la carpeta. La respuesta se arma con esa pieza: "
+            "la skill se abre con la herramienta Skill antes de contestar o de empezar, y al ayudante se le delega con Agent. %s" % ("n, una por cada parte y todas" if len(piezas) > 1 else "", _decir(piezas), SALIDA))
 
 
 _DICHO = {}
@@ -252,10 +254,10 @@ def mensaje(datos, sesion, pedido, inicio):
 
 
 def separar_abiertas(sesion, piezas):
-    """(las que ya se abrieron en esta charla, las que faltan). La primera es la más específica: si esa ya está abierta, no falta ninguna."""
+    """(las que ya se abrieron en esta charla, las que faltan). Cada una es de una parte distinta del pedido: hacen falta todas."""
     abiertas = [{"n": a} for a in P.leer_estado(sesion)["abiertas"]]
     ya = [p for p in piezas if es(p["n"], abiertas)]
-    return ya, [] if ya and ya[0] is piezas[0] else [p for p in piezas if p not in ya]
+    return ya, [p for p in piezas if p not in ya]
 
 
 def aviso_caido(sesion, motivo):
@@ -446,9 +448,90 @@ def _elegir_ahora(datos, sesion, inicio):
             pass
 
 
-def _no_se_pudo(datos, sesion, quien, pend):
+def guardar(sesion, quien, pend):
+    P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
+
+
+def faltantes(datos, sesion, quien, pend, evento, cerrando=False):
+    """(las que nadie intentó abrir, las que se están abriendo). Una intentada que no avisó que se abrió no se exige de nuevo: la rechazó un permiso
+    o dio error. Se saca, se anota y se le dice a la persona."""
+    faltan, abriendo, no = [], [], []
+    for p in pend["piezas"]:
+        t = pend["intentos"].get(p["n"])
+        (faltan if t is None else abriendo if not cerrando and abs(time.time() - t) < ABRIENDO else no).append(p)
+    if no:
+        pend["piezas"] = faltan + abriendo
+        guardar(sesion, quien, pend) if pend["piezas"] else sacar_pendiente(sesion, quien)
+        anotar(sesion, datos, "no-se-pudo", no)
+        salida(evento, aviso="No se pudo abrir la pieza de este pedido (%s): falta un permiso o dio error." % ", ".join(p["n"] for p in no))
+    return faltan, abriendo
+
+
+def soltar(datos, sesion, quien, pend, evento):
+    """Se llegó al tope: se sigue sin la pieza, y queda a la vista."""
     sacar_pendiente(sesion, quien)
-    anotar(sesion, datos, "no-se-pudo", pend["piezas"])
+    anotar(sesion, datos, "salteada", pend["piezas"])
+    salida(evento, aviso="Se siguió sin abrir la pieza elegida para este pedido (%s), después de %d avisos." % (
+        ", ".join(p["n"] for p in pend["piezas"]), pend["frenos"]))
+    return False
+
+
+def negar(motivo):
+    decir({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}})
+    return True
+
+
+def transcripcion(datos, quien):
+    """La conversación donde está el pedido: la de la sesión, o la del ayudante si el que actúa es uno."""
+    t = str(datos.get("transcript_path") or "")
+    if not quien:
+        return t
+    propia = os.path.join(os.path.splitext(t)[0], "subagents", "agent-%s.jsonl" % re.sub(r"[^\w.-]", "_", quien))
+    return propia if os.path.isfile(propia) else ""
+
+
+def pedir_salida(datos, sesion, quien, ti, inicio):
+    """Claude dice que la pieza no corresponde: lo decide otro. True si se rechaza (y la pieza sigue pendiente)."""
+    pend = leer_pendiente(sesion, quien)
+    if not pend or not pend["piezas"]:
+        return False
+    if pend["frenos"] >= MAX_FRENOS:
+        return soltar(datos, sesion, quien, pend, "PreToolUse")
+    razon = str(ti.get("args") or "")
+    motivo = next((m for m in MOTIVOS if m in P._normalizar_local(razon)), "")
+    vale, por_que, otra = False, "", None
+    if not motivo:
+        por_que = "eso no es un motivo válido"
+    elif motivo == "no-abre":
+        no_abren = P.leer_estado(sesion)["descartadas"]
+        sin_probar = [p["n"] for p in pend["piezas"] if p["n"] not in pend["intentos"] and p["n"] not in no_abren]
+        vale, por_que = not sin_probar, "nadie intentó abrirla todavía"
+    else:
+        if motivo == "otra-mejor":
+            todas = E.piezas_instaladas()
+            otra = next((n for n in (E.nombre_real(x.strip(".,;:()«»\"'`"), todas) for x in razon.split()) if n and not es(n, pend["piezas"])), None)
+        if motivo == "otra-mejor" and not otra:
+            por_que = "falta el nombre de la otra pieza"
+        else:
+            vale, por_que = E.juzgar(pend["piezas"], motivo, razon, transcripcion(datos, quien), str(datos.get("cwd") or ""), inicio)
+            if vale is None:
+                anotar(sesion, datos, "juez-caido", pend["piezas"], motivo=por_que)
+                salida("PreToolUse", aviso="No se pudo controlar si valía seguir sin la pieza elegida (%s): se dejó pasar." % ", ".join(p["n"] for p in pend["piezas"]))
+    with candado("pendiente-%s-%s" % (sesion, quien)) as mio:
+        pend = leer_pendiente(sesion, quien) if mio else None
+        if not pend:
+            return False
+        if vale is False:
+            pend["frenos"] += 1
+            if motivo == "no-abre":        # la que sí se intentó no se pide de nuevo: queda la que falta probar
+                pend["piezas"] = [p for p in pend["piezas"] if p["n"] in sin_probar] or pend["piezas"]
+            guardar(sesion, quien, pend)
+            anotar(sesion, datos, "salida-rechazada", pend["piezas"], motivo=motivo or "sin-motivo")
+            return negar("No vale como salida (%s). La pieza sigue pendiente: %s. Cómo: %s." % (por_que or "no es cierto para este pedido", _decir(pend["piezas"]), _como(pend["piezas"])))
+        pend["aprobada"] = motivo
+        if otra:
+            pend["piezas"], pend["intentos"] = [{"n": otra, "t": todas[otra][0], "g": P.limpiar_glosa(todas[otra][1])}], {}
+        guardar(sesion, quien, pend)
     return False
 
 
@@ -461,6 +544,8 @@ def antes_de_actuar(datos, sesion, inicio):
         return False
     if nombre == "SubagentHandback":
         return bool(quien) and _al_entregar(datos, sesion, quien)
+    if nombre == "Skill" and _corto(str(ti.get("skill") or "").lstrip("/")) == P.NO_CORRESPONDE:
+        return pend["estado"] == "elegida" and pedir_salida(datos, sesion, quien, ti, inicio)
     abriendo = nombre == "Skill" and es(str(ti.get("skill") or "").lstrip("/"), pend["piezas"])
     if not abriendo and not es_trabajo(nombre, ti):
         return False
@@ -474,11 +559,11 @@ def antes_de_actuar(datos, sesion, inicio):
 def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
     if abriendo:
         # Si la persona o un permiso la rechaza no llega ningún aviso de «se abrió»: con el intento anotado no se exige de nuevo.
-        pend["intentada"] = time.time()
-        P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
+        pend["intentos"][abriendo["n"]] = time.time()
+        guardar(sesion, quien, pend)
         return False
-    if pend.get("intentada"):
-        return False if abs(time.time() - pend["intentada"]) < ABRIENDO else _no_se_pudo(datos, sesion, quien, pend)
+    if not faltantes(datos, sesion, quien, pend, "PreToolUse")[0]:
+        return False
     if nombre in ("Agent", "Task"):
         tipo, encargo = str(ti.get("subagent_type") or ""), str(ti.get("prompt") or "")
         a_quien = es(tipo, [p for p in pend["piezas"] if p["t"] == "ayudante"])
@@ -488,19 +573,13 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
     ahora = time.time()
     if abs(ahora - pend["ult"]) > JUNTAS:        # abs: si el reloj retrocede, el tope sigue contando
         if pend["frenos"] >= MAX_FRENOS:
-            sacar_pendiente(sesion, quien)
-            anotar(sesion, datos, "salteada", pend["piezas"])
-            salida("PreToolUse", aviso="Se siguió sin abrir la pieza elegida para este pedido (%s), después de %d avisos." % (
-                ", ".join(p["n"] for p in pend["piezas"]), MAX_FRENOS))
-            return False
+            return soltar(datos, sesion, quien, pend, "PreToolUse")
         pend["frenos"] += 1
         pend["ult"] = ahora
         P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))   # si no se puede anotar, no se frena
         anotar(sesion, datos, "freno", pend["piezas"])
-    motivo = ("Antes de esta acción falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Después se repite esta misma acción. %s"
-              % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA))
-    decir({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}})
-    return True
+    return negar("Antes de esta acción falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Después se repite esta misma acción. %s"
+                 % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA))
 
 
 # ---------------------------------------------------------------- después de una skill o de un encargo
@@ -524,18 +603,31 @@ def _despues_de(datos, sesion):
         if not quien:
             recordar(sesion, resuelto=resuelto)
 
+    def una_menos(evento, cual):
+        quedan = [p for p in piezas if p is not cual]
+        if not quedan:
+            return cerrar(evento, [cual])
+        pend["piezas"] = quedan
+        guardar(sesion, quien, pend)
+        anotar(sesion, datos, evento, [cual])
+        if any(p["n"] not in pend["intentos"] for p in quedan):
+            salida("PostToolUse", "Para la otra parte del pedido falta: %s." % _como(quedan))
+
     if nombre == "Skill":
         abrio = str(ti.get("skill") or "").lstrip("/")[:64]
         if not P.seguro(abrio):
             return
         if _corto(abrio) == P.NO_CORRESPONDE:
-            if pend and not fallo:
-                dicho = P._normalizar_local(ti.get("args") or "")
-                motivo = next((m for m in MOTIVOS if m in dicho), "")
-                if not motivo:           # «es muy chico» o nada: no es una salida, la pieza sigue pendiente
-                    anotar(sesion, datos, "motivo-no-vale", piezas)
-                    salida("PostToolUse", "Eso no es un motivo válido: la pieza sigue pendiente. Cómo: %s." % _como(piezas))
-                    return
+            motivo = pend.get("aprobada") if pend and not fallo else ""       # la aprobó pedir_salida, antes de que se abriera
+            if motivo == "otra-mejor":
+                anotar(sesion, datos, "no-corresponde", piezas, motivo=motivo)
+                pend["aprobada"] = ""
+                faltan = separar_abiertas(sesion, piezas)[1]
+                if not faltan:
+                    return cerrar("abierta", piezas)
+                guardar(sesion, quien, pend)
+                salida("PostToolUse", "Vale. Entonces falta: %s." % _como(piezas))
+            elif motivo:
                 cerrar("no-corresponde", piezas, motivo)
                 if motivo == "otro-oficio":
                     for x in piezas:
@@ -548,7 +640,7 @@ def _despues_de(datos, sesion):
                 quedan = [p for p in piezas if p is not cual]
                 if quedan:
                     pend["piezas"] = quedan
-                    P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
+                    guardar(sesion, quien, pend)
                     anotar(sesion, datos, "no-se-pudo", [cual])
                 else:
                     cerrar("no-se-pudo", [cual], resuelto=False)
@@ -556,7 +648,7 @@ def _despues_de(datos, sesion):
         if not quien:
             recordar(sesion, abiertas=abrio)
         if cual:
-            cerrar("abierta", [cual])
+            una_menos("abierta", cual)
         elif pend and pend["estado"] == "elegida" and _corto(abrio) not in P.RITUALES:
             anotar(sesion, datos, "otra", [{"n": abrio}])
         elif pend and _corto(abrio) not in P.RITUALES:
@@ -567,13 +659,13 @@ def _despues_de(datos, sesion):
         cual = es(str(ti.get("subagent_type") or ""), [p for p in piezas if p["t"] == "ayudante"]) or next(
             (p for p in piezas if p["t"] == "skill" and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(_corto(p["n"])), encargo)), None)
         if cual:
-            cerrar("delegada", [cual])
+            una_menos("delegada", cual)
 
 
 # ---------------------------------------------------------------- al cerrar el turno
 
 def al_cerrar(datos, sesion):
-    """Stop y SubagentStop: una respuesta sin acciones también pasa por la pieza. Una sola vez por elección."""
+    """Stop y SubagentStop: una respuesta sin acciones también pasa por la pieza. Como mucho dos veces por elección."""
     quien = str(datos.get("agent_id") or "")
     if datos.get("hook_event_name") == "SubagentStop" and not quien:
         return                 # un ayudante interno de Claude Code: no es el cierre de la sesión
@@ -582,12 +674,11 @@ def al_cerrar(datos, sesion):
         return
     if pend["estado"] == "por-elegir":
         return sacar_pendiente(sesion, quien)
-    if pend.get("intentada"):
-        return _no_se_pudo(datos, sesion, quien, pend)
-    if pend["cierre"]:
-        sacar_pendiente(sesion, quien)
-        anotar(sesion, datos, "salteada-al-cierre", pend["piezas"])
+    evento = str(datos.get("hook_event_name") or "Stop")
+    if not faltantes(datos, sesion, quien, pend, evento, cerrando=True)[0]:
         return
+    if pend["cierres"] >= MAX_CIERRES or pend["frenos"] >= MAX_FRENOS:
+        return soltar(datos, sesion, quien, pend, evento)
     ultimo = str(datos.get("last_assistant_message") or "").strip()
     if not quien and es_pregunta(ultimo):
         anotar(sesion, datos, "pregunta-antes", pend["piezas"])
@@ -607,16 +698,17 @@ def es_pregunta(texto):
 def _al_entregar(datos, sesion, quien):
     """El ayudante que entrega con SubagentHandback manda su informe antes de cerrar: el control va ahí, una sola vez."""
     pend = leer_pendiente(sesion, quien)
-    if not pend or not pend["piezas"] or pend["cierre"] or pend.get("intentada"):
+    if not pend or not pend["piezas"] or not faltantes(datos, sesion, quien, pend, "PreToolUse", cerrando=True)[0]:
         return False
-    motivo = _marcar_cierre(datos, sesion, quien, pend)
-    decir({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}})
-    return True
+    if pend["cierres"] >= MAX_CIERRES or pend["frenos"] >= MAX_FRENOS:
+        return soltar(datos, sesion, quien, pend, "PreToolUse")
+    return negar(_marcar_cierre(datos, sesion, quien, pend))
 
 
 def _marcar_cierre(datos, sesion, quien, pend):
-    pend["cierre"] = True      # la marca va antes que el freno: si no se puede escribir, no se frena y no hay forma de repetirlo
-    P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
+    pend["cierres"] += 1       # la cuenta va antes que el freno: si no se puede escribir, no se frena y no hay forma de repetirlo sin fin
+    pend["frenos"] += 1
+    guardar(sesion, quien, pend)
     anotar(sesion, datos, "freno-al-cierre", pend["piezas"])
     return ("Falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Si con ella la respuesta cambia, se da la respuesta corregida "
                       "completa; si no cambia, alcanza con una línea que lo diga, sin repetirla. %s" % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA))
