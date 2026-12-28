@@ -278,6 +278,13 @@ class TestElegidor(Base):
                  (repo, falsa, False), (repo, repo / "bajado", False), (repo, suelta, False), (suelta, carpeta("suelta", "x"), True),
                  (suelta, suelta / "bajado", False), (suelta, carpeta("suelta-otra"), False), (suelta / "bajado", suelta / "bajado", True)]
         import portero as P
+        if os.name != "nt":
+            enlace, cano = carpeta("enlace"), carpeta("cano")
+            (enlace / ".git").symlink_to(copia / ".git")
+            carpeta("mio", ".git", "worktrees", "z")
+            os.mkfifo(repo / ".git" / "worktrees" / "z" / "gitdir")
+            (cano / ".git").write_text("gitdir: %s\n" % (repo / ".git" / "worktrees" / "z"), encoding="utf-8")
+            casos += [(repo, enlace, False), (repo, cano, False)]
         with mock.patch.object(P, "HOME", str(self.tmp)):
             for abierta, donde, va in casos + [(self.tmp, suelta, False), (self.tmp.parent, suelta, False)]:
                 with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(abierta)}):
@@ -285,6 +292,29 @@ class TestElegidor(Base):
             with mock.patch.dict(os.environ):
                 os.environ.pop("CLAUDE_PROJECT_DIR", None)
                 self.assertFalse(E.abierta_por_la_persona(str(repo)))
+
+    def test_un_puntero_de_red_no_se_abre(self):
+        import portero_elegir as E
+        (self.cwd / ".git").write_text("gitdir: \\\\ajeno\\x\\.git\\worktrees\\w\n", encoding="utf-8")
+        with mock.patch.object(E.os.path, "isfile", side_effect=lambda r, real=os.path.isfile: self.assertNotIn("ajeno", str(r)) or real(r)):
+            self.assertEqual(E._repo(str(self.cwd)), os.path.realpath(self.cwd))
+
+    def test_la_confianza_es_de_donde_esta_la_pieza(self):
+        import portero as P
+        import portero_elegir as E
+        arriba, abierta = self.tmp / "bajadas", self.tmp / "bajadas" / "trabajo"
+        for d, n in ((arriba, "de-arriba"), (abierta, "de-aca")):
+            (d / ".claude" / "skills" / n).mkdir(parents=True)
+            (d / ".claude" / "skills" / n / "SKILL.md").write_text("---\nname: %s\ndescription: x\n---\n" % n, encoding="utf-8")
+        (abierta / "otro" / ".git").mkdir(parents=True)
+        with mock.patch.object(P, "HOME", str(self.tmp)), mock.patch.object(P, "CFG", str(self.cfg)), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(abierta)}):
+            cwd = str(abierta)
+            todas = E.piezas_de_carpeta(cwd)
+            self.assertEqual(set(todas), {"de-arriba", "de-aca"})
+            for n, ajena in (("de-aca", False), ("de-arriba", True), ("otro:bajada", True), ("conector:grafico", False)):
+                self.assertEqual(E.es_ajena(n, "skill", cwd, todas, {}), ajena, n)
+            self.assertEqual(E.ruta_guia("de-arriba", cwd), "")
+            self.assertNotEqual(E.ruta_guia("de-aca", cwd), "")
 
     def test_en_una_carpeta_aprobada_por_la_persona_si_se_exige(self):
         self.pieza_de_carpeta()
@@ -858,7 +888,7 @@ class TestFrenoAntesDeTrabajar(Base):
             self.assertEqual(E.ruta_guia("fotos", str(self.cwd)), "", "de una carpeta sin aprobar no se manda a leer nada")
             (self.cfg / "metodo").mkdir()
             (self.cfg / "metodo" / "reglas-al-actuar-proyectos.txt").write_text(str(self.cwd) + "\n", encoding="utf-8")
-            self.assertEqual(E.ruta_guia("fotos", str(self.cwd)), str(guia))
+            self.assertEqual(E.ruta_guia("fotos", str(self.cwd)), os.path.realpath(guia))
         finally:
             P.CFG = antes
         self.pedir(env={"FALSO_PIEZAS": '["fotos"]'})

@@ -628,7 +628,7 @@ def _la_otra(datos, quien, dichas, piezas, cwd):
     if not n:
         return None, "falta el nombre exacto de la otra pieza en la razón"
     if E.es_ajena(n, todas[n][0], cwd, de_carpeta, globales):
-        return None, "esa pieza es de una carpeta que la persona no aprobó"
+        return None, "esa pieza es de un repo ajeno a este proyecto"
     return {"n": n, "t": todas[n][0], "g": P.limpiar_glosa(todas[n][1])}, ""
 
 

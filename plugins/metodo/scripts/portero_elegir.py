@@ -44,7 +44,7 @@ INSTRUCCION = (
     "Elegís qué skills corresponden a un pedido. Lista completa de lo instalado:\n\n%s\n\n"
     "Reglas:\n"
     "1. Primero separá lo que pide el mensaje: cada resultado distinto es una parte (casi siempre hay una sola; a veces dos, rara vez tres). El modo "
-    "de hacerlo, un dato o una condición no son otra parte.\n"
+    "de hacerlo, un dato o una condición no son otra parte. Traer algo de un lugar que tiene su propia pieza y después armar otra cosa con eso son dos.\n"
     "2. Para cada parte nombrá UNA pieza: la hecha justo para ese resultado, no una más general, ni una vecina, "
     "ni una puerta de entrada que reparte a otras si la específica está en la lista, ni una que ayude a decidir si conviene cuando ya se pide hacerlo. "
     "Mirá toda la lista antes de elegir; muchas explicaciones están en inglés. El tema manda, no la carpeta.\n"
@@ -210,11 +210,11 @@ def _refrescar_mapa():
 
 def _subiendo(cwd):
     """La carpeta donde se trabaja y las de arriba, hasta la raíz del repo."""
-    d = cwd
     if not cwd or not os.path.isabs(cwd):
         return
-    for _ in range(6):
-        if os.path.realpath(d) == os.path.realpath(P.HOME) or os.path.dirname(d) == d:
+    d = os.path.realpath(cwd)          # sin enlaces: la misma ruta con la que se decide de quién es
+    for _ in range(12):
+        if _igual(d, P.HOME) or os.path.dirname(d) == d:
             return
         yield d
         if os.path.exists(os.path.join(d, ".git")):
@@ -225,15 +225,17 @@ def _subiendo(cwd):
 def ruta_guia(nombre, cwd):
     """El SKILL.md de una pieza instalada o, en una carpeta aprobada, de una propia de esa carpeta."""
     ruta = P._ruta_skill(nombre)
-    if not ruta and P.seguro(nombre) and ":" not in nombre and es_de_confianza(cwd):
-        ruta = next((r for r in (os.path.join(d, ".claude", "skills", nombre, "SKILL.md") for d in _subiendo(cwd)) if os.path.isfile(r)), "")
+    if not ruta and P.seguro(nombre) and ":" not in nombre:
+        ruta = next((r for r in (os.path.join(d, ".claude", "skills", nombre, "SKILL.md") for d in _subiendo(cwd) if es_de_confianza(d)) if os.path.isfile(r)), "")
     return ruta
 
 
-def piezas_de_carpeta(cwd):
+def piezas_de_carpeta(cwd, solo_propias=False):
     """Las skills y ayudantes propios de la carpeta donde se trabaja (y de las de arriba, hasta la raíz del repo): el mapa global no los trae."""
     out = {}
     for d in _subiendo(cwd):
+        if solo_propias and not es_de_confianza(d):
+            continue                   # la confianza es de la carpeta donde está la pieza, no de la carpeta donde se trabaja
         base = os.path.join(glob.escape(d), ".claude")
         for r in sorted(glob.glob(os.path.join(base, "skills", "*", "SKILL.md")))[:60]:
             n, cab = os.path.basename(os.path.dirname(r)), _cabecera(r)
@@ -351,32 +353,50 @@ def carpetas_aprobadas():
 
 
 def _repo(d):
-    """La raíz del repo de esa carpeta ('' si no está en uno). Una copia de trabajo (worktree) cuenta como su repo, si el repo la reconoce."""
+    """La raíz del repo de esa carpeta ('' si no está en uno; la carpeta personal versionada no cuenta). Una copia de trabajo (worktree) es de su
+    repo si el repo la reconoce. El puntero lo pudo escribir un ajeno: se mira que tenga la forma de siempre antes de abrir nada."""
     d = os.path.realpath(d)
-    while True:
+    while not _igual(d, P.HOME):
         marca = os.path.join(d, ".git")
-        if os.path.isfile(marca):
+        if os.path.isfile(marca) and not os.path.islink(marca):
             try:
                 with open(marca, encoding="utf-8") as f:
-                    adentro = os.path.join(d, f.read(4000).partition("gitdir:")[2].strip())
-                with open(os.path.join(adentro, "gitdir"), encoding="utf-8") as f:
-                    vuelta = os.path.join(adentro, f.read(4000).strip())
-                trabajos = os.path.dirname(os.path.realpath(adentro))
+                    puntero = f.read(4000).partition("gitdir:")[2].strip()
+                adentro = os.path.normpath(os.path.join(d, puntero))
+                trabajos = os.path.dirname(adentro)
                 comun = os.path.dirname(trabajos)
-                if os.path.basename(trabajos) == "worktrees" and os.path.basename(comun) == ".git" and _igual(vuelta, marca):
-                    return os.path.dirname(comun)
+                de_red = puntero.replace("\\", "/").startswith("//")          # abrir una ruta de red en Windows manda la credencial a ese servidor
+                if not de_red and os.path.basename(trabajos) == "worktrees" and os.path.basename(comun) == ".git" and os.path.isfile(os.path.join(adentro, "gitdir")):
+                    with open(os.path.join(adentro, "gitdir"), encoding="utf-8") as f:
+                        vuelta = f.read(4000).strip()
+                    if not vuelta.replace("\\", "/").startswith("//") and _igual(os.path.join(adentro, vuelta), marca):
+                        return os.path.dirname(comun)
             except (OSError, ValueError):
                 pass
             return d
-        if os.path.exists(marca):
+        if os.path.lexists(marca):
             return d
         if os.path.dirname(d) == d:
             return ""
         d = os.path.dirname(d)
+    return ""
 
 
 def _igual(a, b):
-    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    """La misma carpeta aunque esté escrita con otras mayúsculas o acentos."""
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
+
+
+def _adentro(d, raiz):
+    d = os.path.realpath(d)
+    while not _igual(d, raiz):
+        if os.path.dirname(d) == d:
+            return False
+        d = os.path.dirname(d)
+    return True
 
 
 def abierta_por_la_persona(carpeta):
@@ -387,11 +407,9 @@ def abierta_por_la_persona(carpeta):
         return False
     suyo, este = _repo(abierta), _repo(carpeta)
     if suyo or este:
-        return bool(suyo and este) and _igual(suyo, este) and not _igual(suyo, P.HOME)
-    raiz, d = os.path.normcase(os.path.realpath(abierta)), os.path.normcase(os.path.realpath(carpeta))
-    if (os.path.normcase(os.path.realpath(P.HOME)) + os.sep).startswith(raiz.rstrip(os.sep) + os.sep):
-        return False                 # abrir la carpeta personal no es confiar en todo lo que hay en la computadora
-    return (d + os.sep).startswith(raiz.rstrip(os.sep) + os.sep)
+        return bool(suyo and este) and _igual(suyo, este)
+    # abrir la carpeta personal, o una de más arriba, no es confiar en todo lo que hay en la computadora
+    return not _adentro(P.HOME, abierta) and _adentro(carpeta, abierta)
 
 
 def es_de_confianza(carpeta):
@@ -690,10 +708,17 @@ def nombres_de_carpeta(cwd):
     return nombres, enlaces          # lo que está detrás de un enlace no se miró: con la duda, no se exige
 
 
-def es_ajena(n, tipo, cwd, de_carpeta, globales):
+def _de_un_repo_de_adentro(n, cwd):
+    """Claude Code nombra «carpeta:skill» a las de las carpetas de adentro: si esa carpeta es otro repo, no es de la persona."""
+    prefijo = n.rpartition(":")[0]
+    return any(prefijo and os.path.isdir(d) and not es_de_confianza(d) for d in (os.path.join(b, prefijo) for b in (cwd, os.environ.get("CLAUDE_PROJECT_DIR") or cwd)))
+
+
+def es_ajena(n, tipo, cwd, de_carpeta, globales, propias=None):
     """¿Puede ser de un repo ajeno (ni el que abrió la persona ni uno aprobado)? Se nombra, sin el texto de su autor, y no se exige."""
     if es_de_confianza(cwd):
-        return False
+        propias = piezas_de_carpeta(cwd, True) if propias is None else propias
+        return n not in globales and (n not in propias if n in de_carpeta else _de_un_repo_de_adentro(n, cwd))
     if n not in globales and (n in de_carpeta or n not in FABRICA):
         return True                  # lo que solo se conoce por el listado de la sesión tampoco se sabe de quién es
     if n in globales and tipo == "skill":
@@ -711,7 +736,8 @@ def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rech
     if not globales:
         return fin(False, motivo="sin-mapa")
     aprobada = es_de_confianza(cwd)
-    texto_de = lambda n, d: " — " + d if aprobada or n in FABRICA else ""      # el texto que escribió un repo ajeno tampoco llega al elegidor
+    propias = piezas_de_carpeta(cwd, True) if de_carpeta else {}
+    texto_de = lambda n, d: " — " + d if n in FABRICA or not es_ajena(n, "", cwd, de_carpeta, {}, propias) else ""      # el texto que escribió un repo ajeno tampoco llega al elegidor
     lista = "SKILLS\n%s\n\nAYUDANTES\n%s" % tuple("\n".join("%s — %s" % (n, d) for n, (t, d) in globales.items() if t == tipo) for tipo in ("skill", "ayudante"))
     partes = ["Carpeta: %s" % P.ultimo_tramo(cwd)]
     if de_carpeta:
@@ -758,6 +784,6 @@ def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rech
         # la sesión manda: si dice qué puede abrir y esta no está, no se le exige
         if puede_abrir.get(todas[n][0]) and n not in puede_abrir[todas[n][0]] and n not in de_carpeta:
             continue
-        ajena = es_ajena(n, todas[n][0], cwd, de_carpeta, globales)
+        ajena = es_ajena(n, todas[n][0], cwd, de_carpeta, globales, propias)
         out.append({"n": n, "t": todas[n][0], "g": "" if ajena else P.limpiar_glosa(todas[n][1]), "ajena": ajena})
     return fin(True, out[:MAX_PIEZAS])
