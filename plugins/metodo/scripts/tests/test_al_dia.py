@@ -151,9 +151,12 @@ D="$(dirname "$0")"
 echo "$2 $3" >> "$D/llamadas"
 """
 
-    def correr(self, apagados_antes=""):
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, d, True)
+    def correr(self, apagados_antes="", d=None, corte=False):
+        if d is None:
+            d = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, d, True)
+        self.d = d
+        (d / "metodo").mkdir(exist_ok=True)
         py = d / "claude"
         py.write_text(self.CLAUDE)
         py.chmod(0o755)
@@ -163,10 +166,12 @@ echo "$2 $3" >> "$D/llamadas"
         (d / "lista").write_text(sano + fila % ("apagado", "✘ disabled") + fila % ("roto", "✘ failed to load"))
         (d / "settings.json").write_text(json.dumps({"enabledPlugins": {
             "metodo@cat": not self.metodo_apagado, "apagado@cat": False, "apagado-sin-instalar@cat": False, "roto@cat": True}}))
-        bloque = TEXTO[TEXTO.index("# Los que la persona apagó a propósito"):TEXTO.index("# 5a. Los paquetes que tenías apagados")]
-        guion = ("f() {\n  local falta=() nuevos=() okp=0 apag='' p lista AUTO=0 AUTO_NUEVOS=1 INSTALADOS='' APAGADOS='%s' CAT=cat S='%s'\n"
+        bloque = TEXTO[TEXTO.index("# Los que la persona apagó a propósito"):TEXTO.index('[ "$(/usr/bin/python3 -I', TEXTO.index("# 5a. Los paquetes que tenías apagados"))]
+        final = ":" if corte else TEXTO[TEXTO.index("if [ ${#avisos[@]} -gt 0 ]; then   # novedades"):TEXTO.index('\n}\nmain "$@"')]
+        guion = ("f() {\n  local falta=() nuevos=() avisos=() CC='%s' okp=0 apag='' p lista AUTO=0 AUTO_NUEVOS=1 INSTALADOS='' APAGADOS='%s' CAT=cat S='%s'\n"
                  "  local paquetes=(metodo apagado apagado-sin-instalar roto ausente)\n%s\n  echo \"OK:$okp APAGADOS:$apag\"\n"
-                 "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n}\nf\n") % (apagados_antes, d / "settings.json", bloque)
+                 "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n"
+                 "  for x in ${avisos[@]+\"${avisos[@]}\"}; do echo \"AVISO:$x\"; done\n{ %s\n} >/dev/null\n}\nf\n") % (d, apagados_antes, d / "settings.json", bloque, final)
         r = subprocess.run(["bash", "-c", guion], capture_output=True, text=True,
                            env={"PATH": "%s:/usr/bin:/bin" % d, "HOME": str(d), "LANG": "en_US.UTF-8"})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -174,7 +179,8 @@ echo "$2 $3" >> "$D/llamadas"
 
     def test_apagado_a_proposito_no_falta_y_lo_roto_si(self):
         salida, llamadas = self.correr()
-        self.assertEqual(salida, ["OK:1 APAGADOS:apagado, apagado-sin-instalar", "FALTA:roto", "FALTA:ausente"])
+        self.assertEqual(salida, ["OK:1 APAGADOS:apagado, apagado-sin-instalar", "FALTA:roto", "FALTA:ausente",
+                                  "AVISO:paquetes apagados: apagado, apagado-sin-instalar; si no los apagaste vos, pedile a Claude que los prenda"])
         self.assertNotIn("install apagado-sin-instalar@cat", llamadas)
         self.assertIn("install ausente@cat", llamadas)
 
@@ -188,6 +194,41 @@ echo "$2 $3" >> "$D/llamadas"
         salida, llamadas = self.correr("apagado-sin-instalar@cat")
         self.assertNotIn("FALTA:apagado-sin-instalar", salida)
         self.assertIn("install apagado-sin-instalar@cat", llamadas)
+        self.assertIn("disable apagado-sin-instalar@cat", llamadas)
+
+    def test_metodo_no_se_vuelve_a_apagar_al_cambiar_de_rama(self):
+        self.metodo_apagado = True
+        _, llamadas = self.correr("metodo@cat apagado@cat")
+        self.assertNotIn("disable metodo@cat", llamadas)
+        self.assertIn("disable apagado@cat", llamadas)
+
+    def test_avisa_una_vez_por_cada_cambio_en_los_apagados(self):
+        def avisos():
+            return [x for x in self.correr(d=self.d)[0] if x.startswith("AVISO:")]
+        self.correr()
+        self.assertEqual(avisos(), [])                                     # nada cambió: no repite
+        (self.d / "metodo" / "apagados.visto").write_text("apagado\n")
+        self.assertEqual(len(avisos()), 1)                                 # uno más que la última vez: lo dice
+        self.assertEqual(avisos(), [])
+
+    def test_si_la_corrida_se_corta_la_proxima_lo_dice(self):
+        def avisos(**k):
+            return [x for x in self.correr(d=self.d, **k)[0] if x.startswith("AVISO:")]
+        self.correr(corte=True)
+        self.assertFalse((self.d / "metodo" / "apagados.visto").exists())
+        self.assertEqual(len(avisos()), 1)
+        self.assertIn("paquetes apagados: apagado", (self.d / "metodo" / "al-dia.aviso").read_text())
+        self.assertEqual(avisos(), [])
+
+    def test_el_registro_no_sigue_un_enlace(self):
+        self.correr()
+        visto, otro = self.d / "metodo" / "apagados.visto", self.d / "otro"
+        otro.write_text("ajeno")
+        visto.unlink()
+        visto.symlink_to(otro)
+        self.correr(d=self.d)
+        self.assertEqual(otro.read_text(), "ajeno")
+        self.assertFalse(visto.is_symlink())
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("plutil"), "al-dia.sh es de Mac: usa plutil")
