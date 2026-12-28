@@ -866,7 +866,7 @@ def mensaje_con_elegidor(datos, sesion, prompt, inicio):
     toks = re.findall(r"[a-z0-9]+", _normalizar_local(p[:2000]))
     if es_confirmacion(p[:2000]) and toks[0] == "no":
         return F.sacar_pendiente(sesion)
-    if not toks or es_confirmacion(p[:2000]) or es_charla(p) or (len(toks) < MIN_PALABRAS and not set(toks) & VERBOS_TAREA):
+    if not toks or es_confirmacion(p[:2000]) or es_charla(p) or (len(toks) < MIN_PALABRAS and len(p) < MIN_PEDIDO and not set(toks) & VERBOS_TAREA):
         return F.esperar_a_que_trabaje(sesion)
     F.aviso_de_nuevas()
     tarea = solo_la_tarea(p) or p[:1500]

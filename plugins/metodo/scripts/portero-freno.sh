@@ -9,6 +9,12 @@ SALA="${PORTERO_ESTADO:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/portero}/pendi
 shopt -s nullglob
 HAY=("$SALA"/*.json)
 [ "${#HAY[@]}" -eq 0 ] && exit 0
+if [ "${1:-}" = guia ]; then        # tras cada lectura: solo importa si alguna pieza quedó en «leé su guía»
+  CON=()
+  for f in "${HAY[@]}"; do { DENTRO=$(<"$f"); } 2>/dev/null; case "$DENTRO" in *'"ruta"'*) CON+=("$f") ;; esac; done
+  [ "${#CON[@]}" -eq 0 ] && exit 0
+  HAY=("${CON[@]}")
+fi
 ENTRADA=$(cat)
 MIA=
 for f in "${HAY[@]}"; do

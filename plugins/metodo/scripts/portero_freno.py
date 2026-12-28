@@ -46,7 +46,7 @@ def leer_pendiente(sesion, ayudante=""):
             d = json.load(f)
         if d["estado"] not in ("elegida", "por-elegir") or time.time() - float(d["ts"]) > VENCE:
             return None
-        d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("juicios", 0), ("cambiada", 0), ("caida", 0), ("propia", 0), ("intentos", {}), ("aprobada", ""), ("salen", []))})
+        d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("juicios", 0), ("cambiada", 0), ("caida", 0), ("propia", 0), ("pregunto", 0), ("intentos", {}), ("aprobada", ""), ("salen", []))})
         d["piezas"] = [{"n": str(x["n"]), "t": str(x["t"]), "g": str(x.get("g") or ""), **({"ruta": str(x["ruta"])} if x.get("ruta") else {})} for x in d["piezas"] if P.seguro(x["n"])]
         return d
     except (OSError, ValueError, KeyError, TypeError):
@@ -244,6 +244,13 @@ def comando(sesion, prompt):
 def mensaje(datos, sesion, pedido, inicio):
     """Elige y anota. Devuelve False si el elegidor no contestó: el que llama da el aviso de siempre."""
     r = elegir_para(datos, sesion, pedido, inicio)
+    antes = leer_pendiente(sesion)
+    if r["ok"] and not r["piezas"] and antes and antes["pregunto"] and antes["piezas"]:
+        antes["pregunto"] = 0       # esto le contesta a la pregunta que hizo Claude: el pedido es el mismo y la pieza sigue faltando
+        guardar(sesion, "", antes)
+        anotar(sesion, datos, "sigue", antes["piezas"], ms=r["ms"])
+        salida("UserPromptSubmit", "Sigue faltando la pieza de este pedido: %s." % _como(antes["piezas"]))
+        return True, "x"
     sacar_pendiente(sesion)
     if not r["ok"]:
         anotar(sesion, datos, "caido", motivo=r["motivo"], ms=r["ms"])
@@ -734,7 +741,7 @@ def _despues_de(datos, sesion):
             pend.update(aprobada="", salen=[])
         guardar(sesion, quien, pend)
         anotar(sesion, datos, evento, cuales, motivo=motivo)
-        if any(p["n"] not in pend["intentos"] for p in quedan):
+        if any(p.get("ruta") or p["n"] not in pend["intentos"] for p in quedan):
             salida("PostToolUse", "Para la otra parte del pedido falta: %s." % _como(quedan))
 
     if nombre == "Read":
@@ -767,9 +774,12 @@ def _despues_de(datos, sesion):
             return
         cual = es(abrio, piezas)
         if fallo:
+            if cual and ":" in abrio and ":" in cual["n"] and abrio != cual["n"]:
+                pend["intentos"].pop(cual["n"], None)       # falló la de otro paquete con el mismo nombre: la elegida ni se intentó
+                return guardar(sesion, quien, pend)
             if cual and cual.get("ruta"):
                 return                 # la volvió a intentar: sigue valiendo leer la guía
-            ruta = P._ruta_skill(cual["n"]) if cual and COMANDO_FRENADO in str(datos.get("error") or "") else ""
+            ruta = E.ruta_guia(cual["n"], str(datos.get("cwd") or "")) if cual and COMANDO_FRENADO in str(datos.get("error") or "") else ""
             if ruta:
                 cual["ruta"] = ruta
                 guardar(sesion, quien, pend)
@@ -829,6 +839,8 @@ def al_cerrar(datos, sesion, inicio):
     if pend["cierres"] >= MAX_CIERRES or pend["frenos"] >= MAX_FRENOS:
         return soltar(datos, sesion, quien, pend, evento)
     if not quien and pend["cierres"] and es_pregunta(ultimo):
+        pend["pregunto"] = 1
+        guardar(sesion, quien, pend)
         anotar(sesion, datos, "pregunta-antes", pend["piezas"])
         return                 # ya se le pidió una vez (la guía dice qué preguntar) y sigue preguntando: la pendiente queda para cuando le contesten
     decir({"decision": "block", "reason": _marcar_cierre(datos, sesion, quien, pend)})

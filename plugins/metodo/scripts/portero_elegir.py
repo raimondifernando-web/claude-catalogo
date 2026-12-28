@@ -208,14 +208,32 @@ def _refrescar_mapa():
         P.lanzar_mapa()
 
 
-def piezas_de_carpeta(cwd):
-    """Las skills y ayudantes propios de la carpeta donde se trabaja (y de las de arriba, hasta la raíz del repo): el mapa global no los trae."""
-    out, d = {}, cwd
+def _subiendo(cwd):
+    """La carpeta donde se trabaja y las de arriba, hasta la raíz del repo."""
+    d = cwd
     if not cwd or not os.path.isabs(cwd):
-        return out
+        return
     for _ in range(6):
         if os.path.realpath(d) == os.path.realpath(P.HOME) or os.path.dirname(d) == d:
-            break
+            return
+        yield d
+        if os.path.exists(os.path.join(d, ".git")):
+            return
+        d = os.path.dirname(d)
+
+
+def ruta_guia(nombre, cwd):
+    """El SKILL.md de una pieza instalada o, en una carpeta aprobada, de una propia de esa carpeta."""
+    ruta = P._ruta_skill(nombre)
+    if not ruta and P.seguro(nombre) and ":" not in nombre and es_de_confianza(cwd):
+        ruta = next((r for r in (os.path.join(d, ".claude", "skills", nombre, "SKILL.md") for d in _subiendo(cwd)) if os.path.isfile(r)), "")
+    return ruta
+
+
+def piezas_de_carpeta(cwd):
+    """Las skills y ayudantes propios de la carpeta donde se trabaja (y de las de arriba, hasta la raíz del repo): el mapa global no los trae."""
+    out = {}
+    for d in _subiendo(cwd):
         base = os.path.join(glob.escape(d), ".claude")
         for r in sorted(glob.glob(os.path.join(base, "skills", "*", "SKILL.md")))[:60]:
             n, cab = os.path.basename(os.path.dirname(r)), _cabecera(r)
@@ -226,9 +244,6 @@ def piezas_de_carpeta(cwd):
             n = _campo(cab, "name") or os.path.basename(r)[:-3]
             if P.seguro(n) and not n.startswith("pm-") and n.lower() not in P.SIN_SUGERIR:
                 out.setdefault(n, ("ayudante", re.sub(r"[<>]", " ", _campo(cab, "description"))[:MAX_DESC]))
-        if os.path.exists(os.path.join(d, ".git")):
-            break
-        d = os.path.dirname(d)
     return out
 
 

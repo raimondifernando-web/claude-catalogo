@@ -808,6 +808,53 @@ class TestFrenoAntesDeTrabajar(Base):
         self.assertEqual(len(self.llamadas()), 1)
         self.pedir("todo mal hoy", sesion="s2")
         self.assertEqual(len(self.llamadas()), 1)
+        self.pedir("presupuesto institucional corporativo", sesion="s3")
+        self.assertEqual(len(self.llamadas()), 2, "pocas palabras pero largas: no es un «ok»")
+
+    FALLO = "Shell command permission check failed for pattern"
+
+    def test_la_guia_de_una_skill_propia_de_la_carpeta_aprobada_tambien_se_lee(self):
+        guia = self.cwd / ".claude" / "skills" / "fotos" / "SKILL.md"
+        guia.parent.mkdir(parents=True)
+        guia.write_text("---\nname: fotos\ndescription: fotos de producto\n---\n", encoding="utf-8")
+        import portero as P
+        import portero_elegir as E
+        antes, P.CFG = P.CFG, str(self.cfg)
+        try:
+            self.assertEqual(E.ruta_guia("fotos", str(self.cwd)), "", "de una carpeta sin aprobar no se manda a leer nada")
+            (self.cfg / "metodo").mkdir()
+            (self.cfg / "metodo" / "reglas-al-actuar-proyectos.txt").write_text(str(self.cwd) + "\n", encoding="utf-8")
+            self.assertEqual(E.ruta_guia("fotos", str(self.cwd)), str(guia))
+        finally:
+            P.CFG = antes
+        self.pedir(env={"FALSO_PIEZAS": '["fotos"]'})
+        r = self.hook("PostToolUseFailure", tool_name="Skill", tool_input={"skill": "fotos"}, error=self.FALLO)
+        self.assertIn("leé su guía con Read", self.contexto(r))
+        self.assertNotEqual(self.accion(), "")
+
+    def test_la_respuesta_a_la_pregunta_de_claude_no_borra_lo_pendiente(self):
+        self.pedir()
+        self.assertIn("xlsx", self.hook("Stop", last_assistant_message="¿Por mes o por semana?")["reason"])
+        self.assertEqual(self.hook("Stop", last_assistant_message="¿Por mes o por semana?"), "")
+        self.assertIn("xlsx", self.contexto(self.pedir("por mes, no por semana", env={"FALSO_PIEZAS": "[]"})))
+        self.assertIn("xlsx", self.accion())
+        self.pedir("ayer salió el sol temprano y estuvo lindo en la costa", env={"FALSO_PIEZAS": "[]"})
+        self.assertEqual(self.accion(), "", "vale para la respuesta, no para siempre")
+
+    def test_si_falla_la_del_mismo_nombre_de_otro_paquete_sigue_la_elegida(self):
+        self.pedir(env={"FALSO_PIEZAS": '["marca:copy"]'})
+        self.accion("Skill", {"skill": "otra:copy"})
+        self.assertEqual(self.skill("otra:copy", fallo=True), "")
+        self.assertIn("marca:copy", self.accion())
+
+    def test_con_una_por_guia_y_la_otra_abierta_se_recuerda_la_guia(self):
+        guia = self.cfg / "skills" / "xlsx" / "SKILL.md"
+        guia.parent.mkdir(parents=True)
+        guia.write_text("---\nname: xlsx\n---\n", encoding="utf-8")
+        self.pedir(env={"FALSO_PIEZAS": '["xlsx", "humanizalo"]'})
+        self.accion("Skill", {"skill": "xlsx"})
+        self.hook("PostToolUseFailure", tool_name="Skill", tool_input={"skill": "xlsx"}, error=self.FALLO)
+        self.assertIn(str(guia), self.contexto(self.skill("humanizalo")))
 
     def test_si_un_permiso_frena_la_skill_no_se_exige_de_nuevo(self):
         self.pedir()
@@ -1100,7 +1147,7 @@ class TestLanzador(Base):
 
     def lanzar(self, sesion="s1", evento="PreToolUse", env=None, **mas):
         d = dict({"hook_event_name": evento, "session_id": sesion, "cwd": str(self.cwd), "tool_name": "Write", "tool_input": {}}, **mas)
-        r = subprocess.run([BASH, str(SCRIPTS / "portero-freno.sh").replace("\\", "/")], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8",
+        r = subprocess.run([BASH, str(SCRIPTS / "portero-freno.sh").replace("\\", "/")] + (["guia"] if evento == "PostToolUse" and mas.get("tool_name") == "Read" else []), input=json.dumps(d), capture_output=True, text=True, encoding="utf-8",
                            env=dict(self.env, **(env or {})), timeout=60)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return r.stdout
@@ -1124,6 +1171,14 @@ class TestLanzador(Base):
         self.pedir()
         self.lanzar(env=env)
         self.assertTrue((self.tmp / "abrio").exists(), "con algo pendiente sí lo abre: la prueba de arriba mira lo que tiene que mirar")
+        (self.tmp / "abrio").unlink()
+        leer = dict(evento="PostToolUse", tool_name="Read", tool_input={"file_path": "a"}, env=env)
+        self.lanzar(**leer)
+        self.assertFalse((self.tmp / "abrio").exists(), "una lectura no abre Python si no hay una guía por leer")
+        ruta = self.estado / "pendientes" / "s1.json"
+        d = json.loads(ruta.read_text()); d["piezas"][0]["ruta"] = "/x/SKILL.md"; ruta.write_text(json.dumps(d))
+        self.lanzar(**leer)
+        self.assertTrue((self.tmp / "abrio").exists())
 
     def test_como_en_windows(self):
         self.pedir()
