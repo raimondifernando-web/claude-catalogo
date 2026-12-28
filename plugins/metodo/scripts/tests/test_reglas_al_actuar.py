@@ -110,6 +110,21 @@ class ReglasAlActuar(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("ajustes-de-claude", err)
 
+    def test_apagar_o_repartir_piezas_trae_la_regla_y_despues_pasa(self):
+        for i, (nombre, ti) in enumerate((("Write", {"file_path": "/u/x/.claude/settings.json", "content": "{}"}),
+                                          ("mcp__ccd_session__start_session", {"prompt": "achicar la lista de skills de esta carpeta"}))):
+            d = {"hook_event_name": "PreToolUse", "session_id": "sk%d" % i, "tool_name": nombre, "tool_input": ti}
+            textos = []
+            for _ in range(4):          # abrir una sesión trae además sus propias reglas, de a una por vez
+                rc, err = correr(self.cfg, d)
+                textos.append(err)
+                if rc == 0:
+                    break
+            self.assertEqual(rc, 0, nombre)
+            self.assertIn("El uso pasado no es un dato", " ".join(textos), nombre)
+        d = {"hook_event_name": "PreToolUse", "session_id": "sk9", "tool_name": "Write", "tool_input": {"file_path": "/u/x/a.md", "content": "receta de pan"}}
+        self.assertEqual(correr(self.cfg, d)[0], 0)
+
     def test_regla_del_usuario_gana_y_se_suma(self):
         d = os.path.join(self.cfg, "reglas-al-actuar")
         os.makedirs(d)
