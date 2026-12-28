@@ -313,46 +313,91 @@ class TestElegidor(Base):
 
 
 class TestCaido(Base):
-    def assert_sigue(self, r):
+    def assert_sigue(self, r, env):
         self.assertIn("no contestó", r["systemMessage"])          # se ve en pantalla
         self.assertIn("contarle a la persona", self.contexto(r))
-        self.assertEqual(self.accion(), "", "sin elegidor no hay freno")
-        self.assertEqual(self.hook("Stop", last_assistant_message="listo."), "")
+        d = self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"}, env=env)
+        self.assertIn("elegí vos", d["hookSpecificOutput"]["permissionDecisionReason"], "no sigue callado: se lo pide a la sesión")
+        self.assertIn("que elija", d["systemMessage"])
+        self.pasa_el_rato()
+        self.assertEqual(self.accion(env=env), "", "frena una sola vez")
+        self.assertEqual(self.hook("Stop", last_assistant_message="listo.", env=env), "")
+
+    def pasa_el_rato(self, sesion="s1"):
+        ruta = self.estado / "pendientes" / (sesion + ".json")
+        d = json.loads(ruta.read_text()); d["ts"] -= 5; ruta.write_text(json.dumps(d))
 
     def test_tarda_y_el_mensaje_sigue_antes_de_9_segundos(self):
-        r = self.pedir(env={"FALSO_TARDA": "30"})
+        lento = {"FALSO_TARDA": "30"}
+        r = self.pedir(env=lento)
         self.assertLess(self.demora, 9.5)
         self.assertIn("tardó", r["systemMessage"])
-        self.assert_sigue(r)
+        self.assert_sigue(r, lento)
+
+    def test_una_demora_suelta_se_recupera_antes_de_trabajar(self):
+        self.pedir(env={"FALSO_MODO": "basura"})
+        self.assertIn("xlsx", self.accion(), "vuelve a elegir y exige la que corresponde")
+        self.assertIn("último mensaje de la persona", self.llamadas()[-1]["pedido"])
+
+    def test_si_contesta_sin_acciones_se_vuelve_a_elegir_al_cerrar(self):
+        self.pedir(env={"FALSO_MODO": "basura"})
+        r = self.hook("Stop", last_assistant_message="Acá va la planilla: rubro, monto.")
+        self.assertEqual(r["decision"], "block")
+        self.assertIn("xlsx", r["reason"])
+        mal = {"FALSO_MODO": "basura"}
+        self.pedir("armame otra planilla para la semana que viene", sesion="s2", env=mal)
+        self.assertIn("elegí vos", self.hook("Stop", sesion="s2", last_assistant_message="Va.", env=mal)["reason"])
+        self.assertEqual(self.hook("Stop", sesion="s2", last_assistant_message="Va.", env=mal), "")
+
+    def test_si_la_sesion_abre_una_por_su_cuenta_ya_esta(self):
+        mal = {"FALSO_MODO": "basura"}
+        self.pedir(env=mal)
+        self.accion(env=mal)
+        self.accion("Skill", {"skill": "xlsx"}, env=mal)
+        self.hook("PostToolUse", tool_name="Skill", tool_input={"skill": "xlsx"}, env=mal)
+        self.assertEqual(self.accion(env=mal), "")
+        self.assertTrue(json.loads((self.estado / "s1.json").read_text())["resuelto"])
+
+    def test_dos_acciones_juntas_con_el_elegidor_caido_se_frenan_las_dos(self):
+        mal = {"FALSO_MODO": "basura"}
+        self.pedir(env=mal)
+        self.assertNotEqual(self.accion(env=mal), "")
+        self.assertNotEqual(self.accion(env=mal), "")
 
     def test_sin_sesion(self):
-        r = self.pedir(env={"FALSO_MODO": "sin-sesion"})
+        mal = {"FALSO_MODO": "sin-sesion"}
+        r = self.pedir(env=mal)
         self.assertIn("no hay sesión", r["systemMessage"])
-        self.assert_sigue(r)
+        self.assert_sigue(r, mal)
 
     def test_sin_programa(self):
-        self.assert_sigue(self.pedir(env={"PORTERO_CLAUDE": str(self.tmp / "no-existe")}))
+        mal = {"PORTERO_CLAUDE": str(self.tmp / "no-existe")}
+        self.assert_sigue(self.pedir(env=mal), mal)
 
     def test_respuesta_rara(self):
-        for i, modo in enumerate(("basura", "charla")):
+        for modo in ("basura", "charla"):
             self.setUp()
-            self.assert_sigue(self.pedir(env={"FALSO_MODO": modo}))
+            self.assert_sigue(self.pedir(env={"FALSO_MODO": modo}), {"FALSO_MODO": modo})
 
-    def test_avisa_una_vez_por_sesion_y_descansa_tras_dos_fallas(self):
+    def test_tras_dos_fallas_los_mensajes_no_esperan_por_un_minuto_y_antes_de_trabajar_se_prueba_igual(self):
         mal = {"FALSO_MODO": "basura"}
         self.assertIn("systemMessage", self.pedir(env=mal))
-        self.assertNotIn("systemMessage", self.pedir("armame otra planilla distinta para mañana", env=mal) or {})
+        self.pedir("armame otra planilla distinta para mañana", env=mal)
         self.pedir("y una tercera planilla para pasado mañana")
-        self.assertEqual(len(self.llamadas()), 4, "después de dos fallas (cada una reintentada) no vuelve a esperar")
+        self.assertEqual(len(self.llamadas()), 4, "dos fallas, cada una reintentada")
         s = json.loads((self.estado / "elegidor" / "salud.json").read_text())
-        self.assertGreater(s["hasta"], time.time() + 500)
+        self.assertTrue(30 < s["hasta"] - time.time() <= 60)
+        self.assertIn("xlsx", self.accion(), "ya volvió: se elige igual")
+        self.assertEqual(json.loads((self.estado / "elegidor" / "salud.json").read_text())["hasta"], 0, "y los mensajes vuelven a preguntar")
 
     def test_con_la_lista_rota_no_queda_el_freno_del_pedido_anterior(self):
         self.pedir()
         (self.cfg / "mapa" / "mapa.json").write_text('{"skills_person')
         (self.estado / "elegidor" / "piezas.json").write_text("{")
-        self.assert_sigue(self.pedir("armame otra planilla para la semana que viene"))
+        self.assert_sigue(self.pedir("armame otra planilla para la semana que viene"), {})
         self.assertNotEqual(self.pedir("dale", sesion="s2"), None)
+        self.assertIn("elegí vos", self.accion(sesion="s2"))
+        self.pasa_el_rato("s2")
         self.assertEqual(self.accion(sesion="s2"), "")
         self.assertFalse((self.estado / "pendientes" / "s2.json").exists(), "no se vuelve a intentar en cada acción")
 
@@ -381,8 +426,8 @@ class TestUnSoloObjeto(Base):
         self.pedir("dale", sesion="b")
         ti = {"subagent_type": "analista", "prompt": "armá el tablero de ventas del mes"}
         r = self.hook("PreToolUse", sesion="b", tool_name="Agent", tool_input=ti, env=mal)      # json.loads falla si salen dos
-        self.assertIn("no hay sesión", r["systemMessage"])
-        self.assertIn("descansa", r["systemMessage"])
+        self.assertIn("que elija", r["systemMessage"])
+        self.assertEqual(r["hookSpecificOutput"]["permissionDecision"], "deny")
 
 
 class TestCandado(unittest.TestCase):

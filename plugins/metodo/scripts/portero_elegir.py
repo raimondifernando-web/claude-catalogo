@@ -36,7 +36,7 @@ VUELTA = 2.5             # segundos que tienen que quedar para preguntar por seg
 MAX_PEDIDO = 1500
 MAX_CHARLA, MAX_MENSAJE, COLA_CHARLA = 6, 500, 400_000
 VENTANA_JUEZ = 4_000_000   # el pedido puede haber quedado lejos: entre medio están los archivos que Claude leyó
-FALLAS_PAUSA, PAUSA = 2, 600   # tras 2 fallas seguidas descansa 10 minutos: cada mensaje no vuelve a esperar 8 segundos
+FALLAS_PAUSA, PAUSA = 2, 60    # tras 2 fallas seguidas los mensajes no esperan por 1 minuto; antes de trabajar se prueba igual (con 600 segundos, 3 demoras dejaron 20 pedidos sin elegir)
 REFRESCO_MAPA = 1800
 PARTE_COPIA = 0.7        # un paquete con el 70 % de sus skills repetidas de las propias es una copia: gana la propia
 
@@ -641,9 +641,9 @@ def es_ajena(n, tipo, cwd, de_carpeta, globales):
     return demasiadas or n in pisadas
 
 
-def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rechazadas=(), solo_skills=False):
+def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rechazadas=(), solo_skills=False, insistir=False):
     fin = lambda ok, piezas=(), motivo="": {"ok": ok, "piezas": list(piezas), "motivo": motivo, "ms": int((time.time() - t0) * 1000)}
-    if _salud()["hasta"] > time.time():
+    if not insistir and _salud()["hasta"] > time.time():
         return fin(False, motivo="descansa")
     charla, puede_abrir, listado = leer_charla(transcript) if transcript else ([], {}, {})
     todas, de_carpeta, fabrica, globales = todas_las_piezas(cwd, listado)

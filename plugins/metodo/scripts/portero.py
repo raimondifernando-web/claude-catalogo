@@ -25,6 +25,7 @@ el aviso por palabras, sin IA ni frenos).
 Probar: echo '{"prompt":"armame un Excel de gastos del mes","session_id":"x","cwd":"/tmp"}' | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/portero.py"
 Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero*.py" (desde la raíz del repo)
 """
+import contextlib
 import glob
 import hashlib
 import json
@@ -780,7 +781,7 @@ def pedir_ayudante(datos, sesion, inicio):
         elegidas = freno().para_ayudante(datos, sesion, solo_la_tarea(pedido), inicio) if con_elegidor() else None
         if elegidas is None:
             res = linea_ayudante(ind, solo_la_tarea(pedido), tipo)
-            linea = res[0] if res else ""
+            linea = " ".join(x for x in (res[0] if res else "", ELEGI_AYUDANTE if con_elegidor() else "") if x)
         else:
             linea, exigidas = linea_elegida_ayudante(ind, elegidas, tipo, str(datos.get("cwd") or ""))
     base = _sala(sesion, tipo)
@@ -851,6 +852,9 @@ def es_charla(p):
     return len(t) < 140 and bool(CHARLA.match(t)) and not (set(re.findall(r"[a-z0-9]+", t)) & VERBOS_TAREA)
 
 
+ELEGI_AYUDANTE = "Antes de empezar, mirá tu lista de skills y abrí con Skill la que corresponde a este encargo, si hay una."
+
+
 def mensaje_con_elegidor(datos, sesion, prompt, inicio):
     """None si ya quedó resuelto; si el elegidor no contestó, el texto visible de la caída y el mensaje sigue con el aviso por palabras."""
     F, p = freno(), quitar_etiquetas(prompt).strip()
@@ -916,7 +920,7 @@ def main():
     if evento in ("PostToolUse", "PostToolUseFailure"):
         return freno().despues_de(datos, sesion) if con_elegidor() else None
     if evento in ("Stop", "SubagentStop"):
-        return freno().al_cerrar(datos, sesion) if con_elegidor() else None
+        return freno().al_cerrar(datos, sesion, inicio) if con_elegidor() else None
     prompt = datos.get("prompt") or ""
     if not isinstance(prompt, str):
         return
@@ -926,7 +930,9 @@ def main():
             caida = mensaje_con_elegidor(datos, sesion, prompt, inicio)
         except Exception as e:         # el elegidor roto nunca se lleva puesto el mensaje
             log_error("elegidor: %s" % donde(e))
-            freno().sacar_pendiente(sesion)      # se avisa «sin frenos»: que no quede uno del pedido anterior
+            freno().sacar_pendiente(sesion)      # que no quede uno del pedido anterior
+            with contextlib.suppress(Exception):
+                freno().poner_pendiente(sesion, "", "por-elegir", caida=1)
             caida = freno().aviso_caido(sesion, "error")
         if caida is None:
             return
