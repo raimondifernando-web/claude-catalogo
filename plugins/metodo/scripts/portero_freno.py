@@ -24,12 +24,13 @@ import portero_elegir as E
 
 MAX_FRENOS = 4           # por pedido, sumando acciones, cierres y excusas rechazadas; llamadas a la vez (menos de JUNTAS segundos) cuentan como una
 MAX_CIERRES = 2
+MAX_JUICIOS = 3          # consultas al juez por pedido, aunque apruebe
 JUNTAS = 2.0
 ABRIENDO = 5.0           # lo que puede tardar en llegar el aviso de que la skill se abrió
 VENCE = 86400
 MOTIVOS = ("otro-oficio", "ya-resuelto", "lo-pidio-asi", "otra-mejor", "no-abre")
 FALLA_EN_CRIOLLO = {"tardo": "tardó más de 8 segundos", "sin-programa": "no encontré el programa de Claude", "sin-sesion": "no hay sesión de Claude iniciada",
-                    "sin-mapa": "todavía no está armada la lista de lo instalado", "sin-tiempo": "no alcanzó el tiempo", "descansa": "falló dos veces seguidas y descansa 10 minutos"}
+                    "sin-mapa": "todavía no está armada la lista de lo instalado", "sin-tiempo": "no alcanzó el tiempo", "tope-del-dia": "ya se hicieron 1.500 consultas hoy", "descansa": "falló dos veces seguidas y descansa 10 minutos"}
 
 
 # ---------------------------------------------------------------- pendientes
@@ -45,7 +46,7 @@ def leer_pendiente(sesion, ayudante=""):
             d = json.load(f)
         if d["estado"] not in ("elegida", "por-elegir") or time.time() - float(d["ts"]) > VENCE:
             return None
-        d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("intentos", {}), ("aprobada", ""))})
+        d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("juicios", 0), ("cambiada", 0), ("intentos", {}), ("aprobada", ""), ("salen", []))})
         d["piezas"] = [{"n": str(x["n"]), "t": str(x["t"]), "g": str(x.get("g") or "")} for x in d["piezas"] if P.seguro(x["n"])]
         return d
     except (OSError, ValueError, KeyError, TypeError):
@@ -319,6 +320,9 @@ def solo_mira(cmd):
     c = _PY_EN_LINEA.sub(python_en_linea, c)
     if any(escribe) or any("awk" in r and ("system(" in r or re.search(r"\bprintf?\b[^'>]{0,200}>", r)) for r in c.split("\n")):
         return False
+    if re.search(r"\bg?sed\b[^|;&\n]*/[a-zA-Z0-9]*w [^\s|]", c):
+        return False               # s/…/…/w archivo: escribe
+    c = re.sub(r"[<>]\(", "$(", c)          # <(comando) corre el comando igual que $(comando)
     c = re.sub(r"\\\n", " ", re.sub(r"(?<=\s)-o\s+/dev/null\b", " ", REDIR_NADA.sub(" ", c)))
     c = re.sub(r"(?m)(?:^|(?<=\s))#.*$", " ", c)
     for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", c):
@@ -349,11 +353,15 @@ def _tramo_mira(p):
         return True
     if w.startswith("python") and resto[:2] == ["-m", "json.tool"]:
         return len(resto) < 4          # con dos archivos, el segundo es adonde escribe
+    if w == "uniq":
+        return len([x for x in resto if not x.startswith("-")]) < 2          # el segundo archivo es adonde escribe
     if w == "git":
+        if resto[:1] == ["-c"]:
+            return False           # un ajuste puede ser un programa a correr
         while resto and resto[0].startswith("-"):
             resto = resto[2:] if resto[0] in ("-C", "-c") else resto[1:]
         sub, todo = resto[0] if resto else "help", " ".join(resto[1:])
-        return (sub in GIT_LEE and "--output" not in todo) or bool(sub in GIT_LISTA and re.search(GIT_LISTA[sub], todo))
+        return (sub in GIT_LEE and "--output" not in todo and not (sub == "fetch" and ":" in todo)) or bool(sub in GIT_LISTA and re.search(GIT_LISTA[sub], todo))
     if w == "gh":
         return bool(GH_LEE.search(todo)) or (resto[:1] == ["api"] and not re.search(r"(?:^| )(?:-X|--method|-f|-F|--field|--raw-field|--input)", todo))
     if w in SUBLEEN:
@@ -492,47 +500,85 @@ def transcripcion(datos, quien):
 
 def pedir_salida(datos, sesion, quien, ti, inicio):
     """Claude dice que la pieza no corresponde: lo decide otro. True si se rechaza (y la pieza sigue pendiente)."""
-    pend = leer_pendiente(sesion, quien)
-    if not pend or not pend["piezas"]:
-        return False
-    if pend["frenos"] >= MAX_FRENOS:
-        return soltar(datos, sesion, quien, pend, "PreToolUse")
-    razon = str(ti.get("args") or "")
+    llave, razon, cwd = "pendiente-%s-%s" % (sesion, quien), str(ti.get("args") or ""), str(datos.get("cwd") or "")
     motivo = next((m for m in MOTIVOS if m in P._normalizar_local(razon)), "")
-    vale, por_que, otra = False, "", None
-    if not motivo:
-        por_que = "eso no es un motivo válido"
-    elif motivo == "no-abre":
-        no_abren = P.leer_estado(sesion)["descartadas"]
-        sin_probar = [p["n"] for p in pend["piezas"] if p["n"] not in pend["intentos"] and p["n"] not in no_abren]
-        vale, por_que = not sin_probar, "nadie intentó abrirla todavía"
-    else:
-        if motivo == "otra-mejor":
-            todas = E.piezas_instaladas()
-            otra = next((n for n in (E.nombre_real(x.strip(".,;:()«»\"'`"), todas) for x in razon.split()) if n and not es(n, pend["piezas"])), None)
-        if motivo == "otra-mejor" and not otra:
-            por_que = "falta el nombre de la otra pieza"
-        else:
-            vale, por_que = E.juzgar(pend["piezas"], motivo, razon, transcripcion(datos, quien), str(datos.get("cwd") or ""), inicio)
-            if vale is None:
-                anotar(sesion, datos, "juez-caido", pend["piezas"], motivo=por_que)
-                salida("PreToolUse", aviso="No se pudo controlar si valía seguir sin la pieza elegida (%s): se dejó pasar." % ", ".join(p["n"] for p in pend["piezas"]))
-    with candado("pendiente-%s-%s" % (sesion, quien)) as mio:
+    dichas = [x.strip(".,;:()«»\"'`").lstrip("/") for x in razon.split()]
+    vale, por_que, otra, consultar = False, "", None, False
+    with candado(llave) as mio:
         pend = leer_pendiente(sesion, quien) if mio else None
-        if not pend:
+        if not pend or not pend["piezas"]:
             return False
+        if pend["frenos"] >= MAX_FRENOS:
+            return soltar(datos, sesion, quien, pend, "PreToolUse")
+        salen = [p for p in pend["piezas"] if any(es(d, [p]) for d in dichas)] if len(pend["piezas"]) > 1 else pend["piezas"]
+        if not motivo:
+            por_que = "eso no es un motivo válido"
+        elif motivo == "no-abre":        # se sabe sin preguntar: la intentó, ya había fallado, o esta sesión no la tiene
+            charla = transcripcion(datos, quien)
+            tiene = E.leer_charla(charla, bool(quien))[1] if charla else {}
+            no_abren = P.leer_estado(sesion)["descartadas"]
+            salen = [p for p in pend["piezas"] if p["n"] in pend["intentos"] or p["n"] in no_abren or (tiene.get(p["t"]) and p["n"] not in tiene[p["t"]])]
+            vale, por_que = bool(salen), "nadie intentó abrirla todavía"
+        elif not salen:
+            por_que = "hay más de una pieza pendiente: decí en la razón cuál es la que no va"
+        elif motivo == "otra-mejor" and pend["cambiada"]:
+            por_que = "la pieza de este pedido ya se cambió una vez"
+        elif pend["juicios"] >= MAX_JUICIOS:
+            por_que = "ya se revisaron %d razones para este pedido" % MAX_JUICIOS
+        else:
+            if motivo == "otra-mejor":
+                otra, por_que = _la_otra(datos, quien, dichas, pend["piezas"], cwd)
+            consultar = motivo != "otra-mejor" or bool(otra)
+        if consultar:
+            pend["juicios"] += 1         # antes de preguntar: varias excusas a la vez no multiplican el gasto
+            guardar(sesion, quien, pend)
+        turno = pend["ts"]
+    if consultar:                        # sin el candado tomado: puede tardar
+        vale, por_que = E.juzgar(salen, motivo, razon, transcripcion(datos, quien), cwd, inicio, de_ayudante=bool(quien), otra=otra)
+        if vale is None:
+            anotar(sesion, datos, "juez-caido", salen, motivo=por_que)
+            salida("PreToolUse", aviso="No se pudo controlar si valía seguir sin la pieza elegida (%s): se dejó pasar." % ", ".join(p["n"] for p in salen))
+    with candado(llave) as mio:
+        pend = leer_pendiente(sesion, quien) if mio else None
+        if not pend or pend["ts"] != turno:
+            return False                 # mientras se decidía llegó otro pedido: esta razón no era para ese
         if vale is False:
             pend["frenos"] += 1
-            if motivo == "no-abre":        # la que sí se intentó no se pide de nuevo: queda la que falta probar
-                pend["piezas"] = [p for p in pend["piezas"] if p["n"] in sin_probar] or pend["piezas"]
             guardar(sesion, quien, pend)
-            anotar(sesion, datos, "salida-rechazada", pend["piezas"], motivo=motivo or "sin-motivo")
-            return negar("No vale como salida (%s). La pieza sigue pendiente: %s. Cómo: %s." % (por_que or "no es cierto para este pedido", _decir(pend["piezas"]), _como(pend["piezas"])))
-        pend["aprobada"] = motivo
+            anotar(sesion, datos, "salida-rechazada", salen or pend["piezas"], motivo=motivo or "sin-motivo")
+            return negar("No vale como salida (%s). Sigue pendiente: %s. Cómo: %s." % (por_que or "no es cierto para este pedido", _decir(pend["piezas"]), _como(pend["piezas"])))
+        pend.update(aprobada=motivo, salen=[p["n"] for p in salen])
         if otra:
-            pend["piezas"], pend["intentos"] = [{"n": otra, "t": todas[otra][0], "g": P.limpiar_glosa(todas[otra][1])}], {}
+            pend["piezas"] = [p for p in pend["piezas"] if p["n"] not in pend["salen"]] + [otra]
+            pend["cambiada"] = 1
         guardar(sesion, quien, pend)
     return False
+
+
+def _la_otra(datos, quien, dichas, piezas, cwd):
+    """(la pieza que Claude propone en su lugar, "") o (None, por qué no)."""
+    charla = transcripcion(datos, quien)
+    todas, de_carpeta, _, globales = E.todas_las_piezas(cwd, E.leer_charla(charla, bool(quien))[2] if charla else {})
+    n = next((n for n in (E.nombre_real(d, todas) for d in dichas) if n and not es(n, piezas)), None)
+    if not n:
+        return None, "falta el nombre de la otra pieza"
+    if E.es_ajena(n, todas[n][0], cwd, de_carpeta, globales):
+        return None, "esa pieza es de una carpeta que la persona no aprobó"
+    return {"n": n, "t": todas[n][0], "g": P.limpiar_glosa(todas[n][1])}, ""
+
+
+def delegadas(ti, piezas, cwd):
+    """Las que este encargo resuelve: el ayudante elegido, o una skill que se le nombra como instrucción a uno que puede abrirla. A uno que solo busca
+    no se le puede pasar el trabajo, y «buscá los archivos xlsx» no es pedirle que abra la skill xlsx."""
+    tipo, encargo = str(ti.get("subagent_type") or "general-purpose"), str(ti.get("prompt") or "")
+    a_quien = es(tipo, [p for p in piezas if p["t"] == "ayudante"])
+    out = [a_quien] if a_quien else []
+    if tipo.lower() not in P.SIN_SUGERIR:
+        dichas = [p for p in piezas if p["t"] == "skill" and re.search(
+            r"(?i)(?:\bskills?\b[^.\n]{0,60}?|/|`)(?<![\w-])(?:[\w.-]+:)?%s(?![\w-])%s" % (re.escape(_corto(p["n"])), "|" + re.escape(p["n"]) if ":" in p["n"] else ""), encargo)]
+        if dichas and P.seguro_carga_skills(P.cargar_indice() or {"piezas": []}, tipo, cwd):
+            out += dichas
+    return out
 
 
 def antes_de_actuar(datos, sesion, inicio):
@@ -565,10 +611,7 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
     if not faltantes(datos, sesion, quien, pend, "PreToolUse")[0]:
         return False
     if nombre in ("Agent", "Task"):
-        tipo, encargo = str(ti.get("subagent_type") or ""), str(ti.get("prompt") or "")
-        a_quien = es(tipo, [p for p in pend["piezas"] if p["t"] == "ayudante"])
-        nombrada = next((p for p in pend["piezas"] if p["t"] == "skill" and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(_corto(p["n"])), encargo)), None)
-        if a_quien or nombrada:
+        if delegadas(ti, pend["piezas"], str(datos.get("cwd") or "")):
             return False       # delega en la elegida, o le pasa la elegida al ayudante: lo cierra después_de cuando el encargo sale
     ahora = time.time()
     if abs(ahora - pend["ult"]) > JUNTAS:        # abs: si el reloj retrocede, el tope sigue contando
@@ -603,13 +646,13 @@ def _despues_de(datos, sesion):
         if not quien:
             recordar(sesion, resuelto=resuelto)
 
-    def una_menos(evento, cual):
-        quedan = [p for p in piezas if p is not cual]
+    def menos(evento, cuales, motivo=""):
+        quedan = [p for p in piezas if p not in cuales]
         if not quedan:
-            return cerrar(evento, [cual])
-        pend["piezas"] = quedan
+            return cerrar(evento, cuales, motivo)
+        pend.update(piezas=quedan, aprobada="", salen=[])
         guardar(sesion, quien, pend)
-        anotar(sesion, datos, evento, [cual])
+        anotar(sesion, datos, evento, cuales, motivo=motivo)
         if any(p["n"] not in pend["intentos"] for p in quedan):
             salida("PostToolUse", "Para la otra parte del pedido falta: %s." % _como(quedan))
 
@@ -620,17 +663,18 @@ def _despues_de(datos, sesion):
         if _corto(abrio) == P.NO_CORRESPONDE:
             motivo = pend.get("aprobada") if pend and not fallo else ""       # la aprobó pedir_salida, antes de que se abriera
             if motivo == "otra-mejor":
-                anotar(sesion, datos, "no-corresponde", piezas, motivo=motivo)
-                pend["aprobada"] = ""
+                anotar(sesion, datos, "no-corresponde", [{"n": n} for n in pend["salen"]], motivo=motivo)
+                pend.update(aprobada="", salen=[])
                 faltan = separar_abiertas(sesion, piezas)[1]
                 if not faltan:
                     return cerrar("abierta", piezas)
                 guardar(sesion, quien, pend)
                 salida("PostToolUse", "Vale. Entonces falta: %s." % _como(piezas))
             elif motivo:
-                cerrar("no-corresponde", piezas, motivo)
+                salen = [p for p in piezas if p["n"] in pend["salen"]] or piezas
+                menos("no-corresponde", salen, motivo)
                 if motivo == "otro-oficio":
-                    for x in piezas:
+                    for x in salen:
                         recordar(sesion, rechazadas=x["n"])
             return
         cual = es(abrio, piezas)
@@ -648,18 +692,16 @@ def _despues_de(datos, sesion):
         if not quien:
             recordar(sesion, abiertas=abrio)
         if cual:
-            una_menos("abierta", cual)
+            menos("abierta", [cual])
         elif pend and pend["estado"] == "elegida" and _corto(abrio) not in P.RITUALES:
             anotar(sesion, datos, "otra", [{"n": abrio}])
         elif pend and _corto(abrio) not in P.RITUALES:
             sacar_pendiente(sesion, quien)       # no se había elegido todavía y Claude abrió una sola: alcanza
             recordar(sesion, resuelto=True)
     elif nombre in ("Agent", "Task") and piezas and not fallo:
-        encargo = str(ti.get("prompt") or "")
-        cual = es(str(ti.get("subagent_type") or ""), [p for p in piezas if p["t"] == "ayudante"]) or next(
-            (p for p in piezas if p["t"] == "skill" and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(_corto(p["n"])), encargo)), None)
-        if cual:
-            una_menos("delegada", cual)
+        cuales = delegadas(ti, piezas, str(datos.get("cwd") or ""))
+        if cuales:
+            menos("delegada", cuales)
 
 
 # ---------------------------------------------------------------- al cerrar el turno

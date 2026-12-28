@@ -6,12 +6,14 @@ Qué hace:
   1. Mensaje nuevo (UserPromptSubmit): un modelo barato mira TODO lo instalado con su explicación y los últimos mensajes, y elige
      (portero_elegir.py). La sesión recibe «Para este pedido corresponde: skill X …». Tope: 8 segundos.
   2. Antes de la primera acción de trabajo (PreToolUse) y antes de dar por terminada una respuesta (Stop), si la elegida no se abrió, frena
-     con su nombre (portero_freno.py). Leer y buscar no se frena. Salida: la skill metodo:no-corresponde, que queda anotada.
+     con su nombre (portero_freno.py). Leer y buscar no se frena. Salida: la skill metodo:no-corresponde con motivo y razón; otra llamada al
+     modelo barato decide si es cierta, y queda anotada.
   3. Lo mismo para el encargo de cada ayudante (PreToolUse de Agent|Task + SubagentStart + SubagentStop).
 Si el elegidor falla o está apagado, el mensaje sigue con el aviso de antes, sin IA: cruza las palabras del pedido con un índice y una
 tabla de tipos de trabajo (OFICIOS) e imprime UNA línea consultiva (hasta 800 caracteres). La caída se avisa en pantalla.
 No le preguntan al elegidor: "/comando", confirmaciones (sí/ok/dale…), saludos y charla corta, avisos del sistema.
-Qué sale de la computadora: el pedido y los últimos mensajes van al mismo Claude de la sesión, con su misma cuenta; a nadie más.
+Qué sale de la computadora: el pedido, los últimos mensajes, el encargo de cada ayudante, la razón para no abrir una pieza, el nombre de la
+carpeta y las explicaciones de lo instalado van al mismo servicio de Claude de la sesión; a nadie más.
 Qué se guarda: qué pieza se eligió y si se abrió. Nunca el texto del pedido (el aviso por palabras anota ≤6 palabras normalizadas).
 
 Archivos: índice ~/.claude/mapa/portero-indice.json · en ~/.claude/state/portero/: <sesión>.json (estado), pendientes/, elegidor/,
@@ -89,7 +91,7 @@ GENERICAS = {"usar", "uso", "cuando", "when", "use", "user", "para", "this", "th
 about aca across agent agente agentes ahora algo all alla also and antes any archivo archivos
 are asi asks based bien build cada cambio cambios can carpeta claude code como con cosa
 cosas create cual cuales cuando dato del desde despues dia dias donde ejemplo entre esta estas
-este esto estos etc favor fer fernando fila file files for from fue hace hacer hacia
+este esto estos etc favor fila file files for from fue hace hacer hacia
 haiku hasta hay hecho help high hora including into its las linea lineas lista listo los
 low luego make mas medium misma mismo momento muy necesito need needs new nombre not nueva
 nuevo onto opus otra otro para parte partes paso pasos pedido pedidos pero poder podes por
@@ -454,7 +456,7 @@ def cargar_indice():
 
 # ---------------------------------------------------------------- puntaje
 # BM25 por campos (nombre y descripción), con el puntaje dividido por el largo del pedido: un encargo largo no suma por largo.
-# Medido 2026-12-25 con pedidos reales etiquetados: ver Tech/docs/2026-12-25-skills-vivas.md y tests/test_portero.py.
+# Medido 2026-12-25 con pedidos reales etiquetados: ver tests/test_portero.py.
 
 # Tipo de trabajo → piezas que cambian cómo se hace, aunque el pedido no comparta palabras con su descripción (un arreglo de código no
 # dice «test-driven»). Se muestra la primera que exista en esta computadora. Orden: de lo más específico a lo más general.
@@ -969,9 +971,11 @@ if __name__ == "__main__":
             pass
     try:
         if sys.argv[1:] in (["--armar-mapa"], ["--armar-lista"]):
+            __import__("threading").Timer(150, os._exit, (0,)).start()      # un disco de red colgado no deja procesos sueltos
             if sys.argv[1] == "--armar-mapa":
                 armar_mapa()
             __import__("portero_elegir").rehacer_lista()
+            os._exit(0)
         else:
             main()
     except Exception as e:  # nunca una excepción hacia afuera
