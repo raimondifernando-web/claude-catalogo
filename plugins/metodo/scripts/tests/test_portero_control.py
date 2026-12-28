@@ -15,10 +15,8 @@ CONTROL = SCRIPTS / "portero_control.py"
 FALSO = r'''
 import json, os, sys
 q = sys.stdin.buffer.read().decode("utf-8")
-open(os.environ["FALSO_LOG"], "a").write(json.dumps([os.environ.get("PORTERO_CONTROL"), os.environ.get("PORTERO_OFF"), sys.argv]) + "\n")
-abre = json.loads(os.environ["FALSO_ABRE"])
-print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": abre}}]}}))
-print(json.dumps({"type": "result", "result": "ok"}))
+open(os.environ["FALSO_LOG"], "a").write(json.dumps(sys.argv) + "\n")
+print(json.dumps({"is_error": False, "result": json.dumps({"trabajo": True, "partes": [{"pide": "x", "pieza": "xlsx"}]})}))
 '''
 
 
@@ -33,7 +31,7 @@ class TestControl(unittest.TestCase):
         (self.tmp / "cfg" / "mapa" / "mapa.json").write_text(json.dumps({"skills_personales": [{"nombre": n, "descripcion": n} for n in nombres]}))
         limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_"))}
         self.env = dict(limpio, HOME=str(self.tmp), USERPROFILE=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.tmp / "cfg"), PORTERO_CLAUDE=str(self.tmp / "falso.py"),
-                        FALSO_LOG=str(self.tmp / "log"), FALSO_ABRE='"p:xlsx"')
+                        FALSO_LOG=str(self.tmp / "log"))
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -47,12 +45,25 @@ class TestControl(unittest.TestCase):
         f = self.tmp / "log"
         return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
 
-    def test_mide_solo_lo_que_tiene_pieza_instalada_y_dice_cual_fallo(self):
+    def test_mide_solo_lo_que_tiene_pieza_instalada_sin_abrir_sesiones_enteras(self):
         out = self.correr("correr")
-        self.assertIn("1 de 7 (14 %), por debajo del 80 %", out)
-        self.assertIn("humanizalo", out)
-        self.assertEqual(self.llamadas()[0][:2], ["1", None], "las sesiones de prueba llevan los frenos prendidos y la marca contra el bucle")
+        self.assertIn("eligió la correcta en 2 de 8", out)
+        self.assertIn("por debajo del 80 %. Falló con: humanizalo", out)
+        self.assertIn("no hubo ninguna para medir", out)
+        for a in self.llamadas():
+            self.assertEqual(a[a.index("--tools") + 1], "", "cada prueba es una consulta corta, sin herramientas")
+        self.assertFalse(list((self.estado / "elegidor").glob("consultas-*")), "no gasta el tope de las sesiones")
         self.assertEqual(self.correr("ver"), out)
+
+    def test_lo_que_se_abrio_sale_de_las_sesiones_de_la_semana(self):
+        hoy, viejo = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), "2020-01-01T00:00:00+00:00"
+        filas = [(hoy, "abierta")] * 5 + [(hoy, "delegada")] + [(hoy, "salteada")] * 4 + [(viejo, "salteada")] * 9 + [(hoy, "no-corresponde"), (hoy, "elegida"), (hoy, "freno")]
+        (self.estado / "elegidor.jsonl").write_text("roto\n" + "".join(json.dumps({"fecha": f, "evento": e, "piezas": ["x"]}) + "\n" for f, e in filas))
+        self.assertIn("se abrieron 6 de 10 elegidas, por debajo del 80 %", self.correr("correr"))
+        d = json.loads((self.estado / "control.json").read_text())
+        (self.estado / "control.json").write_text(json.dumps(dict(d, bien=8, medidos=8, mal=[])))
+        (self.estado / "control-semanal").write_text("")
+        self.assertIn("6 de 10", self.correr("auto"), "avisa aunque elegir haya dado bien")
 
     def test_nace_apagado(self):
         self.assertEqual(self.correr("auto"), "")
@@ -63,7 +74,7 @@ class TestControl(unittest.TestCase):
         (self.estado / "control-semanal").write_text("")
         r = {"ts": time.time(), "bien": 7, "medidos": 10, "alcanza": True, "mal": [{"esperaba": "xlsx"}]}
         (self.estado / "control.json").write_text(json.dumps(r))
-        self.assertIn("7 de 10 (70 %), por debajo", self.correr("auto"))
+        self.assertIn("7 de 10 pedidos de prueba (70 %), por debajo", self.correr("auto"))
         (self.estado / "control.json").write_text(json.dumps(dict(r, bien=8)))
         self.assertEqual(self.correr("auto"), "")
         time.sleep(0.5)
@@ -76,7 +87,7 @@ class TestControl(unittest.TestCase):
         fin = time.time() + 40
         while not (self.estado / "control.json").exists() and time.time() < fin:
             time.sleep(0.2)
-        self.assertEqual(len(self.llamadas()), 7)
+        self.assertEqual(self.correr("ver").count("de 8"), 1)
 
     def test_una_sesion_de_prueba_no_lanza_otro_control(self):
         (self.estado / "control-semanal").write_text("")
