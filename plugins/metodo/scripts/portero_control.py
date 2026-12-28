@@ -68,8 +68,8 @@ def probar(pedido):
         return None
     cmd = ([sys.executable] if exe.endswith(".py") else []) + [
         exe, "-p", "--model", E.modelo(), "--output-format", "stream-json", "--verbose", "--max-turns", "4", "--no-session-persistence",
-        "--strict-mcp-config", "--mcp-config", _sin_conectores(), "--allowedTools", "Skill,Read,Glob,Grep",
-        "--disallowedTools", "Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch,WebSearch,AskUserQuestion,Workflow"]
+        "--strict-mcp-config", "--mcp-config", _sin_conectores(), "--tools", "Skill,Read,Glob,Grep,Agent",
+        "--allowedTools", "Skill,Read,Glob,Grep"]
     env = E.entorno()
     env.pop("PORTERO_OFF", None)
     env["PORTERO_CONTROL"] = "1"
@@ -174,7 +174,7 @@ if __name__ == "__main__":
         else:
             print(__doc__)
     except Exception as e:
-        P.log_error("control: %r" % e)
+        P.log_error("control: %s" % P.donde(e))
         if que != "auto":
             print("Control de skills: falló (%s)." % type(e).__name__)
             sys.exit(1)

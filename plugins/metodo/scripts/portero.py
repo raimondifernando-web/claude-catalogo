@@ -285,6 +285,14 @@ def escribir_atomico(ruta, texto):
             time.sleep(0.05)
 
 
+def donde(e):
+    """Qué falló y en qué renglón, sin el texto del error: algunos traen adentro lo que se estaba procesando."""
+    t = e.__traceback__
+    while t and t.tb_next:
+        t = t.tb_next
+    return "%s en %s:%s" % (type(e).__name__, os.path.basename(t.tb_frame.f_code.co_filename) if t else "?", t.tb_lineno if t else "?")
+
+
 def log_error(msg):
     try:
         anexar(os.path.join(ESTADO, "errores.log"),
@@ -898,7 +906,7 @@ def main():
         try:
             caida = mensaje_con_elegidor(datos, sesion, prompt, inicio)
         except Exception as e:         # el elegidor roto nunca se lleva puesto el mensaje
-            log_error("elegidor: %r" % e)
+            log_error("elegidor: %s" % donde(e))
             caida = freno().aviso_caido(sesion, "error")
         if caida is None:
             return
@@ -950,5 +958,5 @@ if __name__ == "__main__":
     try:
         armar_mapa() if sys.argv[1:] == ["--armar-mapa"] else main()
     except Exception as e:  # nunca una excepción hacia afuera
-        log_error(repr(e))
+        log_error(donde(e))
     sys.exit(0)

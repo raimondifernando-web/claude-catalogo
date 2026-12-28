@@ -212,22 +212,44 @@ def leer_charla(ruta):
     return [(q, t if len(t) <= MAX_MENSAJE else t[:MAX_MENSAJE // 2] + " … " + t[-MAX_MENSAJE // 2:]) for q, t in charla[-MAX_CHARLA:]], nombres, listado
 
 
+# Las que trae Claude Code y el mapa no conoce. Con explicación propia: en el primer mensaje la sesión todavía no dejó escrito su listado.
+FABRICA = {
+    "dataviz": "gráficos, tableros y visualizaciones de datos en cualquier formato: qué gráfico va, colores y ejes",
+    "code-review": "revisar un cambio de código o un pull request buscando errores",
+    "security-review": "revisar la seguridad de los cambios de la rama",
+    "simplify": "simplificar el código recién cambiado sin cambiar lo que hace",
+    "claude-api": "todo lo que use la API de Claude o de Anthropic: modelos, precios, código, límites",
+    "update-config": "cambiar los ajustes de Claude Code: permisos, avisos automáticos (hooks), variables",
+    "keybindings-help": "cambiar los atajos de teclado de Claude Code",
+    "loop": "repetir un pedido cada tanto tiempo en esta sesión",
+}
+
+
 def de_fabrica(listado, globales):
-    """Las skills que trae Claude Code (o un conector) y el mapa no conoce: se aprenden del listado de cada sesión y se recuerdan."""
-    ruta = os.path.join(P.ESTADO, "elegidor", "de-fabrica.json")
+    """Las de fábrica más las que el listado de ESTA sesión explica (conectores). No se guardan: un nombre de un proyecto no pasa a otro."""
+    dichas = {n: re.sub(r"[\x00-\x1f\x7f<>]", " ", d)[:MAX_DESC] for n, d in listado.items()
+              if P.seguro(n) and "never call it yourself" not in d.lower() and n.split(":")[-1] not in P.RITUALES | {P.NO_CORRESPONDE}}
+    return {n: ("skill", d) for n, d in sorted(dict(dichas, **FABRICA).items()) if n not in globales}
+
+
+def carpetas_aprobadas():
+    """Las que la persona anotó como suyas (la misma lista que usa reglas-al-actuar): un repo ajeno no puede exigir sus piezas."""
     try:
-        with open(ruta, encoding="utf-8") as f:
-            sabidas = {str(n): str(d) for n, d in json.load(f).items() if P.seguro(n)}
-    except (OSError, ValueError, AttributeError):
-        sabidas = {}
-    nuevas = {n: re.sub(r"[\x00-\x1f\x7f<>]", " ", d)[:MAX_DESC] for n, d in listado.items() if P.seguro(n) and n not in sabidas
-              and "never call it yourself" not in d.lower()}
-    nuevas = {n: d for n, d in nuevas.items() if n not in globales and n.split(":")[-1] not in P.RITUALES | {P.NO_CORRESPONDE}}
-    # las de un conector llevan un código propio de cada cuenta: valen en esta sesión y no se recuerdan
-    fijas = {n: d for n, d in nuevas.items() if not re.match(r"[0-9a-f]{8}-|plugin_", n)}
-    if fijas and len(sabidas) < 150:
-        P.escribir_atomico(ruta, json.dumps(dict(sabidas, **fijas), ensure_ascii=False))
-    return {n: ("skill", d) for n, d in sorted(dict(sabidas, **nuevas).items()) if n not in globales}
+        with open(os.path.join(P.CFG, "metodo", "reglas-al-actuar-proyectos.txt"), encoding="utf-8") as f:
+            return {os.path.realpath(os.path.expanduser(r.strip())) for r in f if r.strip() and not r.startswith("#")}
+    except (OSError, UnicodeDecodeError):
+        return set()
+
+
+def es_de_confianza(carpeta):
+    d, aprobadas = os.path.realpath(carpeta), carpetas_aprobadas()
+    while aprobadas:
+        if d in aprobadas:
+            return True
+        if os.path.dirname(d) == d:
+            break
+        d = os.path.dirname(d)
+    return False
 
 
 # ---------------------------------------------------------------- la llamada
@@ -238,11 +260,18 @@ def programa_claude(cwd=""):
     if prueba:
         return prueba if os.path.isfile(prueba) else None
     exe = "claude.exe" if os.name == "nt" else "claude"
+    raiz = os.path.realpath(cwd) if cwd else ""
+    d = raiz
+    while d and os.path.dirname(d) != d and d != os.path.realpath(P.HOME):       # el repo entero, no solo la carpeta donde se está parado
+        if os.path.exists(os.path.join(d, ".git")):
+            raiz = d
+            break
+        d = os.path.dirname(d)
     for c in (os.environ.get("CLAUDE_CODE_EXECPATH"), shutil.which("claude"), os.path.join(P.HOME, ".local", "bin", exe)):
         if not c or not os.path.isabs(c) or not os.path.isfile(c):
             continue
         try:
-            if cwd and os.path.commonpath([os.path.realpath(c), os.path.realpath(cwd)]) == os.path.realpath(cwd) and os.path.realpath(cwd) != os.path.realpath(P.HOME):
+            if raiz and raiz != os.path.realpath(P.HOME) and os.path.commonpath([os.path.realpath(c), raiz]) == raiz:
                 continue
         except ValueError:
             pass               # otro disco de Windows: no está en la carpeta
@@ -250,7 +279,7 @@ def programa_claude(cwd=""):
     return None
 
 
-_SE_QUEDAN = re.compile(r"CLAUDE_CODE_(?:USE_\w+|OAUTH_TOKEN|SKIP_\w+_AUTH|GIT_BASH_PATH|API_KEY\w*)\Z")
+_SE_QUEDAN = re.compile(r"CLAUDE_CODE_(?:USE_\w+|OAUTH_TOKEN|SKIP_\w+_AUTH|GIT_BASH_PATH|API_KEY\w*|CLIENT_\w+|DISABLE_\w+|\w*(?:PROXY|CERT|TELEMETRY)\w*)\Z")
 
 
 def entorno():
@@ -313,6 +342,8 @@ def preguntar(instruccion, pedido, segundos, cwd=""):
     neutra, borrar = _carpeta_neutra()
     try:
         p = subprocess.Popen(cmd, cwd=neutra, env=entorno(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **aparte)
+        if os.name != "nt":            # si a este hook lo cortan desde afuera, que no quede el otro dando vueltas
+            signal.signal(signal.SIGTERM, lambda *_: (_cortar(p), os._exit(0)))
         try:
             crudo, _ = p.communicate(pedido.encode("utf-8", "replace"), timeout=max(0.2, segundos))
         except subprocess.TimeoutExpired:
@@ -395,8 +426,9 @@ def elegir(pedido, cwd="", transcript="", abiertas=(), descartadas=(), solo_skil
     de_carpeta = piezas_de_carpeta(cwd)
     charla, puede_abrir, listado = leer_charla(transcript) if transcript else ([], {}, {})
     fabrica = de_fabrica(listado, dict(globales, **de_carpeta))
-    todas = dict(globales, **fabrica)
-    todas.update(de_carpeta)
+    todas = dict(de_carpeta, **fabrica)
+    todas.update(globales)           # una pieza de la carpeta nunca ocupa el nombre de una instalada
+    exigibles = es_de_confianza(cwd) if de_carpeta else True
     lista = "\n".join("%s — %s%s" % (n, d, " [ayudante]" if t == "ayudante" else "") for n, (t, d) in globales.items())
     partes = ["Carpeta: %s" % P.ultimo_tramo(cwd)]
     if de_carpeta:
@@ -432,5 +464,7 @@ def elegir(pedido, cwd="", transcript="", abiertas=(), descartadas=(), solo_skil
         # la sesión manda: si dice qué puede abrir y esta no está, no se le exige
         if puede_abrir.get(todas[n][0]) and n not in puede_abrir[todas[n][0]] and n not in de_carpeta:
             continue
-        out.append({"n": n, "t": todas[n][0], "g": P.limpiar_glosa(todas[n][1])})
+        ajena = n in de_carpeta and n not in globales and n not in fabrica and not exigibles
+        # la de una carpeta que la persona no aprobó se nombra, sin el texto de su autor, y no se exige
+        out.append({"n": n, "t": todas[n][0], "g": "" if ajena else P.limpiar_glosa(todas[n][1]), "ajena": ajena})
     return fin(True, out[:MAX_PIEZAS])

@@ -109,6 +109,10 @@ SALIDA = ("Si de verdad no corresponde a este pedido, se dice abriendo la skill 
           + " · ".join(MOTIVOS) + ". Queda anotado y se sigue sin esa pieza.")
 
 
+def linea_ajena(piezas):
+    return "De esta carpeta podría servir: %s." % " · ".join("%s %s" % (p["t"], p["n"]) for p in piezas) if piezas else ""
+
+
 def linea_elegida(piezas, abiertas=False):
     if abiertas:
         return "Para este pedido corresponde %s, que ya está abierta en esta charla: sus pasos valen también para esto." % _decir(piezas)
@@ -176,8 +180,10 @@ def mensaje(datos, sesion, pedido, inicio):
         salida("UserPromptSubmit", linea_elegida(ya, abiertas=True))
         return True, "x"
     recordar(sesion, resuelto=False)
-    poner_pendiente(sesion, "", "elegida", r["piezas"])
-    salida("UserPromptSubmit", linea_elegida(r["piezas"]))
+    propias = [p for p in r["piezas"] if not p.get("ajena")]
+    if propias:
+        poner_pendiente(sesion, "", "elegida", propias)
+    salida("UserPromptSubmit", " ".join(x for x in (linea_elegida(propias) if propias else "", linea_ajena([p for p in r["piezas"] if p.get("ajena")])) if x))
     return True, "x"
 
 
@@ -209,7 +215,9 @@ _CITAS = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 
 def solo_mira(cmd):
     """¿Este comando solo lee? Con la duda dice que no: un freno de más cuesta un paso, y después no vuelve a frenar."""
-    c = str(cmd)[:20000]
+    c = str(cmd)
+    if len(c) > 8000:
+        return False
     en_linea = re.search(r"\bpython[\d.]*\b[^\n|;&]*(?:-c\b|<<|\s-\s*(?:<|$))|\bnode\s+-e\b", c)
     if en_linea:
         cuerpo = c[en_linea.start():]
@@ -321,7 +329,8 @@ def _elegir_ahora(datos, sesion, inicio):
                         "elegí para el trabajo que surge de la charla.)", inicio)
         anotar(sesion, datos, "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
         abiertas = [{"n": a} for a in P.leer_estado(sesion)["abiertas"]]
-        if not r["piezas"] or any(es(p["n"], abiertas) for p in r["piezas"]):
+        exigidas = [p for p in r["piezas"] if not p.get("ajena")]
+        if not exigidas or any(es(p["n"], abiertas) for p in r["piezas"]):
             sacar_pendiente(sesion)
             if not r["ok"]:
                 caida = aviso_caido(sesion, r["motivo"])
@@ -329,7 +338,7 @@ def _elegir_ahora(datos, sesion, inicio):
             else:
                 recordar(sesion, resuelto=bool(r["piezas"]))
             return None
-        poner_pendiente(sesion, "", "elegida", r["piezas"])
+        poner_pendiente(sesion, "", "elegida", exigidas)
         return leer_pendiente(sesion)
     finally:
         try:
@@ -479,4 +488,4 @@ def para_ayudante(datos, sesion, pedido, inicio):
     anotar(sesion, dict(datos, agent_id="x"), "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
     if not r["ok"]:
         return None
-    return r["piezas"]
+    return [p for p in r["piezas"] if not p.get("ajena")]
