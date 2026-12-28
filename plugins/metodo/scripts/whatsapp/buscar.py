@@ -560,6 +560,12 @@ TIPOS_ADJUNTO = ("document", "image", "video", "audio", "sticker", "gif")
 CLASES = {"image": "foto", "video": "video", "audio": "audio", "sticker": "sticker", "gif": "gif"}
 
 
+def _es_codigo(t):
+    """WhatsApp a veces guarda un código interno en el lugar del epígrafe. Una palabra suelta o un enlace no lo son."""
+    return bool(re.fullmatch(r"[0-9a-f]{32,}", t)
+                or re.fullmatch(r"[A-Za-z0-9+/_-]{20,}={0,2}", t) and all(re.search(p, t) for p in ("[a-z]", "[A-Z]", "[0-9]")))
+
+
 def etiqueta_medio(m):
     """Línea corta de una foto, video o audio en el listado de --adjuntos."""
     clase = CLASES.get(m.get("media_type"), "archivo")
@@ -567,6 +573,8 @@ def etiqueta_medio(m):
     resto = m.get("text") or ""
     if m.get("media_type") == "audio":
         resto = resto if resto.startswith("[audio, transcripto]") else ""
+    elif _es_codigo(resto.strip()):
+        resto = "(sin epígrafe: trae un código interno)"
     return f"[{clase} #{m.get('rowid')}{falta}] {resto}".rstrip()
 
 

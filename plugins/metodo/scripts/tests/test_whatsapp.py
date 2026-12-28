@@ -1210,6 +1210,15 @@ class TestAdjuntos(Base):
         out = self.correr("--chat", "Chat", "--leer-documento")[1]
         self.assertEqual(re.findall(r"\(sin leer: pedilo con --leer-documento (\d+)\)", out), ["1", "2"])
 
+    def test_un_codigo_interno_no_se_muestra_como_pie_de_foto(self):
+        def pie(t):
+            return buscar.etiqueta_medio({"text": t, "media_type": "image", "rowid": 1})
+        for codigo in ("c2hhMjU2LWZhbHNvLWRlLXBydWViYQ==", "0f" * 32):
+            self.assertNotIn(codigo, pie(codigo))
+            self.assertIn("código interno", pie(codigo))
+        for texto in ("jajajajajajajajajajajajaja", "https://ejemplo.com/Oferta2026?id=ABC", "PRESUPUESTO-2026-MARZO-FINAL", "+5493410000000"):
+            self.assertIn(texto, pie(texto))
+
     def test_el_pie_de_una_foto_de_una_palabra_no_desaparece(self):
         self.armar([("URGENTE", b"\xff\xd8\xff")], tipo="image")
         self.assertIn("[foto #1] URGENTE", self.correr("--chat", "Chat", "--adjuntos")[1])
