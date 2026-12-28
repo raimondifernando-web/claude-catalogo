@@ -28,7 +28,7 @@ ABRIENDO = 5.0           # lo que puede tardar en llegar el aviso de que la skil
 VENCE = 86400
 MOTIVOS = ("otro-oficio", "ya-resuelto", "muy-chico", "lo-pidio-asi", "otra-mejor", "no-abre")
 FALLA_EN_CRIOLLO = {"tardo": "tardó más de 8 segundos", "sin-programa": "no encontré el programa de Claude", "sin-sesion": "no hay sesión de Claude iniciada",
-                    "sin-mapa": "todavía no está armada la lista de lo instalado", "descansa": "falló dos veces seguidas y descansa 10 minutos"}
+                    "sin-mapa": "todavía no está armada la lista de lo instalado", "sin-tiempo": "no alcanzó el tiempo", "descansa": "falló dos veces seguidas y descansa 10 minutos"}
 
 
 # ---------------------------------------------------------------- pendientes
@@ -74,17 +74,20 @@ def limpiar():
 
 @contextlib.contextmanager
 def candado(nombre, espera=1.0):
-    """Un proceso por vez sobre un archivo de estado. Entrega False si no lo consiguió a tiempo; uno abandonado vence a los 5 segundos."""
+    """Un proceso por vez sobre un archivo de estado. Entrega False si no lo consiguió a tiempo; uno abandonado vence a los 10 segundos."""
     ruta, mio, fin = os.path.join(P.ESTADO, "candados", re.sub(r"[^\w.-]", "_", nombre)[:150]), False, time.time() + espera
+    firma = b"%d-%d" % (os.getpid(), time.time_ns())
     try:
         P.asegurar_dir(os.path.dirname(ruta))
         while not mio:
             try:
-                os.close(os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+                fd = os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                os.write(fd, firma)
+                os.close(fd)
                 mio = True
             except (FileExistsError, PermissionError):
                 try:
-                    if time.time() - os.path.getmtime(ruta) > 5:
+                    if time.time() - os.path.getmtime(ruta) > 10:
                         os.unlink(ruta)
                         continue
                 except OSError:
@@ -99,7 +102,10 @@ def candado(nombre, espera=1.0):
     finally:
         if mio:
             with contextlib.suppress(OSError):
-                os.unlink(ruta)
+                with open(ruta, "rb") as f:
+                    sigue = f.read() == firma          # si venció y lo tomó otro, el de ahora no es mío
+                if sigue:
+                    os.unlink(ruta)
 
 
 def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None):
@@ -153,14 +159,36 @@ def linea_elegida(piezas, abiertas=False):
             "la skill se abre con la herramienta Skill antes de contestar o de empezar, y al ayudante se le delega con Agent. %s" % (_decir(piezas), SALIDA))
 
 
+_DICHO = {}
+
+
+def decir(d):
+    """Junta lo que haya para decir en este momento: un hook puede imprimir un solo objeto, y dos avisos sueltos se pierden."""
+    if d.get("systemMessage"):
+        _DICHO["systemMessage"] = " ".join(x for x in (_DICHO.get("systemMessage"), d["systemMessage"]) if x)
+    h = d.get("hookSpecificOutput")
+    if h:
+        antes = _DICHO.setdefault("hookSpecificOutput", {})
+        contexto = " ".join(x for x in (antes.get("additionalContext"), h.get("additionalContext")) if x)
+        antes.update(h)
+        if contexto:
+            antes["additionalContext"] = contexto
+    _DICHO.update({k: v for k, v in d.items() if k not in ("systemMessage", "hookSpecificOutput")})
+
+
+def imprimir():
+    if _DICHO:
+        print(json.dumps(_DICHO, ensure_ascii=False))
+        _DICHO.clear()
+
+
 def salida(evento, contexto="", aviso=""):
     d = {}
     if aviso:
         d["systemMessage"] = aviso
     if contexto:
         d["hookSpecificOutput"] = {"hookEventName": evento, "additionalContext": contexto}
-    if d:
-        print(json.dumps(d, ensure_ascii=False))
+    decir(d)
 
 
 # ---------------------------------------------------------------- mensaje nuevo
@@ -256,9 +284,9 @@ GIT_LISTA = {"branch": r"^(?:(?:-[arv]+|--(?:list|all|remotes|show-current|verbo
 GH_LEE = re.compile(r"^(?:[\w-]+ )?(?:view|list|status|checks|diff)\b|^search\b")
 SUBLEEN = {"docker": {"ps", "images", "logs", "inspect", "stats", "version", "info"}, "npm": {"ls", "list", "view", "outdated"}, "pip": {"list", "show", "freeze"},
            "pip3": {"list", "show", "freeze"}, "brew": {"list", "info", "outdated"}, "claude": {"--help"}}
-ESCRIBE_PY = re.compile(r"""(?:,\s*(?:mode\s*=\s*)?|\(\s*mode\s*=\s*|\)\.open\(\s*)['"][rbt]*[wax+][rbt+]*['"]\s*[,)]|write_(?:text|bytes)|\)\.writelines?\(|json\.dump\(|to_(?:excel|csv|parquet|json)\(|savefig|\.save\(|"""
-                        r"""unlink|\.(?:remove|rename|replace|rmdir|mkdir|makedirs|touch|system|popen|chmod|symlink)\((?!['"])|rmtree|shutil|subprocess|Popen|requests|urlopen|httpx|smtplib|socket|\bexec\(|\beval\(|__import__""")
-REDIR_NADA = re.compile(r"\d?>{1,2}\s*(?:/dev/null|&\d|\$null|nul|(?:/private)?/tmp/[\w./-]+)(?=[\s;|&)]|$)|&>\s*/dev/null", re.I)
+ESCRIBE_PY = re.compile(r"""(?:,\s*(?:mode\s*=\s*)?|\(\s*mode\s*=\s*|\.open\(\s*)['"][rbt]*[wax+][rbt+]*['"]\s*[,)]|write_(?:text|bytes)|\)\.writelines?\(|json\.dump\(|to_(?:excel|csv|parquet|json)\(|savefig|\.save\(|"""
+                        r"""unlink|\bos\.\w*(?:system|popen|exec|spawn|remove|rename|replace|rmdir|mkdir|makedirs|chmod|link)\w*\(|\.(?:remove|rename|rmdir|mkdir|touch|chmod|symlink_to)\(|\.replace\((?!['"\\])|rmtree|shutil|subprocess|Popen|requests|urlopen|httpx|smtplib|socket|\bexec\(|\beval\(|__import__""")
+REDIR_NADA = re.compile(r"\d?>{1,2}\s*(?:/dev/null|&\d|\$null|nul|(?:/private)?/tmp/(?!\S*\.\.)[\w./-]+)(?=[\s;|&)]|$)|&>\s*/dev/null", re.I)
 _CITAS = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n(.*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.S)
 _PY_EN_LINEA = re.compile(r"\bpython[\d.]*((?:\s+-[a-zA-Z]+)*?)\s+-c\s+('[^']*'|\"(?:\\.|[^\"\\])*\")")
@@ -287,7 +315,7 @@ def solo_mira(cmd):
     c = _HEREDOC.sub(heredoc, c)
     c = re.sub(r"\bpython[\d.]*\s*-?[ \t]+(?=[|;&\n]|$)|\bpython[\d.]*\s*-?\s*$", "python-lee ", c) if escribe else c
     c = _PY_EN_LINEA.sub(python_en_linea, c)
-    if any(escribe) or re.search(r"\bawk\b[^\n]*(?:system\(|\bprintf?\b[^'\n]*>)", c):
+    if any(escribe) or any("awk" in r and ("system(" in r or re.search(r"\bprintf?\b[^'>]{0,200}>", r)) for r in c.split("\n")):
         return False
     c = re.sub(r"\\\n", " ", re.sub(r"(?<=\s)-o\s+/dev/null\b", " ", REDIR_NADA.sub(" ", c)))
     c = re.sub(r"(?m)(?:^|(?<=\s))#.*$", " ", c)
@@ -317,6 +345,8 @@ def _tramo_mira(p):
     todo = " ".join(resto)
     if resto in (["--version"], ["-V"], ["-v"], ["--help"], ["-h"], ["version"]):
         return True
+    if w.startswith("python") and resto[:2] == ["-m", "json.tool"]:
+        return len(resto) < 4          # con dos archivos, el segundo es adonde escribe
     if w == "git":
         while resto and resto[0].startswith("-"):
             resto = resto[2:] if resto[0] in ("-C", "-c") else resto[1:]
@@ -337,8 +367,9 @@ def _tramo_mira(p):
     return w in LEEN
 
 
-MCP_LEE = set("""get list search read fetch find query view describe lookup show status check checks context screenshot inspect discover count browse resolve validate
-example examples doc docs guide help history log logs preview whoami ask scrape map buscar leer listar ver estado resumen movimientos patrimonio""".split())
+MCP_LEE = set("""get list search read fetch find query view describe lookup show check inspect discover count browse resolve validate screenshot
+whoami ask scrape buscar leer listar ver""".split())
+MCP_COSAS = set("status checks context example examples doc docs guide help history log logs preview map estado resumen movimientos patrimonio".split())   # leen si no hay un verbo
 MCP_HACE = set("""create update delete remove write send add set edit insert append publish deploy upload move rename execute run post put patch merge reply draft
 duplicate copy archive trash generate crear editar borrar agregar anotar activate export import""".split())
 MCP_APP = re.compile(r"mcp__(?:ccd_|visualize__read_me|scheduled-tasks__list|mcp-registry|terminal__(?:read|list))")
@@ -362,8 +393,9 @@ def es_trabajo(nombre, ti):
             return ti.get("action") in NAVEGADOR_HACE
         if corto in ("navigate", "tabs_context", "tabs_create", "tabs_context_mcp", "tabs_create_mcp", "javascript_tool", "resize_window", "preview_start", "tabs_select", "tabs_close"):
             return False
-        verbo = next((v for v in re.split(r"[_\-]+", corto.lower()) if v in MCP_LEE or v in MCP_HACE), "")       # manda el primer verbo: get_draft lee
-        return verbo not in MCP_LEE
+        palabras = re.split(r"[_\-]+", corto.lower())
+        verbo = next((v for v in palabras if v in MCP_LEE or v in MCP_HACE), "")       # manda el primer verbo: get_draft lee
+        return not (verbo in MCP_LEE or (not verbo and MCP_COSAS & set(palabras)))
     return False
 
 
@@ -467,7 +499,7 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
         anotar(sesion, datos, "freno", pend["piezas"])
     motivo = ("Antes de esta acción falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Después se repite esta misma acción. %s"
               % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA))
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}}, ensure_ascii=False))
+    decir({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}})
     return True
 
 
@@ -556,7 +588,7 @@ def al_cerrar(datos, sesion):
     if not quien and es_pregunta(ultimo):
         anotar(sesion, datos, "pregunta-antes", pend["piezas"])
         return                 # está preguntando algo antes de empezar: la pendiente queda para cuando le contesten
-    print(json.dumps({"decision": "block", "reason": _marcar_cierre(datos, sesion, quien, pend)}, ensure_ascii=False))
+    decir({"decision": "block", "reason": _marcar_cierre(datos, sesion, quien, pend)})
 
 
 def es_pregunta(texto):
@@ -574,7 +606,7 @@ def _al_entregar(datos, sesion, quien):
     if not pend or not pend["piezas"] or pend["cierre"] or pend.get("intentada"):
         return False
     motivo = _marcar_cierre(datos, sesion, quien, pend)
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}}, ensure_ascii=False))
+    decir({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": motivo}})
     return True
 
 

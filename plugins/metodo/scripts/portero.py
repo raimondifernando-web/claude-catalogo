@@ -971,4 +971,9 @@ if __name__ == "__main__":
         armar_mapa() if sys.argv[1:] == ["--armar-mapa"] else main()
     except Exception as e:  # nunca una excepción hacia afuera
         log_error(donde(e))
+    try:
+        if "portero_freno" in sys.modules:
+            sys.modules["portero_freno"].imprimir()
+    except Exception as e:
+        log_error(donde(e))
     sys.exit(0)

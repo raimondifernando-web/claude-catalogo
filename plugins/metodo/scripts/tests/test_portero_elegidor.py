@@ -313,6 +313,36 @@ class TestCaido(Base):
         self.assertFalse(marca.exists())
 
 
+class TestUnSoloObjeto(Base):
+    def test_dos_avisos_en_el_mismo_momento_salen_juntos(self):
+        mal = {"FALSO_MODO": "sin-sesion"}
+        self.pedir(sesion="a", env=mal)
+        self.pedir("dale", sesion="b")
+        ti = {"subagent_type": "analista", "prompt": "armá el tablero de ventas del mes"}
+        r = self.hook("PreToolUse", sesion="b", tool_name="Agent", tool_input=ti, env=mal)      # json.loads falla si salen dos
+        self.assertIn("no hay sesión", r["systemMessage"])
+        self.assertIn("descansa", r["systemMessage"])
+
+
+class TestCandado(unittest.TestCase):
+    def test_el_que_vencio_no_borra_el_del_otro(self):
+        import portero as P
+        import portero_freno as F
+        antes, P.ESTADO = P.ESTADO, tempfile.mkdtemp(prefix="portero-")
+        try:
+            with F.candado("x") as a:
+                ruta = os.path.join(P.ESTADO, "candados", "x")
+                os.utime(ruta, (1, 1))
+                with F.candado("x") as b:
+                    self.assertTrue(a and b)
+                    with F.candado("x", espera=0.1) as c:
+                        self.assertFalse(c)
+                self.assertFalse(os.path.exists(ruta))
+        finally:
+            shutil.rmtree(P.ESTADO)
+            P.ESTADO = antes
+
+
 class TestFrenoAntesDeTrabajar(Base):
     def test_frena_la_primera_accion_y_al_abrir_la_skill_deja_pasar(self):
         self.pedir()
@@ -335,7 +365,7 @@ class TestFrenoAntesDeTrabajar(Base):
 
     def test_trabajar_se_frena(self):
         for i, (n, ti) in enumerate([("Edit", {}), ("NotebookEdit", {}), ("Workflow", {}), ("ExitPlanMode", {}), ("Agent", {"subagent_type": "analista", "prompt": "armá el tablero"}),
-                                     ("mcp__notion__create_page", {}), ("mcp__mail__send_message", {}), ("mcp__chrome__computer", {"action": "left_click"})]
+                                     ("mcp__notion__create_page", {}), ("mcp__x__docs_update", {}), ("mcp__x__history_delete", {}), ("mcp__mail__send_message", {}), ("mcp__chrome__computer", {"action": "left_click"})]
                                     + [("Bash", {"command": c}) for c in TRABAJOS]):
             self.pedir(sesion="t%d" % i)
             self.assertNotEqual(self.accion(n, ti or {"x": 1}, sesion="t%d" % i), "", (n, ti))
@@ -616,13 +646,14 @@ LECTURAS = ["ls -la", "cat a.txt | head -20", "grep -rn 'def x' src 2>/dev/null;
             "git -C /x diff HEAD~1 -- a.py", "gh pr checks 12", "gh pr view 3 --json title", "gh api repos/x/y", "find . -name '*.md' -newer a | xargs wc -l",
             "sed -n 1,20p a.py", "for f in a b; do echo $f; wc -l $f; done", "python3 -c \"import json;print(json.load(open('a.json')).keys())\"",
             "python3 - <<'E'\nimport json\nfor x in open('a'): print(x)\nE", "rg foo | sort | uniq -c", "git branch --show-current", "echo $(git rev-parse HEAD)",
-            "command -v python3", "python3 --version", "git config user.name", "git branch -a --list", "grep x a 2>/tmp/err", "timeout 10 cat a", "ls | xargs -n 1 cat",
+            "command -v python3", "python3 --version", "python3 -m json.tool a.json", "git config user.name", "git branch -a --list", "grep x a 2>/tmp/err", "timeout 10 cat a", "ls | xargs -n 1 cat",
             "docker ps", "npm ls", "curl -s -o /dev/null https://x", "env LC_ALL=C sort a", "python3 -c \"print('a.b'.replace('.','-'))\" | head -3", "awk '$1 > 5' a",
             "Get-ChildItem -Recurse | Select-String foo", "X=1; [ -f a ] && cat a || true", "curl -s https://example.com | head", "ls > /dev/null 2>&1"]
 TRABAJOS = ["echo hola > a.txt", "rm a", "git commit -m x", "git push", "npm install", "sed -i '' s/a/b/ x", "python3 armar.py", "python3 -c \"open('a','w').write('x')\"",
             "python3 - <<'E'\nfrom pathlib import Path\nPath('a').write_text('x')\nE", "ls && mkdir x", "cat a | tee b", "gh pr create -t x", "curl -X POST https://x",
             "python3 -c \"print(1)\" && git push", "python3 - <<'E'\nprint(1)\nE\nnpm run deploy", "python3 -c \"open(os.path.join(a,b),'w').write('x')\"",
-            "python3 -c \"Path('a').open('w')\"", "env X=1 npm install", "case x in a) touch y;; esac", "curl -sXPOST https://x", "yq -i .a=1 x.yml", "sort -o a a",
+            "python3 -c \"Path('a').open('w')\"", "env X=1 npm install", "python3 -c \"import os; os.system('git push')\"", "python3 -c \"import os; os.mkdir('x')\"", "python3 -c \"import os; os.rename('a','b')\"",
+            "python3 -c \"p.open('w')\"", "cat a > /tmp/../Users/x", "python3 -m json.tool a b", "case x in a) touch y;; esac", "curl -sXPOST https://x", "yq -i .a=1 x.yml", "sort -o a a",
             "awk '{print > \"f\"}' a", "bash <<E\nrm x\nE", "xargs -n 1 rm", "timeout 10 npm test", "git config user.name Ana", "awk 'BEGIN{system(\"rm x\")}'",
             "echo $(rm x)", "git branch -D x", "find . -delete", "gh api -X DELETE repos/x", "cat <<E > a\nhola\nE", "sudo ls"]
 
@@ -669,7 +700,7 @@ class TestSoloMira(unittest.TestCase):
 
     def test_comando_enorme_no_demora(self):
         import portero_freno as F
-        for c in ("$(" * 50000, "a '" * 60000, "x=" + "`" * 90001, "-" * 200000):
+        for c in ("$(" * 50000, "a '" * 60000, "x=" + "`" * 90001, "awk print " * 800, "$(" * 3900, "a '" * 2600, "`" * 7900, "python3 " * 990, "<<E " * 1900, "\\\n" * 2600, "> /tmp/a" * 900, "-" * 200000):
             t = time.time()
             F.solo_mira(c)
             self.assertLess(time.time() - t, 2)
