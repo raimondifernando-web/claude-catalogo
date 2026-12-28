@@ -30,6 +30,8 @@ with open(os.environ["FALSO_LOG"], "a", encoding="utf-8") as f:
                         "claudecode": os.environ.get("CLAUDECODE")}) + "\n")
 modo = os.environ.get("FALSO_MODO", "bien")
 time.sleep(float(os.environ.get("FALSO_TARDA", "0")))
+if modo == "tropieza" and len(open(os.environ["FALSO_LOG"], encoding="utf-8").read().splitlines()) == 1:
+    modo = "sin-sesion"
 if modo == "sin-sesion":
     print(json.dumps({"is_error": True, "result": "Not logged in · Please run /login"})); sys.exit(1)
 if modo == "basura":
@@ -341,7 +343,7 @@ class TestCaido(Base):
         self.assertIn("systemMessage", self.pedir(env=mal))
         self.assertNotIn("systemMessage", self.pedir("armame otra planilla distinta para mañana", env=mal) or {})
         self.pedir("y una tercera planilla para pasado mañana")
-        self.assertEqual(len(self.llamadas()), 2, "después de dos fallas no vuelve a esperar")
+        self.assertEqual(len(self.llamadas()), 4, "después de dos fallas (cada una reintentada) no vuelve a esperar")
         s = json.loads((self.estado / "elegidor" / "salud.json").read_text())
         self.assertGreater(s["hasta"], time.time() + 500)
 
@@ -574,6 +576,15 @@ class TestFrenoAntesDeTrabajar(Base):
             self.assertNotIn("contestá trabajo false", self.llamadas()[-1]["pedido"] + self.contexto(r))
         self.pedir(sesion="r5")
         self.assertIn("xlsx", self.accion(sesion="r5"), "lo instalado se sigue exigiendo")
+
+    def test_la_cortesia_adelante_no_tapa_el_pedido(self):
+        self.assertIn("xlsx", self.contexto(self.pedir("listo, ahora que quede para que me lo haga solo todos los lunes")))
+        self.assertEqual(self.pedir("listo, quedó muy bien", sesion="s2"), "")
+        self.assertEqual(len(self.llamadas()), 1)
+
+    def test_un_tropiezo_se_reintenta_una_vez(self):
+        self.assertIn("xlsx", self.contexto(self.pedir(env={"FALSO_MODO": "tropieza"})))
+        self.assertEqual(len(self.llamadas()), 2)
 
     def test_hay_un_tope_de_consultas_por_dia(self):
         self.pedir()

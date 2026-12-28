@@ -635,6 +635,8 @@ def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rech
         return fin(False, motivo="sin-tiempo")       # otra consulta de este mismo hook ya gastó el reloj: no es una falla del elegidor
     for vuelta in (1, 2):
         texto, motivo = preguntar(INSTRUCCION % lista, "\n\n".join(partes), queda, cwd)
+        if texto is None and motivo in ("error", "sin-sesion") and ESPERA - MARGEN - (time.time() - t0) >= VUELTA:
+            texto, motivo = preguntar(INSTRUCCION % lista, "\n\n".join(partes), ESPERA - MARGEN - (time.time() - t0), cwd)      # un tropiezo del servicio
         dichas, trabajo = _leer_respuesta(texto) if texto is not None else (None, False)
         if dichas is None:
             if vuelta == 2:

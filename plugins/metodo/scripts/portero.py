@@ -840,9 +840,14 @@ CHARLA = re.compile(r"^(?:hola|buen[oa]s?|gracias|che|ah|aja|uh|no entien\w+|no 
                     r"seguis ahi|me explicas|explicame (?:mejor|de nuevo|eso)|por que (?:hiciste|dijiste|paraste)|te parece|esta bien|perfecto|genial|buenisimo)\b")
 
 
+CORTESIA = re.compile(r"^(?:(?:hola|buen[oa]s?(?: dias| tardes| noches)?|(?:muchas )?gracias|che|ah|aja|uh|ya esta|listo|esta bien|perfecto|genial|buenisimo|dale|ok)\b[\s,.;:!]*)+")
+
+
 def es_charla(p):
     """Saludo, agradecimiento o pregunta sobre cómo viene el trabajo: corta y sin nada para hacer."""
     t = _normalizar_local(p).strip(" ¿¡.,;:!?\n")
+    if CORTESIA.match(t) and len(CORTESIA.sub("", t).split()) >= 6:
+        return False                   # «listo, ahora que quede para que lo haga solo»: la cortesía abre y el pedido viene después; que lo mire el elegidor
     return len(t) < 140 and bool(CHARLA.match(t)) and not (set(re.findall(r"[a-z0-9]+", t)) & VERBOS_TAREA)
 
 
