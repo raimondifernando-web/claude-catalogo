@@ -1,5 +1,8 @@
 # paneles
 
+## 0.6.4 — 2026-12-29
+Solo cambia un comentario del código. Los paneles se ven y andan igual.
+
 ## 0.6.3 — 2026-12-29
 **Los paneles cargan mucho menos tu computadora. Se ven y se actualizan igual (cada 5 segundos).** Se aplica solo con la actualización; no hay nada que correr.
 - **Qué cambia:** «Actividad» vuelve a leer un registro solo si cambió (antes releía todos en cada vuelta, en cada sesión abierta) y «Tareas y pendientes» pregunta una sola vez dónde está el proyecto (antes abría varios programas cada 5 segundos). Las listas largas de pendientes se leen muchísimo más rápido.

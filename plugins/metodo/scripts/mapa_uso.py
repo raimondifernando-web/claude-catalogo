@@ -95,7 +95,7 @@ def medir_uso_real(claude_dir: Path) -> Tuple[Dict[str, Dict[str, Any]], Dict[st
     """
     Lee ~/.claude/projects/**/*.jsonl y extrae únicamente frecuencias y fechas.
     NO retiene ningún texto de las conversaciones. Separa conversaciones principales
-    (las que abre Fernando, ámbito "p") de las de subagentes/workflows (ámbito "s").
+    (las que abre la persona, ámbito "p") de las de subagentes/workflows (ámbito "s").
     Devuelve (stats_crudas, metricas). Las stats crudas guardan sets de sesiones y se
     serializan después con `serializar_uso`.
     """

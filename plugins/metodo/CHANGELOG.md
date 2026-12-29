@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.99.1 — 2026-12-29
+**Los avisos de la actualización automática dicen qué hacer sin nombrar a nadie.** Llega solo con el paquete.
+- **Qué cambia:** si algo falla y tenés el buzón configurado, te dice que lo cuentes por `/metodo:buzon`; si no, que se lo pidas a Claude en tu computadora. Antes mandaba a avisarle a una persona por su nombre.
+- **El mapa de tus piezas** llama «Persona» a la columna de lo que pedís vos.
+- **Windows:** si el archivo del vigía de actualizaciones está dañado y otro programa lo tiene abierto, espera un momento y guarda la copia. Antes podía empezar de cero sin guardarla.
+
 ## 0.99.0 — 2026-12-29
 **Antes de empezar, Claude también elige quién lo hace: qué ayudante, con qué IA, qué modelo y qué esfuerzo.** Llega solo con el paquete.
 - **Qué faltaba:** Claude ya buscaba la skill, pero hacía casi todo él, con el modelo que tuviera puesto. No encontraba a los ayudantes especialistas, y la IA y el modelo salían de la memoria.
