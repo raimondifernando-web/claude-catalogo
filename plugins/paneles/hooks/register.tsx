@@ -889,9 +889,12 @@ function analizar(texto: string): Lectura {
   })
 
   // Quién desbloquea a quién: si la columna «Depende de» de una fila nombra un ID, esa fila lo espera.
-  for (const f of filas) {
-    for (const otra of filas) {
-      if (otra.id !== f.id && new RegExp(`(^|[^A-Za-z0-9])${f.id}([^A-Za-z0-9]|$)`).test(otra.depende)) f.desbloquea.push(otra.id)
+  // Se recorre una sola vez: comparar todas contra todas tardaba tanto con listas largas que cargaba la computadora.
+  const porId = new Map(filas.map(f => [f.id, f]))
+  for (const otra of filas) {
+    for (const nombrado of new Set(otra.depende.match(/[A-Za-z0-9]+/g) ?? [])) {
+      const f = porId.get(nombrado)
+      if (f && f !== otra) f.desbloquea.push(otra.id)
     }
   }
 
@@ -1020,6 +1023,28 @@ let ultimosCambios: Cambios = VACIO
 
 // Busca el archivo en la carpeta de la sesión, en su carpeta de trabajo y en la raíz de SU repo git.
 // Nunca en las carpetas madre: podrían ser de otro proyecto o de otro cliente (0.3.1).
+// La raíz git de una carpeta casi nunca cambia: se pregunta una vez, no en cada vuelta del reloj (antes se abrían
+// varios `git` cada 5 s por sesión). Se vuelve a preguntar al minuto, por si
+// se crea uno nuevo a mitad de la sesión.
+const SIN_GIT_MS = 60_000
+const CON_GIT_MS = 60_000
+const raicesGit = new Map<string, { raiz: string; vence: number }>()
+
+async function raizGit($: EngineInterface, inicio: string): Promise<string> {
+  const ahora = await $.clock.now()
+  const sabida = raicesGit.get(inicio)
+  if (sabida !== undefined && ahora < sabida.vence) return sabida.raiz
+  try {
+    const top = await $.process.run(['git', ...GIT_SEGURO, '-C', inicio, 'rev-parse', '--show-toplevel'])
+    const raiz = top.exitCode === 0 ? top.stdout.trim() : ''
+    raicesGit.set(inicio, { raiz, vence: ahora + (raiz === '' ? SIN_GIT_MS : CON_GIT_MS) })
+    return raiz
+  } catch {
+    // sin git: se usa solo la carpeta
+    return ''
+  }
+}
+
 async function buscar($: EngineInterface, carpeta: string, archivo: string = ARCHIVO): Promise<{ repo: string; texto: string } | null> {
   const candidatas: string[] = []
   const agregar = (c: string) => {
@@ -1034,13 +1059,7 @@ async function buscar($: EngineInterface, carpeta: string, archivo: string = ARC
   for (const inicio of [carpeta, cwd]) {
     if (inicio === '') continue
     agregar(inicio)
-    try {
-      const top = await $.process.run(['git', ...GIT_SEGURO, '-C', inicio, 'rev-parse', '--show-toplevel'])
-      const raiz = top.exitCode === 0 ? top.stdout.trim() : ''
-      if (raiz !== '') agregar(raiz)
-    } catch {
-      // sin git: se usa solo la carpeta
-    }
+    agregar(await raizGit($, inicio))
   }
   for (const repo of candidatas) {
     try {
@@ -1793,6 +1812,9 @@ async function actAvisarVivo($: EngineInterface, agentId: string | undefined): P
   void actRefrescar($)
 }
 
+// Cada registro se relee solo si cambió su tamaño o su fecha: releer cientos de archivos cada 5 s cargaba la Mac.
+const actLeidos = new Map<string, { mtimeMs: number; size: number; lineas: Record<string, unknown>[] }>()
+
 // De a un refresco por vez: dos a la vez anotaban la misma corrección dos veces.
 let actTurnoRefresco: Promise<unknown> = Promise.resolve()
 
@@ -1809,12 +1831,23 @@ async function actLeer($: EngineInterface): Promise<void> {
     const ahora = await $.clock.now()
     const archivos = await $.fs.list(actDIR).catch(() => [])
     const lineas: Record<string, unknown>[] = []
+    const vigentes = new Set<string>()
     for (const f of archivos) {
       if (f.kind !== 'file' || !f.name.endsWith('.jsonl')) continue
       if (ahora - f.mtimeMs > actLEE_DIAS * actDIA_MS) continue
-      const txt = await $.fs.read(`${actDIR}/${f.name}`).catch(() => '')
-      if (typeof txt === 'string') for (const l of actALineas(txt)) lineas.push(l)
+      const ruta = `${actDIR}/${f.name}`
+      vigentes.add(ruta)
+      let leido = actLeidos.get(ruta)
+      if (leido === undefined || leido.mtimeMs !== f.mtimeMs || leido.size !== f.size) {
+        const txt = await $.fs.read(ruta).catch(() => undefined)
+        // Si no se pudo leer no se guarda nada: se reintenta en la vuelta siguiente.
+        if (typeof txt !== 'string') continue
+        leido = { mtimeMs: f.mtimeMs, size: f.size, lineas: actALineas(txt) }
+        actLeidos.set(ruta, leido)
+      }
+      for (const l of leido.lineas) lineas.push(l)
     }
+    for (const ruta of actLeidos.keys()) if (!vigentes.has(ruta)) actLeidos.delete(ruta)
     try {
       // Sin saber qué conversación es no se anota nada (iría a un archivo compartido «sin-sesion»).
       const motor = actSidActual === '' ? [] : await $.agent.list()
