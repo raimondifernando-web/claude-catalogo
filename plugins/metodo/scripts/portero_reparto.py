@@ -249,8 +249,7 @@ def _ruta(sesion):
 
 def leer(sesion):
     try:
-        with open(_ruta(sesion), encoding="utf-8") as f:
-            d = json.load(f)
+        d = P.leer_json(_ruta(sesion))
         edad = time.time() - float(d["ts"])
         if d["estado"] not in ("por-elegir", "en-curso", "listo", "caido") or edad > F.VENCE:
             return None

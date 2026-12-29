@@ -280,15 +280,29 @@ def escribir_atomico(ruta, texto):
     """Escribe aparte y cambia de una vez: otra sesión o un ayudante nunca lee un archivo a medias."""
     tmp = "%s.tmp%d-%d" % (ruta, os.getpid(), time.time_ns() % 1000000)
     escribir_privado(tmp, texto)
-    for intento in range(4):
+    try:
+        insistir(lambda: os.replace(tmp, ruta))
+    except PermissionError:
+        os.unlink(tmp)
+        raise
+
+
+def insistir(hacer):
+    """Windows niega por un instante leer o borrar un archivo que otro proceso está cambiando: no es que no esté. Hasta 0,35 segundos."""
+    for intento in range(8):
         try:
-            os.replace(tmp, ruta)
-            return
-        except PermissionError:          # Windows: otro proceso lo tiene abierto en este instante
-            if intento == 3:
-                os.unlink(tmp)
+            return hacer()
+        except PermissionError:
+            if intento == 7:
                 raise
             time.sleep(0.05)
+
+
+def leer_json(ruta):
+    def leer():
+        with open(ruta, encoding="utf-8") as f:
+            return json.load(f)
+    return insistir(leer)
 
 
 def donde(e):
@@ -653,8 +667,7 @@ LISTAS_ESTADO = ("abiertas", "descartadas", "rechazadas", "caidas")    # skills 
 
 def leer_estado(sesion):
     try:
-        with open(os.path.join(ESTADO, "%s.json" % sesion), encoding="utf-8") as f:
-            e = json.load(f)
+        e = leer_json(os.path.join(ESTADO, "%s.json" % sesion))
         vistas = {str(k): int(v) for k, v in dict(e.get("vistas") or {}).items()}
         return dict({"vistas": vistas, "hueco": bool(e.get("hueco")), "resuelto": bool(e.get("resuelto")), "fila": str(e.get("fila") or "")},
                     **{k: [str(x) for x in e.get(k) or []] for k in LISTAS_ESTADO})

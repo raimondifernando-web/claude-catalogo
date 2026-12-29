@@ -523,18 +523,32 @@ class TestCaidas(Base):
         f.write_text(json.dumps(d), encoding="utf-8")
         self.assertEqual(self.accion(), "")
 
-    def test_en_windows_reintenta_borrar_lo_que_otro_esta_leyendo(self):
-        veces, borrar = [], os.unlink
-        def ocupado(ruta):
-            veces.append(ruta)
-            if len(veces) < 3:
-                raise PermissionError(13, "lo tiene abierto otro")
-            borrar(ruta)
-        f = self.tmp / "s1.json"
-        f.write_text("{}")
-        with mock.patch.object(R.F, "ruta_pendiente", return_value=str(f)), mock.patch.object(R.F.os, "unlink", ocupado):
-            R.F.sacar_pendiente("s1")
-        self.assertFalse(f.exists(), "si queda, el freno ya resuelto revive")
+    def test_en_windows_lo_que_otro_tiene_abierto_se_reintenta(self):
+        """Ahí leer o borrar un archivo que otro proceso está cambiando da «acceso denegado» por un instante: no quiere decir que no haya nada."""
+        real_open, real_unlink = open, os.unlink
+        def ocupado(real):
+            veces = []
+            def f(ruta, *a, **k):
+                veces.append(1)
+                if len(veces) < 3:
+                    raise PermissionError(13, "lo tiene abierto otro")
+                return real(ruta, *a, **k)
+            return f
+        F, P, f = R.F, R.P, self.tmp / "s1.json"
+        with mock.patch.object(P, "ESTADO", str(self.tmp)), mock.patch.object(F, "ruta_pendiente", return_value=str(f)):
+            ahora = time.time()
+            for leer, dato in ((lambda: F.leer_pendiente("s1"), {"estado": "elegida", "ts": ahora, "piezas": [], "frenos": 0, "ult": 0}), (lambda: R.leer("s1"), {"estado": "listo", "ts": ahora}),
+                               (lambda: P.leer_estado("s1")["resuelto"], {"resuelto": True})):
+                f.write_text(json.dumps(dato), encoding="utf-8")
+                with mock.patch("builtins.open", ocupado(real_open)):
+                    self.assertTrue(leer(), dato)
+            with mock.patch.object(os, "unlink", ocupado(real_unlink)):
+                F.sacar_pendiente("s1")
+            self.assertFalse(f.exists(), "si queda, el freno ya resuelto revive")
+            with mock.patch.object(os, "unlink", ocupado(real_unlink)):
+                with F.candado("x") as mio:
+                    self.assertTrue(mio)
+            self.assertEqual(os.listdir(self.tmp / "candados"), [], "un candado que queda puesto deja pasar todo por 10 segundos")
 
     def test_si_el_proceso_murio_no_se_lo_espera(self):
         (self.estado / "pendientes").mkdir(parents=True)

@@ -42,8 +42,7 @@ def ruta_pendiente(sesion, ayudante=""):
 
 def leer_pendiente(sesion, ayudante=""):
     try:
-        with open(ruta_pendiente(sesion, ayudante), encoding="utf-8") as f:
-            d = json.load(f)
+        d = P.leer_json(ruta_pendiente(sesion, ayudante))
         if d["estado"] not in ("elegida", "por-elegir") or time.time() - float(d["ts"]) > VENCE:
             return None
         d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("juicios", 0), ("cambiada", 0), ("caida", 0), ("propia", 0), ("pregunto", 0), ("intentos", {}), ("aprobada", ""), ("salen", []))})
@@ -60,13 +59,8 @@ def poner_pendiente(sesion, ayudante, estado, piezas=(), **mas):
 
 
 def sacar_pendiente(sesion, ayudante=""):
-    for _ in range(4):
-        try:
-            return os.unlink(ruta_pendiente(sesion, ayudante))
-        except PermissionError:          # Windows: otro proceso lo está leyendo en este instante; si quedara, revive lo resuelto
-            time.sleep(0.05)
-        except OSError:
-            return
+    with contextlib.suppress(OSError):   # si quedara, revive lo resuelto
+        P.insistir(lambda: os.unlink(ruta_pendiente(sesion, ayudante)))
 
 
 def limpiar():
@@ -108,10 +102,12 @@ def candado(nombre, espera=1.0):
     finally:
         if mio:
             with contextlib.suppress(OSError):
-                with open(ruta, "rb") as f:
-                    sigue = f.read() == firma          # si venció y lo tomó otro, el de ahora no es mío
-                if sigue:
-                    os.unlink(ruta)
+                def soltarlo():
+                    with open(ruta, "rb") as f:
+                        sigue = f.read() == firma          # si venció y lo tomó otro, el de ahora no es mío
+                    if sigue:
+                        os.unlink(ruta)
+                P.insistir(soltarlo)
 
 
 def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None, **mas):
