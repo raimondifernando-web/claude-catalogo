@@ -25,7 +25,8 @@ class Base(unittest.TestCase):
         (self.cfg / "mapa").mkdir(parents=True)
         self.estado = self.cfg / "state" / "portero"
         self.env = {k: v for k, v in os.environ.items() if k not in ("PORTERO_OFF", "PORTERO_ESTADO")}
-        self.env.update(HOME=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg))
+        self.env.update(HOME=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg),
+                        PORTERO_ELEGIDOR_OFF="1")     # acá se prueba el aviso por palabras; el elegidor, en test_portero_elegidor.py
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -254,7 +255,7 @@ class TestMapaMinimo(Base):
 
     # --- ayudantes: el pedido se ve al crearlos (PreToolUse) y la línea se entrega cuando arrancan (SubagentStart)
     def hook(self, **d):
-        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_ESTADO=str(self.cfg / "state" / "portero"))
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_ESTADO=str(self.cfg / "state" / "portero"), PORTERO_ELEGIDOR_OFF="1")
         r = subprocess.run([sys.executable, str(PORTERO)], input=json.dumps(dict(dict(session_id="ay", cwd="/tmp"), **d)),
                            capture_output=True, text=True, encoding="utf-8", env=env)
         self.assertEqual((r.returncode, r.stderr), (0, ""))

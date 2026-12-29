@@ -840,7 +840,9 @@ class TestHooksJson(unittest.TestCase):
                    if g.get("matcher") not in ("Bash|PowerShell|Read|Grep|Write|Edit|MultiEdit", "Write|Agent|Task|Workflow", "Bash|PowerShell",
                                                "SendMessage|mcp__ccd_session_mgmt__send_message", "Bash|PowerShell|Write|Edit|MultiEdit",
                                                "Agent|Task", "Write|Edit|MultiEdit",       # freno de reglas repetidas (reglas-unicas, regla «un solo hogar»)
-                                               "Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|Skill|Workflow|mcp__.*")]  # reglas al actuar (0.71.0): frena UNA vez con la regla
+                                               "Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|Skill|Workflow|mcp__.*",  # reglas al actuar (0.71.0): frena UNA vez con la regla
+                                               # portero (0.98.0): frena el trabajo si no se abrió la pieza elegida, con tope de tres
+                                               "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Workflow|ExitPlanMode|Artifact|Skill|SubagentHandback|mcp__.*")]
         self.assertEqual(len(previos), 1)
         self.assertEqual(sorted(previos[0]["matcher"].split("|")), ["Agent", "Task", "mcp__ccd_session__start_session"])
         orden = previos[0]["hooks"][0]

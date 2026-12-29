@@ -59,8 +59,10 @@ las reglas 1-10 no cubren: dos sesiones editan el mismo archivo, una sesión hac
     la tarea a esa rama. Los archivos gigantes se parten en piezas por función, de a uno. La copia de trabajo de cada hija
     vive **dentro del proyecto** (`scripts/copias-de-trabajo nueva <tema>` → `<proyecto>/.worktrees/<tema>`, ignorada por
     git) y se saca sola al unir. El pedido a la hija lleva los archivos exactos.
-12. **Cada sesión sabe su rol y su alcance.** Van en el bloque ALCANCE del texto de arranque. Lo que cae fuera se anota
-    («fuera de alcance → tal sesión») y se avisa; no se ejecuta.
+12. **Cada sesión sabe su rol y su alcance.** Van en el bloque ALCANCE del texto de arranque. **El límite es el proyecto
+    (sus archivos, sus datos y sus decisiones), nunca el tema:** toda sesión hace cualquier oficio (diseño, textos, cuentas,
+    legal, código) con cualquier skill o ayudante, sin mandar a la persona a otra sesión. Fuera de alcance es solo lo que
+    cambia archivos, datos o decisiones de OTRO proyecto: se anota («fuera de alcance → tal sesión») y se avisa; no se ejecuta.
 13. **Cierre seguro entre sesiones.** Id `AAAA-MM-DD-tema`. En los archivos compartidos (`CLAUDE.md`, `handoffs/`) cada
     sesión **agrega al final**, nunca edita líneas de otra. Cada sesión **sube solo los archivos que tocó**, nunca
     `git add -A`: si hay otra sesión en la misma carpeta, se llevaría su trabajo a medias. Antes de subir: `git pull --rebase --autostash`. Juntar a
