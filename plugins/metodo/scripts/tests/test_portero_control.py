@@ -29,7 +29,7 @@ class TestControl(unittest.TestCase):
         self.estado = self.tmp / "cfg" / "state" / "portero"
         self.estado.mkdir(parents=True)
         (self.tmp / "cfg" / "mapa").mkdir()
-        (self.tmp / "falso.py").write_text(FALSO)
+        (self.tmp / "falso.py").write_text(FALSO, encoding="utf-8")
         nombres = ("xlsx", "humanizalo", "test-driven-development", "skill-creator", "planear", "mermaid-diagrams")
         (self.tmp / "cfg" / "mapa" / "mapa.json").write_text(json.dumps({"skills_personales": [{"nombre": n, "descripcion": n} for n in nombres]}))
         limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_"))}

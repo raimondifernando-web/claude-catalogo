@@ -60,10 +60,13 @@ def poner_pendiente(sesion, ayudante, estado, piezas=(), **mas):
 
 
 def sacar_pendiente(sesion, ayudante=""):
-    try:
-        os.unlink(ruta_pendiente(sesion, ayudante))
-    except OSError:
-        pass
+    for _ in range(4):
+        try:
+            return os.unlink(ruta_pendiente(sesion, ayudante))
+        except PermissionError:          # Windows: otro proceso lo está leyendo en este instante; si quedara, revive lo resuelto
+            time.sleep(0.05)
+        except OSError:
+            return
 
 
 def limpiar():

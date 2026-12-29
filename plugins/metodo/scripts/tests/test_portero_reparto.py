@@ -243,6 +243,7 @@ class TestRadar(Base):
         self.pedir_y_esperar("ordená los archivos de 2026 por tamaño y fecha", sesion="p9")
         self.assertNotIn("--personas", self.consultas("radar")[3])
 
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
     def test_una_clave_dicha_en_la_charla_o_en_un_mensaje_corto_saca_a_la_otra_ia(self):
         self.con_otra_ia()
         self.pedir_y_esperar(env={"FALSO_RADAR": GEMINI})
@@ -254,6 +255,7 @@ class TestRadar(Base):
         self.assertNotIn("Antigravity", self.accion(env={"FALSO_RADAR": GEMINI}, transcript_path=str(t)))
         self.assertIn("--sin", self.consultas("radar")[-1])
 
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
     def test_si_delegar_no_podria_mandarlo_va_a_claude(self):
         self.pedir_y_esperar(sesion="q0")
         self.con_otra_ia(repo=False)
@@ -335,6 +337,7 @@ class TestRadar(Base):
         self.pedir("gracias, genial", sesion="c9")
         self.assertEqual(self.leer("c9")["estado"], "listo", "una cortesía sola no cambia nada")
 
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
     def test_una_clave_dicha_muchos_mensajes_atras_tambien_cuenta(self):
         self.con_otra_ia()
         t = self.tmp / "t.jsonl"
@@ -520,6 +523,19 @@ class TestCaidas(Base):
         f.write_text(json.dumps(d), encoding="utf-8")
         self.assertEqual(self.accion(), "")
 
+    def test_en_windows_reintenta_borrar_lo_que_otro_esta_leyendo(self):
+        veces, borrar = [], os.unlink
+        def ocupado(ruta):
+            veces.append(ruta)
+            if len(veces) < 3:
+                raise PermissionError(13, "lo tiene abierto otro")
+            borrar(ruta)
+        f = self.tmp / "s1.json"
+        f.write_text("{}")
+        with mock.patch.object(R.F, "ruta_pendiente", return_value=str(f)), mock.patch.object(R.F.os, "unlink", ocupado):
+            R.F.sacar_pendiente("s1")
+        self.assertFalse(f.exists(), "si queda, el freno ya resuelto revive")
+
     def test_si_el_proceso_murio_no_se_lo_espera(self):
         (self.estado / "pendientes").mkdir(parents=True)
         (self.estado / "pendientes" / "s1--reparto.json").write_text(json.dumps({"estado": "en-curso", "marca": "x", "ts": time.time() - 60}), encoding="utf-8")
@@ -620,8 +636,7 @@ class TestPedidos(Base):
         self.viejo()
         self.hook("Stop", last_assistant_message="¿De qué mes la querés?")
         self.pedir_y_esperar("la quiero de enero, con los gastos de la casa y los del auto separados")
-        r = self.crudo()
-        self.assertNotIn("permissionDecision", r["hookSpecificOutput"])
+        self.assertNotIn("permissionDecision", str(self.crudo()), "se dijo con el mensaje o va como dato: nunca otro freno")
         self.assertEqual(self.eventos().count("reparto-freno"), 1)
 
     def test_anota_si_se_trabajo_con_lo_elegido(self):
