@@ -9,7 +9,7 @@
 - **Qué vas a notar:** el mensaje puede tardar hasta 1 segundo más, y la primera acción de trabajo unos segundos más si la elección no terminó; nunca más de 8 cada vez. Si falla, Claude sigue igual y te lo dice una vez.
 - **Cuánto gasta:** una consulta corta más por pedido de trabajo, más o menos un tercio de lo que gasta elegir la skill (estimado por tamaño). El control semanal pasa de unas 20 consultas a unas 32.
 - **Para que no se rompa sin que nadie se entere:** el control semanal mira dos cosas: si se eligen bien el ayudante y la clase de trabajo, y si después se trabajó con el ayudante, el modelo y el esfuerzo elegidos. Avisa en pantalla si baja; lo que no pudo medir lo dice.
-- **Sin medir todavía:** cuánto acierta con el Claude verdadero. Un ayudante arranca sin haber leído tu charla: si delega de más, decíselo a Claude.
+- **Cuánto acierta:** con 37 pedidos nuevos y el Claude verdadero, eligió un ayudante correcto en 37 y la clase de trabajo en 35. La mitad de las veces tardó menos de 1,7 segundos. Sin medir todavía: si las sesiones después trabajan con lo elegido; eso lo va a decir el control semanal. Un ayudante arranca sin haber leído tu charla: si delega de más, decíselo a Claude.
 - **Para apagar solo esto,** pedíselo a Claude: la elección de la skill sigue.
 
 ## 0.98.2 — 2026-12-29
