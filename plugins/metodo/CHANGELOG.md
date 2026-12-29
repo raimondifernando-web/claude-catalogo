@@ -1,9 +1,22 @@
 # metodo — qué cambia para vos
 
-## 0.98.3 — 2026-12-29
+## 0.99.1 — 2026-12-29
 **Los avisos de la actualización automática dicen qué hacer sin nombrar a nadie.** Llega solo con el paquete.
 - **Qué cambia:** si algo falla y tenés el buzón configurado, te dice que lo cuentes por `/metodo:buzon`; si no, que se lo pidas a Claude en tu computadora. Antes mandaba a avisarle a una persona por su nombre.
 - **El mapa de tus piezas** llama «Persona» a la columna de lo que pedís vos.
+- **Windows:** si el archivo del vigía de actualizaciones está dañado y otro programa lo tiene abierto, espera un momento y guarda la copia. Antes podía empezar de cero sin guardarla.
+
+## 0.99.0 — 2026-12-29
+**Antes de empezar, Claude también elige quién lo hace: qué ayudante, con qué IA, qué modelo y qué esfuerzo.** Llega solo con el paquete.
+- **Qué faltaba:** Claude ya buscaba la skill, pero hacía casi todo él, con el modelo que tuviera puesto. No encontraba a los ayudantes especialistas, y la IA y el modelo salían de la memoria.
+- **Qué hace ahora:** ante un pedido de trabajo, un modelo barato mira todos los ayudantes que tenés y dice cuál es del oficio y qué clase de trabajo es. Con eso, el radar decide IA, modelo y esfuerzo con los datos y el cupo del día. Si no tenés Codex ni Gemini, no aceptaste mandarles código, la carpeta no es un repositorio o estás en Windows, es Claude.
+- **Si Claude se pone a hacerlo él,** su primera acción de trabajo se frena una sola vez y se le dice a quién le toca. Puede delegarlo, o decirte en una frase por qué lo hace él, y sigue. Un cambio chico, una charla, leer y buscar no se frenan nunca.
+- **Tus datos:** si el pedido o la charla nombran contraseñas o claves, no se propone ninguna otra IA. Con datos de personas o de clientes, solo la que anotaste como «no entrena». Eso no se le deja solo al modelo: también se busca en tu mensaje entero, y ante la duda cuenta como que hay. No es infalible. En tu computadora se guarda qué se eligió y qué pasó; nunca lo que escribiste.
+- **Qué vas a notar:** el mensaje puede tardar hasta 1 segundo más, y la primera acción de trabajo unos segundos más si la elección no terminó; nunca más de 8 cada vez. Si falla, Claude sigue igual y te lo dice una vez.
+- **Cuánto gasta:** una consulta corta más por pedido de trabajo, más o menos un tercio de lo que gasta elegir la skill (estimado por tamaño). El control semanal pasa de unas 20 consultas a unas 32.
+- **Para que no se rompa sin que nadie se entere:** el control semanal mira dos cosas: si se eligen bien el ayudante y la clase de trabajo, y si después se trabajó con el ayudante, el modelo y el esfuerzo elegidos. Avisa en pantalla si baja; lo que no pudo medir lo dice.
+- **Cuánto acierta:** con 37 pedidos nuevos y el Claude verdadero, eligió un ayudante correcto en 37 y la clase de trabajo en 35. La mitad de las veces tardó menos de 1,7 segundos. Sin medir todavía: si las sesiones después trabajan con lo elegido; eso lo va a decir el control semanal. Un ayudante arranca sin haber leído tu charla: si delega de más, decíselo a Claude.
+- **Para apagar solo esto,** pedíselo a Claude: la elección de la skill sigue.
 
 ## 0.98.2 — 2026-12-29
 **Ninguna skill nueva se da por instalada sin comprobar que Claude la encuentra.** Llega solo con el paquete.

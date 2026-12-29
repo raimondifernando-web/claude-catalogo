@@ -24,6 +24,13 @@ FALSO = r'''
 import json, os, sys, time
 pedido = sys.stdin.buffer.read().decode("utf-8")
 a = sys.argv
+if open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read().startswith("Repartís trabajo"):      # la otra consulta: test_portero_reparto.py
+    with open(os.environ["FALSO_LOG"] + ".reparto", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"pedido": pedido, "args": a[1:], "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read()}) + "\n")
+    time.sleep(float(os.environ.get("FALSO_R_TARDA", "0")))
+    if os.environ.get("FALSO_R_MODO") == "roto":
+        sys.exit(1)
+    print(json.dumps({"is_error": False, "result": os.environ.get("FALSO_REPARTO", "nada")})); sys.exit(0)
 with open(os.environ["FALSO_LOG"], "a", encoding="utf-8") as f:
     f.write(json.dumps({"pedido": pedido, "args": a[1:], "off": os.environ.get("PORTERO_OFF"), "cwd": os.getcwd(),
                         "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read(),
@@ -64,7 +71,7 @@ class Base(unittest.TestCase):
         self.cwd.mkdir()
         limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_", "CLAUDE_PROJECT_DIR"))}
         self.env = dict(limpio, HOME=str(self.tmp), USERPROFILE=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_CLAUDE=str(self.falso),
-                        FALSO_LOG=str(self.log), CLAUDECODE="1")
+                        FALSO_LOG=str(self.log), CLAUDECODE="1", PORTERO_REPARTO_OFF="1")
         self.mapa()
 
     def tearDown(self):

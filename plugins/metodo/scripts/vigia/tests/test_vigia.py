@@ -708,6 +708,23 @@ class TestAviso(ConHomeTemporal):
         self.assertEqual(salida["hookSpecificOutput"]["hookEventName"], "SessionStart")
         self.assertTrue((self.dir_vigia / "lanzamiento.json").exists())
 
+    def test_estado_roto_y_tomado_por_otro_proceso_se_guarda_igual(self):
+        # Windows no deja renombrar un archivo mientras otro lo lee (falló en CI el 2026-12-29): se espera y no se pierde la copia.
+        self.dir_vigia.mkdir(parents=True, exist_ok=True)
+        ruta = self.dir_vigia / "estado.json"
+        ruta.write_text("{roto", encoding="utf-8")
+        real, veces = os.replace, []
+
+        def tomado(origen, destino):
+            veces.append(1)
+            if len(veces) < 3:
+                raise PermissionError("en uso")
+            return real(origen, destino)
+        with mock.patch.object(vigia.os, "replace", tomado), mock.patch.object(vigia.time, "sleep"):
+            vigia.cargar_estado(ruta)
+        self.assertEqual(len(veces), 3)
+        self.assertEqual([x.read_text(encoding="utf-8") for x in self.dir_vigia.glob("estado.json.corrupto-*")], ["{roto"])
+
     def test_estado_ilegible_no_rompe(self):
         self.escribir(".claude/vigia/estado.json", "{roto")
         r, _ = self.correr_aviso()

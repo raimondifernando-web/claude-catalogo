@@ -23,7 +23,9 @@ configurar. Consulta a un modelo barato de Claude con tu misma cuenta: suma unos
 algo de cupo; con una clave de pago por uso, alrededor de US$0,01 por consulta (a veces son dos) y hasta US$0,30 la primera del rato. Cada
 skill nueva se prueba sola, con hasta 250 consultas por día aparte. Se apaga creando el
 archivo vacío `~/.claude/state/portero/elegidor-apagado` (pedíselo a Claude). Las piezas propias de una carpeta se nombran, pero solo se
-exigen si esa carpeta está en `~/.claude/metodo/reglas-al-actuar-proyectos.txt`.
+exigen si esa carpeta está en `~/.claude/metodo/reglas-al-actuar-proyectos.txt`. A la vez elige **qué ayudante, IA, modelo y
+esfuerzo** convienen: una consulta más por pedido de trabajo, de más o menos un tercio del tamaño (estimado). La otra IA solo se propone
+si la tenés instalada, y en Windows siempre es Claude. Eso solo se apaga con el archivo vacío `~/.claude/state/portero/reparto-apagado`.
 
 **Mapa de código a pedido** («mapeá este repo»): `scripts/graphify-en-repo` necesita **git** y **Graphify 0.9.121**
 (`uv tool install graphifyy==0.9.121`, una vez). Si falta, te lo dice en una línea y no toca nada. Cómo funciona y
