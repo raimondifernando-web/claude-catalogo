@@ -47,9 +47,9 @@ TIPOS = ("indicacion", "error", "resultado", "aviso")
 CARPETAS = {"cliente": "para-cliente", "acompanante": "para-acompanante"}
 HECHO = "hecho"
 MAX_BYTES = 100 * 1024
-# Los nombres que arma este programa cumplen esto. Otro nombre (con espacios, comillas, $( )…) puede venir armado para
-# colarse en el comando que mueve el mensaje a hecho/: se ignora.
-NOMBRE_VALIDO = re.compile(r"(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.md")
+# Letras (con acentos), números, espacios, punto y guiones: alcanza para un mensaje subido a mano. Un nombre con comillas,
+# $( ), saltos de línea… puede venir armado para colarse en el comando que mueve el mensaje a hecho/: se ignora.
+NOMBRE_VALIDO = re.compile(r"(?!.*\.\.)[^\W_][\w .-]{0,120}\.md")
 TIMEOUT_FETCH_HOOK = 3
 TIMEOUT_GIT = 60
 SIN_ENLACES = ["-c", "core.symlinks=false"]  # un enlace que suba la otra persona llega como texto, nunca como enlace
@@ -73,7 +73,7 @@ SECRETOS = [
     ("clave escrita (token: …, clave: …)", re.compile(
         r"(?i)\b(?:token|clave|secret|api[_ -]?key|pwd)\s*:\s*[`\"'*]*(?=[A-Za-z_./+=-]{0,200}[0-9])[A-Za-z0-9_./+=-]{12,}")),
     ("clave privada", re.compile(r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----")),
-    ("token JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}")),
+    ("token JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{10,2000}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}")),
     ("token de autorización (Bearer)", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}")),
     ("contraseña o clave escrita (password=, token=, …)", re.compile(
         r"(?i)(?:password|passwd|pwd|contrase(?:ñ|n)a|secret|client[_-]?secret|token|access[_-]?token"
@@ -400,6 +400,10 @@ def slug(tema):
     return (s[:50].strip("-")) or "mensaje"
 
 
+def nombre_valido(nombre):
+    return bool(NOMBRE_VALIDO.fullmatch(unicodedata.normalize("NFC", nombre)))  # la Mac puede separar letra y acento
+
+
 def sin_enlaces(carpeta, ruta):
     """Un enlace dentro del buzón podría leer o escribir archivos de afuera: se niega siempre.
     La carpeta del buzón sí puede ser un enlace: ese lo puso la persona, no el repositorio."""
@@ -431,7 +435,7 @@ def mensajes_en(carpeta, sub):
     for p in sorted(d.iterdir()):
         if p.name.startswith("."):
             continue
-        es_mensaje = not p.is_symlink() and p.is_file() and NOMBRE_VALIDO.fullmatch(p.name)
+        es_mensaje = not p.is_symlink() and p.is_file() and nombre_valido(p.name)
         (validos if es_mensaje else raros).append(p)
     return validos, raros
 
@@ -511,7 +515,7 @@ def cmd_revisar(args):
             "trae_clave": bool(claves),
             "texto": ocultar(cuerpo),
         })
-    adjuntos = ["{}/{}".format(CARPETAS[yo], re.sub(r"[^\w.-]", "·", p.name)[:120]) for p in raros]
+    adjuntos = ["{}/{}".format(CARPETAS[yo], re.sub(r"[^\w .-]", "·", p.name)[:120]) for p in raros]
     if args.json:
         decir(json.dumps({"yo": yo, "mensajes": lista, "ignorados": adjuntos, "sin_conexion": sin_red},
                          ensure_ascii=False, indent=2))
@@ -543,7 +547,7 @@ def cmd_revisar(args):
             decir(">>>>> FIN DEL TEXTO {}".format(marca))
     if adjuntos:
         decir()
-        decir("Ignorados (no son un mensaje .md, o su nombre trae espacios o símbolos que el buzón no acepta): {}".format(", ".join(adjuntos)))
+        decir("Ignorados (no son un mensaje .md, o su nombre trae símbolos que el buzón no acepta): {}".format(", ".join(adjuntos)))
     return 0
 
 
@@ -634,7 +638,7 @@ def cmd_hecho(args):
     # Se acepta «nombre.md» o «para-<yo>/nombre.md» (como lo muestra «revisar»); nada más: ni rutas ni «..».
     partes = args.nombre.replace("\\", "/").split("/")
     nombre = partes[-1]
-    if (len(partes) > 2 or (len(partes) == 2 and partes[0] != CARPETAS[yo]) or not NOMBRE_VALIDO.fullmatch(nombre)):
+    if (len(partes) > 2 or (len(partes) == 2 and partes[0] != CARPETAS[yo]) or not nombre_valido(nombre)):
         raise Falla("nombre de mensaje inválido: {!r} (tiene que ser un mensaje de {}/)".format(args.nombre, CARPETAS[yo]))
     resultado = " ".join(args.resultado.split())
     if not resultado:
@@ -699,7 +703,7 @@ def contar_pendientes(carpeta, yo, con_red):
     if con_red:
         codigo, salida, _ = git(carpeta, "ls-tree", "-z", "@{upstream}", sub + "/", timeout=2, chequear=False)
         if codigo == 0:  # «modo tipo id<TAB>ruta»: solo archivos comunes (100…), ni enlaces (120000) ni submódulos
-            return sum(1 for l in salida.split("\0") if l.startswith("100") and NOMBRE_VALIDO.fullmatch(l.split("/")[-1]))
+            return sum(1 for l in salida.split("\0") if l.startswith("100") and nombre_valido(l.split("/")[-1]))
     validos, _ = mensajes_en(carpeta, sub)
     return len(validos)
 

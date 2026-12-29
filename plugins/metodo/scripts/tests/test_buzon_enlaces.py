@@ -178,6 +178,7 @@ class TestAvisoDeInicio(BaseEnlaces):
 class TestTextoAjeno(BaseEnlaces):
     def subir_a_mano(self, nombre, texto):
         clon = self.clones["acompanante"]
+        git(clon, "pull", "-q", "--rebase", "origin", "main")
         (clon / "para-cliente" / nombre).write_text(texto, encoding="utf-8")
         git(clon, "add", "-A")
         git(clon, "commit", "-q", "-m", "a mano")
@@ -214,16 +215,27 @@ class TestTextoAjeno(BaseEnlaces):
 
     def test_nombre_armado_para_colarse_en_un_comando_se_ignora(self):
         self.configurar_los_dos()
-        for nombre in ("a$(touch pwned).md", "a`id`.md", "a b.md", "-rf.md", "a;b.md", "a..b.md"):
+        for nombre in ("a$(touch pwned).md", "a`id`.md", "a\"b.md", "-rf.md", "a;b.md", "a..b.md"):
             self.subir_a_mano(nombre, "hola")
             codigo, _, _ = self.correr("cliente", "hecho", "para-cliente/" + nombre, "--resultado", "x")
             self.assertEqual(codigo, 1, nombre)
         datos = self.revisar("cliente")
         self.assertEqual(datos["mensajes"], [])
         self.assertEqual(len(datos["ignorados"]), 6)
-        for crudo in ("$(", "`", ";", "a b"):
+        for crudo in ("$(", "`", ";", '"'):
             self.assertNotIn(crudo, "".join(datos["ignorados"]))
         self.assertEqual(self.ok("cliente", "aviso"), "", "lo que se ignora no se cuenta como mensaje nuevo")
+
+    def test_un_nombre_puesto_a_mano_con_acentos_y_espacios_anda(self):
+        import unicodedata
+        self.configurar_los_dos()
+        for forma in ("NFC", "NFD"):
+            nombre = unicodedata.normalize(forma, "reunión de mañana {}.md".format(forma))
+            self.subir_a_mano(nombre, "hola")
+            self.assertIn("1 mensaje nuevo ", json.loads(self.ok("cliente", "aviso"))["systemMessage"])
+            m = self.revisar("cliente")["mensajes"][0]
+            self.ok("cliente", "hecho", m["archivo"], "--resultado", "Leído")
+            self.assertEqual(self.ok("cliente", "aviso"), "")
 
     def test_caracteres_invisibles_y_de_terminal_no_llegan(self):
         self.configurar_los_dos()
