@@ -1,6 +1,6 @@
 # RADAR.yaml — qué IA usar para cada cosa, con plan A, B y C. Lo lee `scripts/radar.py`.
 # Lo mantiene un PR automático (.github/workflows/radar.yml) que una persona aprueba; el RADAR.md se genera con `radar.py md`.
-actualizado: 2026-12-28
+actualizado: 2026-12-29
 nota: "Datos iniciales de docs/specs/INVESTIGACION-radar-de-modelos.md. Lo marcado verificado: false es «a verificar»: abrí la fuente antes de usar una cifra textual. Orden A/B/C revisado a mano el 2026-12-22 contra Arena, Artificial Analysis y otras fuentes independientes; cada plan trae su evidencia."
 vigentes:
   actualizado: 2026-12-22
@@ -1884,8 +1884,8 @@ fuentes_auto:
       proveedor: OpenAI
       titulo: Prompt engineering
       url: "https://developers.openai.com/api/docs/guides/prompt-engineering.md"
-      hash: 2b8bf75e9ce666bd
-      cambio: 2026-12-24
+      hash: 3fcb9baf5ad79a35
+      cambio: 2026-12-29
     google_ultimo_modelo:
       proveedor: Google
       titulo: "Novedades y migración del último Gemini"
@@ -1926,14 +1926,14 @@ fuentes_auto:
       proveedor: Claude Code
       titulo: "Claude Code — mcp (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/mcp.md"
-      hash: 42040aac2f186686
-      cambio: 2026-12-28
+      hash: ecbfcb08f71909ce
+      cambio: 2026-12-29
     claude_code_plugins_reference:
       proveedor: Claude Code
       titulo: "Claude Code — plugins-reference (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/plugins-reference.md"
-      hash: c5820a71e2dc64e0
-      cambio: 2026-12-28
+      hash: 4dc5563fca15e29b
+      cambio: 2026-12-29
     claude_code_plugin_marketplaces:
       proveedor: Claude Code
       titulo: "Claude Code — plugin-marketplaces (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
@@ -1944,8 +1944,8 @@ fuentes_auto:
       proveedor: Claude Code
       titulo: "Claude Code — large-codebases (si cambia, revisar ESTRUCTURA.md del plugin metodo)"
       url: "https://code.claude.com/docs/en/large-codebases.md"
-      hash: dfa1798f5d0cc9c1
-      cambio: 2026-12-28
+      hash: 68574a877e5db82c
+      cambio: 2026-12-29
   proveedores:
     - id: anthropic
       nombre: Anthropic
@@ -2339,12 +2339,6 @@ fuentes_auto:
         - worktrees
         - zero-data-retention
       nuevas:
-        - code-review-costs 2026-10-29
-        - code-review-customize 2026-10-29
-        - code-review-local 2026-10-29
-        - code-review-pull-requests 2026-10-29
-        - code-review-setup 2026-10-29
-        - code-review-troubleshooting 2026-10-29
         - approvals 2026-12-03
         - approvals-classifiers 2026-12-03
         - approvals-github-rules 2026-12-03
@@ -2396,8 +2390,8 @@ fuentes_auto:
       canales:
         titulo: Canales
         url: "https://code.claude.com/docs/en/channels.md"
-        hash: 48842d3021ea63db
-        cambio: 2026-12-22
+        hash: d313ea0faf1f82ac
+        cambio: 2026-12-29
       rutinas:
         titulo: Rutinas
         url: "https://code.claude.com/docs/en/routines.md"
@@ -2446,8 +2440,8 @@ fuentes_auto:
       nube:
         titulo: Sesiones en la nube
         url: "https://code.claude.com/docs/en/claude-code-on-the-web.md"
-        hash: 28e013351feb2ff3
-        cambio: 2026-12-28
+        hash: bc5a87d7d542560d
+        cambio: 2026-12-29
       agentes_paralelo:
         titulo: Agentes en paralelo
         url: "https://code.claude.com/docs/en/agents.md"
