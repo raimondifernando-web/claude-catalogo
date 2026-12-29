@@ -31,6 +31,7 @@ class BaseEnlaces(test_buzon.BaseBuzon):
     def subir_enlace(self, ruta, destino, modo="120000"):
         """Quien acompaña sube `ruta` como enlace a `destino`, sin pasar por buzon.py."""
         clon = self.clones["acompanante"]
+        git(clon, "config", "core.protectNTFS", "false")  # quien ataca no usa Windows: su git acepta cualquier nombre
         git(clon, "pull", "-q", "--rebase", "origin", "main")
         r = subprocess.run(["git", "-C", str(clon), "hash-object", "-w", "--stdin"], input=str(destino).encode("utf-8"),
                            stdout=subprocess.PIPE, check=True)
@@ -215,13 +216,16 @@ class TestTextoAjeno(BaseEnlaces):
 
     def test_nombre_armado_para_colarse_en_un_comando_se_ignora(self):
         self.configurar_los_dos()
-        for nombre in ("a$(touch pwned).md", "a`id`.md", "a\"b.md", "-rf.md", "a;b.md", "a..b.md"):
+        nombres = ["a$(touch pwned).md", "a`id`.md", "-rf.md", "a;b.md", "a..b.md"]
+        if not test_buzon.ES_WINDOWS:  # Windows no admite comillas en un nombre: el archivo nunca llega al disco
+            nombres.append("a\"b.md")
+        for nombre in nombres:
             self.subir_a_mano(nombre, "hola")
             codigo, _, _ = self.correr("cliente", "hecho", "para-cliente/" + nombre, "--resultado", "x")
             self.assertEqual(codigo, 1, nombre)
         datos = self.revisar("cliente")
         self.assertEqual(datos["mensajes"], [])
-        self.assertEqual(len(datos["ignorados"]), 6)
+        self.assertEqual(len(datos["ignorados"]), len(nombres))
         for crudo in ("$(", "`", ";", '"'):
             self.assertNotIn(crudo, "".join(datos["ignorados"]))
         self.assertEqual(self.ok("cliente", "aviso"), "", "lo que se ignora no se cuenta como mensaje nuevo")
