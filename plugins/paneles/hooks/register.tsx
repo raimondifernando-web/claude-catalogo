@@ -1024,10 +1024,10 @@ let ultimosCambios: Cambios = VACIO
 // Busca el archivo en la carpeta de la sesión, en su carpeta de trabajo y en la raíz de SU repo git.
 // Nunca en las carpetas madre: podrían ser de otro proyecto o de otro cliente (0.3.1).
 // La raíz git de una carpeta casi nunca cambia: se pregunta una vez, no en cada vuelta del reloj (antes se abrían
-// varios `git` cada 5 s por sesión). Se vuelve a preguntar a los 5 minutos (al minuto si no era un repo), por si
+// varios `git` cada 5 s por sesión). Se vuelve a preguntar al minuto, por si
 // se crea uno nuevo a mitad de la sesión.
 const SIN_GIT_MS = 60_000
-const CON_GIT_MS = 300_000
+const CON_GIT_MS = 60_000
 const raicesGit = new Map<string, { raiz: string; vence: number }>()
 
 async function raizGit($: EngineInterface, inicio: string): Promise<string> {
