@@ -1,5 +1,14 @@
 # metodo — qué cambia para vos
 
+## 0.98.1 — 2026-12-29
+**El buzón ya no sigue enlaces que lleguen por el repositorio.** Arreglo de seguridad; llega solo con el paquete.
+- **Qué faltaba:** quien tuviera permiso para escribir en tu buzón privado podía mandar, en vez de un mensaje, un enlace a un archivo de tu computadora. Al revisarlo se mostraba ese archivo y al marcarlo como hecho se subía. También podía lograr que un mensaje se guardara en una carpeta de afuera. No sabemos de nadie que lo haya usado.
+- **Qué cambia:** un enlace llega como texto común. Si tu copia ya tenía uno de antes, se frena sin leer ni escribir nada y te lo dice, también al abrir Claude.
+- **Nombres raros:** un mensaje cuyo nombre de archivo traiga símbolos como `$` o comillas se ignora: podía colarse como un comando. Acentos y espacios siguen andando.
+- **Claves:** reconoce también las de Meta y Mercado Pago, y las escritas como «clave: …». Si un mensaje traía una, ya no se vuelve a subir al marcarlo como hecho.
+- **Lo que manda la otra persona se ve mejor separado:** el recuadro del mensaje lleva un código al azar que no se puede imitar, y se sacan los caracteres invisibles.
+- **Tope:** de un mensaje de más de 100 KB (el buzón no los arma) se toma solo el principio, y lo dice.
+
 ## 0.98.0 — 2026-12-28
 **Claude busca la skill que corresponde antes de empezar, y no arranca sin abrirla.** Llega solo con el paquete.
 - **Qué faltaba:** el aviso anterior sugería por palabras sueltas, y Claude lo leía y seguía de largo.
