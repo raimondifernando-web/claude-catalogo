@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -28,8 +29,15 @@ def _ruta(k):
     return os.path.join(P.ESTADO, CARPETA, k + ".json")
 
 
+def vale(k):
+    """La llave vuelve de un archivo de estado: solo sirve si tiene esta forma (nunca una ruta)."""
+    return isinstance(k, str) and re.fullmatch(r"[\w.-]{1,80}-[0-9a-f]{12}", k) is not None
+
+
 def leer(k):
-    """La respuesta, {"en_curso": 1}, o None si no hay nada que esperar."""
+    """La respuesta, {"en_curso": 1}, o None si no hay nada que esperar. Leerla no la borra: vence sola, y así dos que la esperan la reciben los dos."""
+    if not vale(k):
+        return None
     try:
         d = P.leer_json(_ruta(k))
         edad = time.time() - float(d["ts"])
@@ -38,7 +46,7 @@ def leer(k):
         if edad > 600:
             return None
         return {"ok": d["ok"] is True, "motivo": str(d["motivo"])[:30], "ms": int(d["ms"]), "piezas": [
-            {"n": str(x["n"]), "t": str(x["t"]), "g": P.limpiar_glosa(str(x.get("g") or "")), "ajena": bool(x.get("ajena"))} for x in d["piezas"] if P.seguro(x["n"])]}
+            {"n": str(x["n"]), "t": x["t"], "g": P.limpiar_glosa(str(x.get("g") or "")), "ajena": bool(x.get("ajena"))} for x in d["piezas"] if P.seguro(x["n"]) and x["t"] in ("skill", "ayudante")]}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -77,18 +85,12 @@ def lanzar(k, pedido, **args):
 
 
 def esperar(k, hasta):
-    """La respuesta cuando esté; None si no llegó a tiempo o si no hay nada en camino."""
+    """La respuesta cuando esté; {"en_curso": 1} si no llegó a tiempo; None si no hay nada en camino."""
     while True:
         r = leer(k)
-        if not r or not r.get("en_curso"):
+        if not r or not r.get("en_curso") or time.time() >= hasta:
             return r
-        if time.time() >= hasta:
-            return None
         time.sleep(0.04)
-
-
-def en_camino(k):
-    return bool((leer(k) or {}).get("en_curso"))
 
 
 def main():

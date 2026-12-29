@@ -390,7 +390,7 @@ class TestElegidor(Base):
                 if os.name != "nt":
                     self.assertEqual(f.stat().st_mode & 0o077, 0, str(f))
         for fila in self.registro():
-            self.assertLessEqual(set(fila), {"fecha", "sesion", "carpeta", "evento", "piezas", "motivo", "ayudante", "ms", "carga", "intento"})
+            self.assertLessEqual(set(fila), {"fecha", "sesion", "carpeta", "evento", "piezas", "motivo", "ayudante", "ms", "carga", "intento", "id"})
 
 
 class TestCaido(Base):
@@ -414,8 +414,6 @@ class TestCaido(Base):
         self.assertLess(self.demora, 9.5)
         self.assertIn("tardó", r["systemMessage"])
         self.assert_sigue(r, lento)
-        self.pedir("armame otra planilla distinta para mañana", env=lento)
-        self.assertLess(self.demora, 2, "muerto del todo, los que siguen no esperan")
 
     def test_una_demora_suelta_se_recupera_antes_de_trabajar(self):
         t = self.charla(("Persona", "armame la planilla de gastos"))

@@ -81,10 +81,14 @@ class Base(T.Base):
 
     def leer(self, sesion="s1"):
         f = self.estado / "pendientes" / (sesion + "--reparto.json")
-        try:
-            return json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
+        for _ in range(40):              # Windows niega la lectura por un instante mientras otro proceso lo cambia: eso no es «no hay nada»
+            try:
+                return json.loads(f.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return None
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        return None
 
     def quieto(self, sesion="s1"):
         fin = time.time() + 25

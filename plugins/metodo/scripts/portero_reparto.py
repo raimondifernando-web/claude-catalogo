@@ -58,7 +58,8 @@ INSTRUCCION = (
     "Si ninguno es del oficio, \"\". Si el pedido tiene varias partes, el de la parte principal.\n"
     "- fila: qué clase de trabajo es. Mirá dónde está la respuesta y qué se entrega, no el verbo: buscar, encontrar, averiguar o ver por qué se dicen para "
     "cosas distintas. Si la respuesta está afuera (mercados, precios, productos, estudios, qué hacen otros) es investigar. Si está en algo propio de la persona "
-    "que anda mal, lento, raro o distinto de lo esperado, encontrar la causa es revisar; y si además hay que dejarlo arreglado, implementar. Una de estas: "
+    "que anda mal, lento, raro o distinto de lo esperado, encontrar la causa es revisar; y si además hay que dejarlo arreglado, implementar. Si lo que preocupa son claves, permisos o que alguien entre, es "
+    "seguridad; si es hacer una cuenta, calcular. Una de estas: "
     "explorar (ubicar, listar, contar o mover cosas propias, sin opinar) · investigar (juntar y contrastar información de afuera, en la web) · planear (decidir qué hacer y en qué orden, comparar opciones, arquitectura) · implementar (escribir o arreglar código, armar una "
     "pantalla, un archivo o una automatización) · probar (correr pruebas que ya existen y mirar el resultado) · leer (leer y resumir documentos largos que ya "
     "se tienen) · calcular (cuentas, planillas, datos) · revisar (controlar o diagnosticar algo que ya existe y dar un veredicto o la causa) · seguridad (claves, permisos, agujeros) · "
@@ -300,7 +301,8 @@ def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frena
         p.returncode = 0                 # queda suelto a propósito
     except OSError as e:
         P.log_error("reparto: %s" % P.donde(e))
-        return sacar(sesion)
+        with contextlib.suppress(OSError):          # no salió: queda como una caída más, que se ve y se vuelve a intentar
+            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta})
     return marca
 
 
@@ -595,8 +597,9 @@ def despues(datos, sesion, nombre, ti, inicio, frenada):
         if d and d["estado"] == "en-curso":
             if not d.get("sigue"):       # no se pierde: esta acción pasa y la respuesta se usa en la que sigue
                 with F.candado("reparto-" + sesion) as mio:
-                    if mio and (leer(sesion) or {}).get("estado") == "en-curso":
-                        _guardar(sesion, dict(d, sigue=1))
+                    actual = leer(sesion) if mio else None
+                    if actual and actual["estado"] == "en-curso" and actual.get("marca") == d.get("marca"):       # si entró otro pedido, ese manda
+                        _guardar(sesion, dict(actual, sigue=1))
                 F.salida("PreToolUse", aviso="La elección de ayudante e IA para este pedido todavía no contestó: se sigue, y se usa apenas llegue.")
             return frenada
     if not d:

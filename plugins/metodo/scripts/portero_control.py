@@ -98,20 +98,18 @@ def trabajos_reales(desde):
 
 def sin_respuesta(desde):
     """De los pedidos consultados desde esa fecha: a tiempo, resueltos en la segunda oportunidad, o nunca (ahí eligió la sesión)."""
-    d = {"pedidos": 0, "a_tiempo": 0, "despues": 0, "nunca": 0}
+    como = {}                            # por consulta: su primer intento y el segundo llevan la misma marca
     with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, "elegidor.jsonl"), encoding="utf-8", errors="replace") as f:
-        for r in f:
+        for i, r in enumerate(f):
             with contextlib.suppress(ValueError, KeyError, TypeError):
                 x = json.loads(r)
                 if x["fecha"] < desde or x["evento"] not in ("elegida", "ninguna", "caido"):
                     continue
-                ok, segunda = x["evento"] != "caido", x.get("intento") == 2
-                d["pedidos"] += not segunda
-                d["a_tiempo"] += ok and not segunda
-                d["despues"] += ok and segunda
-    d["despues"] = min(d["despues"], d["pedidos"] - d["a_tiempo"])
-    d["nunca"] = d["pedidos"] - d["a_tiempo"] - d["despues"]
-    return d
+                k = (x["sesion"], x.get("id") or i)
+                ahora = "nunca" if x["evento"] == "caido" else "despues" if x.get("intento") == 2 else "a_tiempo"
+                como[k] = ahora if como.get(k, "nunca") == "nunca" else como[k]
+    v = list(como.values())
+    return {"pedidos": len(v), "a_tiempo": v.count("a_tiempo"), "despues": v.count("despues"), "nunca": v.count("nunca")}
 
 
 def _sin_respuesta_en_criollo(t):
