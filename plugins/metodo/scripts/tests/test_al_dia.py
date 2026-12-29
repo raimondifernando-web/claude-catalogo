@@ -455,7 +455,7 @@ chmod +x "$P/bin/codex" """ % self.d)
         (self.local / "codex").symlink_to(self.npmg / "bin" / "codex")
 
     def correr(self, **extra):
-        guion = ("set -u\nf() {\n  local avisos=() falta=() HOME=%s NPMG=%s x\n%s\n"
+        guion = ("set -u\nf() {\n  local avisos=() falta=() AYV='pedile a Claude que lo revise' HOME=%s NPMG=%s x\n%s\n"
                  "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n}\nf\n") % (self.d, self.npmg, self.BLOQUE)
         env = {**os.environ, "PATH": "%s:%s:/usr/bin:/bin" % (self.local, self.bin), **extra}
         r = subprocess.run(["/bin/bash", "-c", guion], capture_output=True, text=True, timeout=60, env=env)
@@ -565,6 +565,47 @@ class AlDiaAvisaCambios(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", "al-dia.sh corre solo en Mac")
+class AlDiaPaqueteQueSeSeparo(unittest.TestCase):
+    """rubro-societario salió de rubro-finanzas-legal: quien tenía apagado aquel no lo recibe prendido; el resto sí lo recibe."""
+
+    def correr(self, legal, societario=None, instalado=False, apagados="", autom=1):
+        ini = TEXTO.index("# Los que la persona apagó a propósito")
+        bloque = TEXTO[ini:TEXTO.index("lista=$(claude plugin list 2>/dev/null)\nfor p in", TEXTO.index("else claude plugin install", ini))]
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "claude").write_text('#!/bin/bash\nD="$(dirname "$0")"\n[ "$2" = list ] && { cat "$D/lista"; exit 0; }\necho "$2 $3" >> "$D/llamadas"\n')
+            (d / "claude").chmod(0o755)
+            (d / "llamadas").touch()
+            (d / "lista").write_text("  ❯ rubro-finanzas-legal@cat\n" + ("  ❯ rubro-societario@cat\n" if instalado else ""), encoding="utf-8")
+            prendidos = {"rubro-finanzas-legal@cat": legal}
+            if societario is not None:
+                prendidos["rubro-societario@cat"] = societario
+            (d / "settings.json").write_text(json.dumps({"enabledPlugins": prendidos}))
+            guion = ("set -u\nfijo() { return 0; }\nf() {\n  local nuevos=() p lista AUTO=%d AUTO_NUEVOS=1 INSTALADOS='rubro-finanzas-legal' APAGADOS='%s' CAT=cat S='%s'\n"
+                     "  local paquetes=(rubro-finanzas-legal rubro-societario)\n%s\n  echo \"$APAGADOS\"\n}\nf\n") % (autom, apagados, d / "settings.json", bloque)
+            r = subprocess.run(["/bin/bash", "-c", guion], capture_output=True, text=True, encoding="utf-8",
+                               env={"PATH": "%s:/usr/bin:/bin" % d, "HOME": t, "LANG": "en_US.UTF-8"})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return (d / "llamadas").read_text().splitlines(), r.stdout.split()
+
+    def test_quien_la_tenia_la_recibe_sin_hacer_nada(self):
+        self.assertIn("install rubro-societario@cat", self.correr(True)[0])
+
+    def test_quien_apago_el_paquete_de_origen_no_la_recibe(self):
+        for autom in (0, 1):
+            self.assertNotIn("install rubro-societario@cat", self.correr(False, autom=autom)[0])
+
+    def test_quien_la_apago_antes_de_tenerla_no_la_recibe(self):
+        self.assertNotIn("install rubro-societario@cat", self.correr(True, societario=False)[0])
+
+    def test_quien_la_instalo_aparte_la_conserva_y_se_actualiza(self):
+        self.assertIn("update rubro-societario@cat", self.correr(False, societario=True, instalado=True)[0])
+
+    def test_al_cambiar_de_rama_vuelve_a_quedar_apagada(self):
+        self.assertIn("rubro-societario@cat", self.correr(False, apagados="rubro-finanzas-legal@cat")[1])
+
+
+@unittest.skipIf(os.name == "nt", "al-dia.sh corre solo en Mac")
 class AlDiaSinNombres(unittest.TestCase):
     """Los avisos de una falla dicen qué hacer en ESTA computadora: nunca mandan a una persona por su nombre."""
 
@@ -581,13 +622,14 @@ class AlDiaSinNombres(unittest.TestCase):
         return r.stdout.split("|")
 
     def test_sin_buzon_se_le_pide_a_claude(self):
-        for texto in self.aviso():
-            self.assertIn("pedile a claude", texto.lower())
+        # con --buzon pero todavía sin configurar, el buzón no existe: tampoco se manda ahí
+        for caso in (self.aviso(), self.aviso(buzon="alguien/buzon")):
+            for texto in caso:
+                self.assertIn("pedile a claude", texto.lower())
 
     def test_con_buzon_va_por_el_buzon(self):
-        for caso in (self.aviso(archivo=True), self.aviso(buzon="alguien/buzon")):
-            for texto in caso:
-                self.assertIn("/metodo:buzon", texto)
+        for texto in self.aviso(archivo=True):
+            self.assertIn("/metodo:buzon", texto)
 
     def test_ningun_aviso_nombra_a_una_persona(self):
         for archivo in ("al-dia.sh", "al-dia-auto.sh"):

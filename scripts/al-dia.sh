@@ -1,7 +1,7 @@
 #!/bin/bash
 # al-dia.sh — deja el Claude Code del cliente al día con el catálogo, de una sola vez.
 # Se puede correr siempre: lo que ya está bien no se toca. No borra nada del usuario.
-# Termina con UNA línea: «Todo al día ✓» o qué falta (para mandar captura).
+# Termina con UNA línea: «Todo al día ✓» o qué falta.
 # Todo va dentro de main(): si la descarga se corta a mitad, no se ejecuta nada.
 main() {
 set -u
@@ -19,9 +19,9 @@ if [ $AUTO -eq 1 ]; then
   sleep 90   # deja terminar de arrancar Claude Code (y su actualización automática) antes de tocar los paquetes
 fi
 local RES="$CC/metodo/al-dia.resultado"; mkdir -p "$CC/metodo"
-# A quién se le cuenta una falla: con buzón configurado, por el buzón; sin él, a Claude en esta misma computadora. Nunca un nombre.
+# A quién se le cuenta una falla: con buzón YA configurado, por el buzón; sin él, a Claude en esta misma computadora. Nunca un nombre.
 local AYU="Pedile a Claude que lo revise." AYV="pedile a Claude que lo revise"
-if [ -n "$BUZON" ] || [ -f "$CC/metodo/buzon.json" ]; then AYU="Contalo por el buzón: /metodo:buzon."; AYV="contalo por /metodo:buzon"; fi
+if [ -f "$CC/metodo/buzon.json" ]; then AYU="Contalo por el buzón: /metodo:buzon."; AYV="contalo por /metodo:buzon"; fi
 if [ -n "$BUZON" ] && ! [[ $BUZON =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then echo "✗ El nombre del buzón no es válido. $AYU"; return 1; fi
 local falta=() paquetes=() nuevos=() avisos=()
 N=""; T=""; LK=""; W=""; NW=""; RQ=""; AT=""; SR=""
@@ -216,6 +216,10 @@ done
 # Los que la persona apagó a propósito no son una falta: no se vuelven a instalar ni salen en «Falta: …».
 local off=" $APAGADOS $(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(k for k,v in json.load(open(sys.argv[1])).get("enabledPlugins",{}).items() if v is False and k.endswith("@"+sys.argv[2])))' "$S" "$CAT" 2>/dev/null) "
 lista=$(claude plugin list 2>/dev/null)
+# rubro-societario salió de rubro-finanzas-legal (0.6.0): quien tenía apagado aquel no lo recibe prendido. Si ya lo tiene, manda lo que eligió.
+if [[ $off == *" rubro-finanzas-legal@$CAT "* ]] && ! printf '%s\n' "$lista" | grep -qE "❯ rubro-societario@$CAT[[:space:]]*$"; then
+  off="${off}rubro-societario@$CAT "; [ -z "$APAGADOS" ] || APAGADOS="$APAGADOS rubro-societario@$CAT"
+fi
 for p in ${paquetes[@]+"${paquetes[@]}"}; do
   if printf '%s\n' "$lista" | grep -qE "❯ $p@$CAT[[:space:]]*$"; then claude plugin update "$p@$CAT" >/dev/null 2>&1
   elif [ "$p" != metodo ] && [ -z "$APAGADOS" ] && [[ $off == *" $p@$CAT "* ]]; then :   # apagado y sin instalar: queda así
@@ -407,7 +411,7 @@ AGB="$HOME/.local/bin/agy"; [ -x "$AGB" ] || AGB=$(command -v agy 2>/dev/null)
 if [ -n "$AGB" ] && [ -x "$AGB" ]; then
   # Solo se mira la firma: NO se ejecuta agy acá (sin sesión abre el navegador para entrar). Entrar es el paso 24.
   codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV"' "$AGB" 2>/dev/null \
-    || falta+=("Antigravity (la firma no es de Google: no lo uses y $AYV)")
+    || falta+=("Antigravity (la firma no es de Google: no lo abras ni lo corras; pedile a Claude que lo borre sin ejecutarlo)")
 fi
 # Configuración de Antigravity: NO se le agrega ninguna regla. Gemini trabaja en una copia sin .git (delegar.py), así que
 # las reglas de git/ls/wc no le sirven y solo abren riesgo (leer cualquier archivo con git diff --no-index, ejecutar con

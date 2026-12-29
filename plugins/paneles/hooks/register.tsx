@@ -685,8 +685,8 @@ const COLUMNAS = ['ID', 'Pendiente', 'Prio', 'Estado', 'Depende de', 'Esf.', 'Qu
 // y /metodo:cerrar y la que exige pendientes-check.py. También se lee «espera dato de F» (la forma larga que usan listas
 // viejas). El mismo patrón vive en pendientes-check.py (ESTADO_OK): scripts/tests/test_estados_pendientes.py falla si divergen.
 const ESTADO_VALIDO = /^(pendiente|en curso|hecho|espera dato( de .+)?|espera OK( de .+)?)$/i
-// Lleva el estado a su forma canónica (undefined si no es uno de los conocidos). «… de F» y sin destinatario son de Fer
-// (forma corta); «… de Ana» espera a otra persona y se conserva: no es de Fer, así que no lo llama.
+// Lleva el estado a su forma canónica (undefined si no es uno de los conocidos). «… de F» y sin destinatario son de la persona
+// (forma corta); «… de Ana» espera a otra persona y se conserva: no es suyo, así que no lo llama.
 const normalizarEstado = (e: string): string | undefined => {
   const t = e.trim()
   if (!ESTADO_VALIDO.test(t)) return undefined
@@ -1559,7 +1559,7 @@ function renderPendientes(
 }
 
 // ───────── Panel «Actividad» (agentes, subagentes y skills) ─────────
-// Pedido de Fer (C137): ver, en un panel a la derecha, cuándo se activa un agente,
+// Pedido C137: ver, en un panel a la derecha, cuándo se activa un agente,
 // subagente o skill. El registro guarda SOLO tipo, nombre, actHora, id actCorto de sesión y
 // actCarpeta; nunca el prompt, la descripción ni los argumentos (Mand. XXII). Un archivo
 // por día y por sesión: actDos sesiones a la vez nunca se pisan. Un mod no puede borrar:

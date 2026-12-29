@@ -3,7 +3,7 @@
 (plugins) que repiten piezas tuyas. Nunca apaga nada solo, no lee claves ni `~/.claude.json`, y calla si no hay nada accionable.
 
 Disparador: automático — lo llama el aviso de apertura del plugin (hooks/hooks.json → vigia/aviso.py → aviso_lineas; también `salud_conectores.py aviso` a mano). Solo lee una caché
-  (<100 ms); si está vieja lanza `refrescar` en segundo plano sin esperarlo. Encadenado: el ciclo semanal de arneses de Fer
+  (<100 ms); si está vieja lanza `refrescar` en segundo plano sin esperarlo. Encadenado: el ciclo semanal de arneses
   y `informe` a mano. Apagar: `<config>/metodo/salud.apagado` o SALUD_OFF=1 (el aviso de apertura entero se apaga además con VIGIA_OFF=1).
   Prueba de disparo: scripts/tests/test_salud_conectores.py (con un `claude` falso en el PATH; nunca el real).
 

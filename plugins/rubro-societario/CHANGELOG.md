@@ -1,7 +1,9 @@
 # rubro-societario
 
 ## 0.1.0 — 2026-12-29
-- La skill `legal-ma-argentina` sale de `rubro-finanzas-legal` (0.6.0) y pasa a este paquete, sin cambios en su texto: así se prende o se apaga sola. Quien ya tenía `rubro-finanzas-legal` lo recibe con la actualización automática.
+- La skill `legal-ma-argentina` sale de `rubro-finanzas-legal` (0.6.0) y pasa a este paquete, sin cambios en su texto: así se prende o se apaga sola. En Mac llega con la puesta al día automática.
+- **Si tu computadora no se pone al día sola** (Windows, o la puesta al día apagada), el paquete nuevo no se instala solo: pedile a Claude que instale `rubro-societario`.
+- **Si tenías apagado `rubro-finanzas-legal`,** el nuevo tampoco se prende.
 
 ## Antes, dentro de `rubro-finanzas-legal` 0.5.3 — 2026-12-23
 **Compraventa de empresas (`legal-ma-argentina`): secciones corregidas contra los textos oficiales** (precio sin declarar, plazos de reclamo, mayorías, venta de cuotas, compra de activos, opciones y mediación). Se aplica sola con la actualización.

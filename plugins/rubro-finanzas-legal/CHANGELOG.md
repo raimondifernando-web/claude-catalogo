@@ -1,8 +1,10 @@
 # rubro-finanzas-legal
 
 ## 0.6.0 — 2026-12-29
-**La skill societaria (`legal-ma-argentina`) pasa a un paquete propio, `rubro-societario`.** Se aplica sola con la actualización: no perdés nada y no hay nada que correr.
+**La skill societaria (`legal-ma-argentina`) pasa a un paquete propio, `rubro-societario`.** En Mac se instala sola con la puesta al día automática; puede tardar un día y una sesión nueva.
 - **Por qué:** así se puede prender o apagar sin tocar el resto del pack.
+- **Si tu computadora no se pone al día sola** (Windows, o la puesta al día apagada), el paquete nuevo no se instala solo: pedile a Claude que instale `rubro-societario`.
+- **Si tenías apagado `rubro-finanzas-legal`,** el nuevo tampoco se prende.
 - **Los tres agentes que la nombran** (legal comercial, impuestos y revisión de contratos) la usan si el paquete está prendido; si no, derivan a un abogado.
 
 ## 0.5.3 — 2026-12-23
