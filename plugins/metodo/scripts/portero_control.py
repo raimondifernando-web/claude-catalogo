@@ -35,6 +35,7 @@ import portero as P                 # noqa: E402
 import portero_cobertura as C       # noqa: E402
 import portero_elegir as E          # noqa: E402
 import portero_reparto as R         # noqa: E402
+import portero_suelta as S          # noqa: E402
 
 PISO = 0.80
 PISO_SEGUIDO = 0.50      # cuánto de lo elegido se usa de verdad: a veces conviene que lo haga la sesión. Provisorio: se ajusta con las primeras semanas
@@ -164,11 +165,13 @@ def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
     with open(archivo, encoding="utf-8") as f:
         pedidos = json.load(f)
     pedidos = medibles_reparto(pedidos, E.piezas_instaladas())[:cuantos or None]
-    bien, tardes, mal, skill_ok = [0, 0], [], [], 0
+    bien, tardes, mal, skill_ok, a_tiempo = [0, 0], [], [], 0, 0
     for i, p in enumerate(pedidos):
         sesion, t0 = "medida-%d-%d" % (os.getpid(), i), time.time()
         R.lanzar({"cwd": ""}, sesion, p["pedido"])
-        s = E.elegir(p["pedido"], inicio=t0)
+        s = S.esperar(R.F.adelantar({"cwd": ""}, sesion, p["pedido"]), t0 + S.TOPE + 5)
+        s = s if s and "ok" in s else {"ok": False, "piezas": [], "motivo": "tardo", "ms": int((time.time() - t0) * 1000)}
+        a_tiempo += s["ok"] and s["ms"] <= (E.ESPERA - E.MARGEN) * 1000
         r = R.esperar(sesion, t0 + R.TOPE + R.TOPE_RADAR)
         R.sacar(sesion)
         skill_ok += s["ok"]
@@ -183,9 +186,9 @@ def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
         print("%d/%d · skill: %s (%d ms) · reparto: %s" % (i + 1, len(pedidos), ", ".join(x["n"] for x in s["piezas"]) or s["motivo"] or "ninguna", s["ms"],
               "%s · %s (%d ms)" % (r["ayudante"] or "—", r["fila"], r["ms"]) if listo else "no contestó"), flush=True)
     n, tardes = len(pedidos), sorted(tardes) or [0]
-    return ("Medida del reparto: ayudante correcto %d de %d · clase de trabajo correcta %d de %d · la elección de la skill contestó en %d de %d · demora del reparto: "
+    return ("Medida del reparto: ayudante correcto %d de %d · clase de trabajo correcta %d de %d · la elección de la skill contestó en %d de %d (%d antes de los 8 segundos) · demora del reparto: "
             "la mitad en menos de %.1f s, 9 de cada 10 en menos de %.1f s.\nNo acertó: %s" % (
-                bien[0], n, bien[1], n, skill_ok, n, tardes[len(tardes) // 2] / 1000, tardes[int(len(tardes) * .9)] / 1000,
+                bien[0], n, bien[1], n, skill_ok, n, a_tiempo, tardes[len(tardes) // 2] / 1000, tardes[int(len(tardes) * .9)] / 1000,
                 json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
 
 

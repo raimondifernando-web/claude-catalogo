@@ -9,7 +9,7 @@
 - **Clase de trabajo:** «buscá por qué tarda» o «encontrá la causa» se tomaban como buscar en internet. Ahora se mira si la respuesta está afuera o en algo tuyo que anda mal.
 - **El control semanal** cuenta cuántos pedidos tuvieron respuesta a tiempo, cuántos en la segunda oportunidad y cuántos no. Si todavía no hubo trabajos para saber si se sigue lo elegido, dice «no medido». También se anota cuán cargada estaba la computadora, para saber si las demoras vienen de ahí.
 - **Tus claves:** antes de proponer otra IA se mira la charla entera, no solo el principio y el final. Y si contestás «listo, es …» a algo que Claude preguntó, se vuelve a decidir.
-- **Sin medir todavía con el Claude verdadero:** cuánto mejora el acierto de la clase de trabajo.
+- **Cuánto acierta:** con 40 pedidos nuevos y el Claude verdadero, las 40 consultas de skill y las 40 de ayudante contestaron a tiempo. La clase de trabajo salió bien en los 38 que eran trabajo; los otros 2 eran saludos y no se pudieron puntuar. El ayudante salió bien en 36: en los otros 4 eligió uno que sabe buscar o revisar, no el que sabe del tema. Los pedidos y las respuestas esperadas los escribió quien hizo el cambio: es una buena señal, no una garantía. Si la skill elegida era la mejor, no se midió.
 
 ## 0.99.1 — 2026-12-29
 **Los avisos de la actualización automática dicen qué hacer sin nombrar a nadie.** Llega solo con el paquete.

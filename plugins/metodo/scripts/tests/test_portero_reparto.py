@@ -26,7 +26,7 @@ FALSOS = None            # copia de los programas con un radar de mentira: el de
 def setUpModule():
     global FALSOS
     FALSOS = Path(tempfile.mkdtemp(prefix="reparto-")) / "metodo" / "scripts"
-    shutil.copytree(T.SCRIPTS, FALSOS, ignore=shutil.ignore_patterns("tests", "__pycache__", "node_modules"))
+    T.copia_con_reloj_corto(FALSOS)
     (FALSOS / "radar_falso.py").write_text(RADAR, encoding="utf-8")
     # delegar.py importa radar: al importarlo es el de verdad; al correrlo, el de mentira
     (FALSOS / "radar.py").rename(FALSOS / "radar_verdadero.py")
@@ -377,6 +377,16 @@ class TestRadar(Base):
             R.tras_confirmar("s1", "listo, es abcd1")
             self.assertEqual(R.leer("s1")["estado"], "por-elegir", "también si la respuesta venía en camino")
 
+    def test_la_medida_usa_el_mismo_camino_que_una_sesion(self):
+        f = self.tmp / "pedidos.json"
+        f.write_text(json.dumps([{"pedido": "armame la planilla de gastos", "ayudantes": ["analista"], "filas": ["implementar"]}]), encoding="utf-8")
+        for env, dijo in (({}, "contestó en 1 de 1 (1 antes"), ({"FALSO_TARDA": "5.5"}, "contestó en 1 de 1 (0 antes")):
+            r = subprocess.run([sys.executable, str(FALSOS / "portero_control.py"), "medir", str(f)], capture_output=True, text=True, encoding="utf-8",
+                               env=dict(self.env, FALSO_PIEZAS='["xlsx"]', **env), timeout=90)
+            self.assertIn(dijo, r.stdout, r.stderr)
+            self.assertIn("ayudante correcto 1 de 1 · clase de trabajo correcta 1 de 1", r.stdout)
+            self.assertIn("skill: xlsx", r.stdout)
+
     def test_el_comando_que_cierra_el_archivo_sigue_siendo_un_envio(self):
         self.assertEqual(R._corre_delegar('chmod 600 "/tmp/p.txt" && ' + self.COMANDO), R._corre_delegar(self.COMANDO))
         self.assertTrue(R._corre_delegar(self.COMANDO))
@@ -493,8 +503,8 @@ class TestConLaSkill(Base):
 
     def test_el_reparto_lento_no_demora_el_mensaje_y_llega_despues(self):
         t = time.time()
-        self.pedir(env={"FALSO_R_TARDA": "14", "FALSO_PIEZAS": '["xlsx"]'})
-        self.assertLess(time.time() - t, 12, "el mensaje no espera al reparto")
+        self.pedir(env={"FALSO_R_TARDA": "9", "FALSO_PIEZAS": '["xlsx"]'})
+        self.assertLess(time.time() - t, 7, "el mensaje no espera al reparto")
         self.assertEqual(self.leer()["estado"], "en-curso")
         self.quieto()
         self.assertIn("subagent_type analista", self.accion())
@@ -524,15 +534,15 @@ class TestCaidas(Base):
         self.assertEqual(self.eventos().count("reparto-caido"), 2)
 
     def test_si_falla_rapido_se_ve_en_el_mensaje(self):
-        r = self.pedir(env={"FALSO_REPARTO": "cualquier cosa", "FALSO_PIEZAS": '["xlsx"]', "FALSO_TARDA": "2"})
+        r = self.pedir(env={"FALSO_REPARTO": "cualquier cosa", "FALSO_PIEZAS": '["xlsx"]', "FALSO_TARDA": "1"})
         self.assertIn("No se pudo elegir qué ayudante", r["systemMessage"])
         self.assertIn("corresponde: skill xlsx", self.contexto(r))
 
-    def test_no_pasa_de_ocho_segundos_en_total(self):
-        self.pedir(env={"FALSO_R_TARDA": "18"})
+    def test_no_pasa_del_tope_en_total(self):
+        self.pedir(env={"FALSO_R_TARDA": "12"})
         t = time.time()
         r = self.crudo()
-        self.assertLess(time.time() - t, 12)        # 7,4 de espera más el arranque de Python en una máquina lenta
+        self.assertLess(time.time() - t, 8)         # 4,4 de espera (reloj corto) más el arranque de Python en una máquina lenta
         self.assertIn("todavía no contestó", r["systemMessage"])
         self.assertEqual(self.crudo(), "", "se espera en una sola acción")
 
@@ -713,6 +723,10 @@ class TestPedidos(Base):
                            env=dict(self.env, PORTERO_ESTADO=ruta_bash(self.estado)), timeout=60)
         self.assertIn("deny", r.stdout)
 
+
+from _aparte import aparte  # noqa: E402
+
+load_tests = aparte(__file__)   # archivo pesado (casi todo es esperar): en el paquete entero corre en su propio proceso, a la par del resto
 
 if __name__ == "__main__":
     unittest.main()

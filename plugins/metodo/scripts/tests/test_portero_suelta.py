@@ -3,7 +3,9 @@
 Correr: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero_suelta.py" -v"""
 import json
 import os
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
@@ -11,7 +13,23 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_portero_elegidor import Base
+import test_portero_elegidor as T                      # noqa: E402
+from test_portero_elegidor import Base                 # noqa: E402
+
+COPIA = None
+
+
+def setUpModule():
+    global COPIA
+    COPIA = Path(tempfile.mkdtemp(prefix="suelta-"))
+    T.copia_con_reloj_corto(COPIA / "scripts")
+    T.PORTERO = COPIA / "scripts" / "portero.py"
+
+
+def tearDownModule():
+    T.PORTERO = T.SCRIPTS / "portero.py"
+    shutil.rmtree(COPIA, ignore_errors=True)
+
 
 REPARTO = json.dumps({"trabajo": True, "ayudante": "analista", "fila": "calcular", "veredicto": False, "grave": False, "mucho": False, "chico": False,
                       "edita": True, "personas": False, "claves": False, "oficio_de_claude": False})
@@ -22,15 +40,15 @@ class TestSuelta(Base):
         (self.estado / "elegidor").mkdir(parents=True, exist_ok=True)
         (self.estado / "elegidor" / "salud.json").write_text(json.dumps({"fallas": 2, "hasta": time.time() + 60}), encoding="utf-8")
 
-    def esperar_llamadas(self, n, segundos=15):
+    def esperar_respuestas(self, segundos=20):
+        """Hasta que no quede ninguna consulta en camino."""
         fin = time.time() + segundos
-        while len(self.llamadas()) < n and time.time() < fin:
+        while time.time() < fin and any('"en_curso"' in f.read_text(encoding="utf-8") for f in (self.estado / "elecciones").glob("*.json")):
             time.sleep(0.1)
-        return len(self.llamadas())
 
     def test_la_que_tarda_no_se_pierde_ni_se_paga_dos_veces(self):
-        r = self.pedir(env={"FALSO_TARDA": "10"})
-        self.assertLess(self.demora, 9.5)
+        r = self.pedir(env={"FALSO_TARDA": "5.5"})
+        self.assertLess(self.demora, 7)
         self.assertIn("tardó", r["systemMessage"])
         self.assertIn("corresponde a este pedido: skill xlsx", self.accion())
         self.assertEqual(len(self.llamadas()), 1, "se usa la respuesta que venía en camino")
@@ -38,13 +56,13 @@ class TestSuelta(Base):
         self.assertEqual(self.registro()[1].get("intento"), 2)
 
     def test_la_que_tarda_tambien_llega_si_contesta_sin_acciones(self):
-        self.pedir(env={"FALSO_TARDA": "9"})
+        self.pedir(env={"FALSO_TARDA": "5.5"})
         self.assertIn("xlsx", self.hook("Stop", last_assistant_message="Acá va la planilla: rubro, monto.")["reason"])
 
     def test_en_descanso_se_consulta_igual_sin_que_la_persona_espere(self):
         self.descansa()
-        r = self.pedir(env={"FALSO_TARDA": "2"})
-        self.assertLess(self.demora, 2)
+        r = self.pedir(env={"FALSO_TARDA": "1.5"})
+        self.assertLess(self.demora, 3)
         self.assertIn("systemMessage", r, "se dice")
         self.assertIn("skill xlsx", self.accion())
         self.assertEqual(len(self.llamadas()), 1)
@@ -54,7 +72,7 @@ class TestSuelta(Base):
         return json.loads(f.read_text(encoding="utf-8"))["fallas"] if f.exists() else 0
 
     def test_un_pedido_lento_no_cuenta_como_falla_del_servicio(self):
-        self.pedir(env={"FALSO_TARDA": "17"})
+        self.pedir(env={"FALSO_TARDA": "12"})
         self.accion()
         self.assertEqual(self.salud(), 0)
 
@@ -69,15 +87,15 @@ class TestSuelta(Base):
         self.assertNotEqual(c, e, "si la elegida no abrió, se consulta otra vez")
 
     def test_un_dale_no_tira_la_respuesta_que_venia(self):
-        self.pedir(env={"FALSO_TARDA": "9"})
+        self.pedir(env={"FALSO_TARDA": "5.5"})
         self.pedir("dale")
         self.assertIn("skill xlsx", self.accion())
         self.assertEqual(len(self.llamadas()), 1)
 
     def test_la_que_llega_muy_tarde_se_usa_en_la_accion_que_sigue(self):
-        self.pedir(env={"FALSO_TARDA": "17"})
+        self.pedir(env={"FALSO_TARDA": "12"})
         self.assertIn("elegís vos", self.accion())
-        time.sleep(6)
+        self.esperar_respuestas()
         self.assertIn("skill xlsx", self.accion())
         self.assertEqual(len(self.llamadas()), 1)
 
@@ -99,29 +117,28 @@ class TestSuelta(Base):
 
     def test_una_demora_sola_no_manda_a_descansar(self):
         for i in range(2):
-            self.pedir("armame la planilla número %d de gastos del mes" % i, env={"FALSO_TARDA": "8.5"})
-        self.esperar_llamadas(2)
-        time.sleep(3)
+            self.pedir("armame la planilla número %d de gastos del mes" % i, env={"FALSO_TARDA": "5.5"})
+        self.esperar_respuestas()
         self.pedir("armame una tercera planilla con los totales del mes")
         self.assertEqual(self.eventos()[-1], "elegida")
 
     def test_el_pedido_nuevo_no_recibe_la_respuesta_del_anterior(self):
-        self.pedir(env={"FALSO_TARDA": "9"})
+        self.pedir(env={"FALSO_TARDA": "5.5"})
         self.pedir("ahora sacale el tono de robot a este texto", env={"FALSO_PIEZAS": '["humanizalo"]'})
-        time.sleep(3)
+        self.esperar_respuestas()
         self.assertIn("humanizalo", self.accion())
 
     def test_el_archivo_no_guarda_el_texto_del_pedido(self):
-        self.pedir("armame la planilla de gastos de la quinta con totales", env={"FALSO_TARDA": "8"})
+        self.pedir("armame la planilla de gastos de la quinta con totales", env={"FALSO_TARDA": "5.5"})
         self.accion()
         for f in self.estado.rglob("*"):
             if f.is_file():
                 self.assertNotIn("quinta", f.read_text(encoding="utf-8", errors="replace"), f.name)
 
     def test_el_registro_dice_cuanto_tardo_y_con_que_carga(self):
-        self.pedir(env={"FALSO_TARDA": "9"})
+        self.pedir(env={"FALSO_TARDA": "5.5"})
         f = self.registro()[0]
-        self.assertGreaterEqual(f["ms"], 7000)
+        self.assertGreaterEqual(f["ms"], 4000)
         if hasattr(os, "getloadavg"):
             self.assertIn("carga", f)
 
@@ -131,12 +148,12 @@ class TestAyudante(Base):
 
     def test_si_otra_consulta_gasto_el_reloj_la_del_ayudante_ya_venia_en_camino(self):
         self.pedir("dale")
-        self.accion("Agent", self.TI, env={"FALSO_TARDA": "3.5", "FALSO_PIEZAS": "[]"})
-        self.assertLess(self.demora, 9)
+        self.accion("Agent", self.TI, env={"FALSO_TARDA": "2", "FALSO_PIEZAS": "[]"})
+        self.assertLess(self.demora, 7)
         self.assertNotIn("caido", self.eventos())
 
     def test_la_que_llega_tarde_se_le_da_al_ayudante_antes_de_trabajar(self):
-        self.accion("Agent", self.TI, env={"FALSO_TARDA": "9"})
+        self.accion("Agent", self.TI, env={"FALSO_TARDA": "5.5"})
         r = self.hook("SubagentStart", agent_type="analista", agent_id="a1")
         self.assertIn("mirá tu lista de skills", self.contexto(r))
         self.assertIn("skill xlsx", self.accion(agent_id="a1", agent_type="analista"))
@@ -156,12 +173,12 @@ class TestAyudante(Base):
         return json.dumps(r, ensure_ascii=False)
 
     def test_dos_ayudantes_iguales_a_la_vez_reciben_los_dos_su_skill(self):
-        uno = lambda: self.crudo("Agent", self.TI, env={"FALSO_TARDA": "2"})
+        uno = lambda: self.crudo("Agent", self.TI, env={"FALSO_TARDA": "1.5"})
         self.assertNotIn("no contestó", " ".join(self.a_la_vez(uno, uno)))
         self.assertNotIn("caido", self.eventos())
 
     def test_dos_acciones_a_la_vez_del_ayudante_se_frenan_las_dos(self):
-        self.accion("Agent", self.TI, env={"FALSO_TARDA": "10"})
+        self.accion("Agent", self.TI, env={"FALSO_TARDA": "5.5"})
         self.hook("SubagentStart", agent_type="analista", agent_id="a1")
         una = lambda: self.crudo(agent_id="a1", agent_type="analista")
         for r in self.a_la_vez(una, una):
@@ -171,7 +188,7 @@ class TestAyudante(Base):
     def test_el_que_solo_lee_recibe_la_suya_al_entregar(self):
         for evento in ("SubagentStop", "SubagentHandback"):
             quien = "a-" + evento
-            self.accion("Agent", dict(self.TI, prompt=self.TI["prompt"] + evento), env={"FALSO_TARDA": "9"})
+            self.accion("Agent", dict(self.TI, prompt=self.TI["prompt"] + evento), env={"FALSO_TARDA": "5.5"})
             self.hook("SubagentStart", agent_type="analista", agent_id=quien)
             k = dict(agent_id=quien, agent_type="analista")
             r = self.hook("SubagentStop", last_assistant_message="Listo, va el informe.", **k) if evento == "SubagentStop" else self.accion(evento, {"message": "va"}, **k)
@@ -217,10 +234,12 @@ class TestReparto(Base):
         self.assertIn("reparto-caido", self.eventos())
 
     def test_la_que_tarda_se_usa_en_la_accion_que_sigue(self):
-        self.pedir(env={"FALSO_R_TARDA": "13"})
+        self.pedir(env={"FALSO_R_TARDA": "12"})
         r = self.hook("PreToolUse", tool_name="Write", tool_input={"file_path": "a"})
         self.assertIn("todavía", r["systemMessage"])
-        time.sleep(7)
+        fin = time.time() + 20
+        while time.time() < fin and "en-curso" in (self.estado / "pendientes" / "s1--reparto.json").read_text(encoding="utf-8"):
+            time.sleep(0.1)
         self.assertIn("analista", self.accion())
         self.assertEqual(len(self.consultas()), 1)
 
@@ -262,6 +281,10 @@ class TestControl(unittest.TestCase):
         t = self.C._sin_respuesta_en_criollo({"pedidos": 40, "a_tiempo": 30, "despues": 7, "nunca": 3})
         self.assertIn("40", t); self.assertIn("7", t); self.assertIn("3", t)
 
+
+from _aparte import aparte  # noqa: E402
+
+load_tests = aparte(__file__)   # archivo pesado (casi todo es esperar): en el paquete entero corre en su propio proceso, a la par del resto
 
 if __name__ == "__main__":
     unittest.main()

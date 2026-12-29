@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Pruebas de la puerta `perplexity` con API de Perplexity, llavero y carpetas FALSOS. Nunca llama a Perplexity real ni toca la llave real.
 Correr: python3 plugins/perplexity/scripts/tests/test_perplexity.py"""
-import json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
+import json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+socket.getfqdn = lambda nombre="": nombre or "localhost"      # el servidor de mentira pregunta el nombre de la máquina al abrirse: en las Mac de GitHub tarda 35 segundos
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PP = os.path.join(AQUI, "..", "perplexity")

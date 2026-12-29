@@ -22,12 +22,18 @@ from _bash import BASH, SIN_BASH, escribir_ejecutable, ruta_bash   # Windows: el
 # El Claude de mentira: anota lo que recibió y contesta según FALSO_*.
 FALSO = r'''
 import json, os, sys, time
+def tardar(s):
+    fin = time.time() + float(s)
+    while time.time() < fin:
+        time.sleep(min(0.1, max(0, fin - time.time())))
+        if not os.path.exists(__file__):      # terminó la prueba y borró su carpeta: nada le sobrevive
+            sys.exit(1)
 pedido = sys.stdin.buffer.read().decode("utf-8")
 a = sys.argv
 if open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read().startswith("Repartís trabajo"):      # la otra consulta: test_portero_reparto.py
     with open(os.environ["FALSO_LOG"] + ".reparto", "a", encoding="utf-8") as f:
         f.write(json.dumps({"pedido": pedido, "args": a[1:], "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read()}) + "\n")
-    time.sleep(float(os.environ.get("FALSO_R_TARDA", "0")))
+    tardar(os.environ.get("FALSO_R_TARDA", "0"))
     if os.environ.get("FALSO_R_MODO") == "roto":
         sys.exit(1)
     print(json.dumps({"is_error": False, "result": os.environ.get("FALSO_REPARTO", "nada")})); sys.exit(0)
@@ -37,7 +43,7 @@ with open(os.environ["FALSO_LOG"], "a", encoding="utf-8") as f:
                         "ajustes": open(a[a.index("--settings") + 1], encoding="utf-8").read(),
                         "claudecode": os.environ.get("CLAUDECODE")}) + "\n")
 modo = os.environ.get("FALSO_MODO", "bien")
-time.sleep(float(os.environ.get("FALSO_TARDA", "0")))
+tardar(os.environ.get("FALSO_TARDA", "0"))
 if modo == "tropieza" and len(open(os.environ["FALSO_LOG"], encoding="utf-8").read().splitlines()) == 1:
     modo = "sin-sesion"
 if modo == "sin-sesion":
@@ -56,6 +62,17 @@ if "Contestaste que es un trabajo" in pedido:
 print(json.dumps({"is_error": False, "result": "Acá va: " + json.dumps({"trabajo": bool(piezas) or "FALSO_SEGUNDA" in os.environ,
                                                                        "partes": [{"pide": "algo", "pieza": p} for p in piezas]})}))
 '''
+
+
+def copia_con_reloj_corto(carpeta):
+    """Los programas con menos espera: lo que importa es el orden, no los segundos. El tope verdadero se prueba acá, en test_tarda_y_el_mensaje_sigue…"""
+    shutil.copytree(SCRIPTS, carpeta, ignore=shutil.ignore_patterns("tests", "__pycache__", "node_modules"))
+    f = carpeta / "portero_elegir.py"
+    s = f.read_text(encoding="utf-8")
+    for a, b in (("ESPERA = 8.0 ", "ESPERA = 5.0 "), ("MINIMO = 5.0 ", "MINIMO = 3.0 "), ("VUELTA = 2.5 ", "VUELTA = 1.5 ")):
+        assert s.count("\n" + a) == 1, a
+        s = s.replace("\n" + a, "\n" + b)
+    f.write_text(s, encoding="utf-8")
 
 
 class Base(unittest.TestCase):
@@ -409,7 +426,7 @@ class TestCaido(Base):
         d = json.loads(ruta.read_text()); d["ts"] -= 5; ruta.write_text(json.dumps(d))
 
     def test_tarda_y_el_mensaje_sigue_antes_de_9_segundos(self):
-        lento = {"FALSO_TARDA": "30"}
+        lento = {"FALSO_TARDA": "20"}
         r = self.pedir(env=lento)
         self.assertLess(self.demora, 9.5)
         self.assertIn("tardó", r["systemMessage"])

@@ -474,7 +474,8 @@
   ],
   "filas": [
    ""
-  ]
+  ],
+  "charla": true
  },
  {
   "pedido": "genial, me sirve, gracias por la ayuda de hoy",
@@ -483,7 +484,8 @@
   ],
   "filas": [
    ""
-  ]
+  ],
+  "charla": true
  },
  {
   "pedido": "la copia de seguridad nocturna hace tres días que no aparece, mirá qué le pasa",
