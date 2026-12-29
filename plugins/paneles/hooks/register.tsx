@@ -706,7 +706,7 @@ const MAX_TAREAS = 200
 // Se apagan las dos opciones que lanzan programas o escriben caché (F11 del security check 0.35.0). Todas las llamadas a git de este archivo pasan por acá.
 const GIT_SEGURO = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false']
 
-// Colores del sistema de Apple, sin flúor: lo que depende de Fernando se destaca.
+// Colores del sistema de Apple, sin flúor: lo que depende de la persona se destaca.
 // Naranja = te toca a vos. Rojo suave = algo falló. Todo lo demás, en gris.
 const NARANJA = '#FF9F0A'
 const ROJO = '#FF453A'

@@ -1,0 +1,11 @@
+{
+  "name": "rubro-societario",
+  "version": "0.1.0",
+  "description": "Pack de rubro (L2): derecho societario y compraventa de empresas con marco argentino (1 skill: legal-ma-argentina). Va aparte de rubro-finanzas-legal para poder prenderlo o apagarlo solo. Orientativo: no reemplaza a un abogado ni a un contador. Requiere base-segura.",
+  "author": {
+    "name": "claude-catalogo"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/raimondifernando-web/claude-catalogo",
+  "repository": "https://github.com/raimondifernando-web/claude-catalogo"
+}

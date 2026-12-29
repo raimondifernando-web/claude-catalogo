@@ -75,7 +75,7 @@ test('lee el archivo real: Ahora, Esta semana, Cambios y Próxima fecha', async 
   fondo(on, { texto: EJEMPLO })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await abrir($, surface)
-    // Ahora: las 9 filas de prio 1, con lo que depende de Fernando destacado.
+    // Ahora: las 9 filas de prio 1, con lo que depende de la persona destacado.
     expect(await ui.find({ type: 'Text', text: /^Prioridad 1 · ahora$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Hay 2 que dependen de vos|Hay 3 que dependen de vos/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /te llama: falta un dato tuyo/ })).toBeDefined()

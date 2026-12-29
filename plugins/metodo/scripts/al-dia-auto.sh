@@ -8,7 +8,7 @@ D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/metodo"; mkdir -p "$D" 2>/dev/null || exi
 S="$(cd "$(dirname "$0")" && pwd)/al-dia.sh"; R="$D/al-dia.resultado"; L="$D/al-dia.corriendo"; V="$D/al-dia.visto"
 for F in "$R" "$V" "$D/al-dia.aviso" "$D/al-dia.aviso.visto" "$D/al-dia.sin-apple" "$D/al-dia.sin-confirmar" "$D/al-dia.ultimo"; do [ -L "$F" ] && rm -f "$F"; done   # un enlace ahí pisaría otro archivo
 if [ -f "$R" ] && ! grep -q '^ok ' "$R" && [ "$R" -nt "$V" -o ! -f "$V" ]; then
-  echo "Puesta al día automática: $(head -1 "$R" | tr -d '\000-\037\177' | cut -c1-400) Si dice ✗, avisale a Fernando."; touch "$V"
+  echo "Puesta al día automática: $(head -1 "$R" | tr -d '\000-\037\177' | cut -c1-400) Si dice ✗, pedile a Claude que lo revise."; touch "$V"
 fi
 A="$D/al-dia.aviso"   # novedades que no son fallas (ej. plantilla nueva de tu ficha): una sola vez
 if [ -f "$A" ] && [ "$A" -nt "$D/al-dia.aviso.visto" -o ! -f "$D/al-dia.aviso.visto" ]; then

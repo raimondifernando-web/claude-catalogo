@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.98.3 — 2026-12-29
+**Los avisos de la actualización automática dicen qué hacer sin nombrar a nadie.** Llega solo con el paquete.
+- **Qué cambia:** si algo falla y tenés el buzón configurado, te dice que lo cuentes por `/metodo:buzon`; si no, que se lo pidas a Claude en tu computadora. Antes mandaba a avisarle a una persona por su nombre.
+- **El mapa de tus piezas** llama «Persona» a la columna de lo que pedís vos.
+
 ## 0.98.2 — 2026-12-29
 **Ninguna skill nueva se da por instalada sin comprobar que Claude la encuentra.** Llega solo con el paquete.
 - **Qué faltaba:** las piezas nuevas ya se probaban solas, pero de fondo: Claude podía decirte «lista» antes de saber el resultado. Y el control semanal nacía apagado y no miraba lo recién instalado.

@@ -564,5 +564,39 @@ class AlDiaAvisaCambios(unittest.TestCase):
         self.assertIn('avisos+=("$1${CAJ:+ (copia de cómo estaba: $CAJ)}")', TEXTO)
 
 
+@unittest.skipIf(os.name == "nt", "al-dia.sh corre solo en Mac")
+class AlDiaSinNombres(unittest.TestCase):
+    """Los avisos de una falla dicen qué hacer en ESTA computadora: nunca mandan a una persona por su nombre."""
+
+    def aviso(self, buzon="", archivo=False):
+        ini = TEXTO.index('local AYU=')
+        pedazo = TEXTO[ini:TEXTO.index("; fi\n", ini) + len("; fi\n")]
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "metodo").mkdir()
+            if archivo:
+                (Path(d) / "metodo" / "buzon.json").write_text("{}", encoding="utf-8")
+            guion = 'f() { local CC="$1" BUZON="$2"\n' + pedazo + 'printf "%s|%s" "$AYU" "$AYV"; }\nf "$@"'
+            r = subprocess.run(["/bin/bash", "-c", guion, "x", d, buzon], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.split("|")
+
+    def test_sin_buzon_se_le_pide_a_claude(self):
+        for texto in self.aviso():
+            self.assertIn("pedile a claude", texto.lower())
+
+    def test_con_buzon_va_por_el_buzon(self):
+        for caso in (self.aviso(archivo=True), self.aviso(buzon="alguien/buzon")):
+            for texto in caso:
+                self.assertIn("/metodo:buzon", texto)
+
+    def test_ningun_aviso_nombra_a_una_persona(self):
+        for archivo in ("al-dia.sh", "al-dia-auto.sh"):
+            texto = (Path(__file__).resolve().parent.parent / archivo).read_text(encoding="utf-8")
+            self.assertNotRegex(texto, "Fer" + r"(nando)?\b")
+
+    def test_el_aviso_se_define_antes_de_usarse(self):
+        self.assertLess(TEXTO.index("local AYU="), min(TEXTO.index("$AYU"), TEXTO.index("$AYV")))
+
+
 if __name__ == "__main__":
     unittest.main()
