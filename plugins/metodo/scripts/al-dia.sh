@@ -217,7 +217,8 @@ done
 local off=" $APAGADOS $(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(k for k,v in json.load(open(sys.argv[1])).get("enabledPlugins",{}).items() if v is False and k.endswith("@"+sys.argv[2])))' "$S" "$CAT" 2>/dev/null) "
 lista=$(claude plugin list 2>/dev/null)
 # rubro-societario salió de rubro-finanzas-legal (0.6.0): quien tenía apagado aquel no lo recibe prendido. Si ya lo tiene, manda lo que eligió.
-if [[ $off == *" rubro-finanzas-legal@$CAT "* ]] && ! printf '%s\n' "$lista" | grep -qE "❯ rubro-societario@$CAT[[:space:]]*$"; then
+if [[ $off == *" rubro-finanzas-legal@$CAT "* ]] && ! printf '%s\n' "$lista" | grep -qE "❯ rubro-societario@$CAT[[:space:]]*$" \
+   && ! printf ' %s ' "$INSTALADOS" | grep -qF ' rubro-societario '; then   # INSTALADOS: lo que tenía antes de un cambio de rama
   off="${off}rubro-societario@$CAT "; [ -z "$APAGADOS" ] || APAGADOS="$APAGADOS rubro-societario@$CAT"
 fi
 for p in ${paquetes[@]+"${paquetes[@]}"}; do

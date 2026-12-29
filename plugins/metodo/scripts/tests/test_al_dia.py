@@ -568,7 +568,7 @@ class AlDiaAvisaCambios(unittest.TestCase):
 class AlDiaPaqueteQueSeSeparo(unittest.TestCase):
     """rubro-societario salió de rubro-finanzas-legal: quien tenía apagado aquel no lo recibe prendido; el resto sí lo recibe."""
 
-    def correr(self, legal, societario=None, instalado=False, apagados="", autom=1):
+    def correr(self, legal, societario=None, instalado=False, apagados="", autom=1, tenia="rubro-finanzas-legal"):
         ini = TEXTO.index("# Los que la persona apagó a propósito")
         bloque = TEXTO[ini:TEXTO.index("lista=$(claude plugin list 2>/dev/null)\nfor p in", TEXTO.index("else claude plugin install", ini))]
         with tempfile.TemporaryDirectory() as t:
@@ -581,8 +581,8 @@ class AlDiaPaqueteQueSeSeparo(unittest.TestCase):
             if societario is not None:
                 prendidos["rubro-societario@cat"] = societario
             (d / "settings.json").write_text(json.dumps({"enabledPlugins": prendidos}))
-            guion = ("set -u\nfijo() { return 0; }\nf() {\n  local nuevos=() p lista AUTO=%d AUTO_NUEVOS=1 INSTALADOS='rubro-finanzas-legal' APAGADOS='%s' CAT=cat S='%s'\n"
-                     "  local paquetes=(rubro-finanzas-legal rubro-societario)\n%s\n  echo \"$APAGADOS\"\n}\nf\n") % (autom, apagados, d / "settings.json", bloque)
+            guion = ("set -u\nfijo() { return 0; }\nf() {\n  local nuevos=() p lista AUTO=%d AUTO_NUEVOS=1 INSTALADOS='%s' APAGADOS='%s' CAT=cat S='%s'\n"
+                     "  local paquetes=(rubro-finanzas-legal rubro-societario)\n%s\n  echo \"$APAGADOS\"\n}\nf\n") % (autom, tenia, apagados, d / "settings.json", bloque)
             r = subprocess.run(["/bin/bash", "-c", guion], capture_output=True, text=True, encoding="utf-8",
                                env={"PATH": "%s:/usr/bin:/bin" % d, "HOME": t, "LANG": "en_US.UTF-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -603,6 +603,11 @@ class AlDiaPaqueteQueSeSeparo(unittest.TestCase):
 
     def test_al_cambiar_de_rama_vuelve_a_quedar_apagada(self):
         self.assertIn("rubro-societario@cat", self.correr(False, apagados="rubro-finanzas-legal@cat")[1])
+
+    def test_al_cambiar_de_rama_quien_lo_tenia_prendido_lo_conserva(self):
+        llamadas, apagados = self.correr(False, societario=True, apagados="rubro-finanzas-legal@cat", tenia="rubro-finanzas-legal rubro-societario")
+        self.assertIn("install rubro-societario@cat", llamadas)
+        self.assertNotIn("rubro-societario@cat", apagados)
 
 
 @unittest.skipIf(os.name == "nt", "al-dia.sh corre solo en Mac")
