@@ -28,20 +28,32 @@ def tardar(s):
         time.sleep(min(0.1, max(0, fin - time.time())))
         if not os.path.exists(__file__):      # terminó la prueba y borró su carpeta: nada le sobrevive
             sys.exit(1)
+def anotar(ruta, d):                          # de a uno: en Windows, dos que agregan a la vez se pisan
+    fin = time.time() + 5
+    while True:
+        try:
+            os.close(os.open(ruta + ".candado", os.O_CREAT | os.O_EXCL)); break
+        except OSError:
+            if time.time() > fin: break
+            time.sleep(0.01)
+    with open(ruta, "a", encoding="utf-8") as f:
+        f.write(json.dumps(d) + "\n")
+    try:
+        os.unlink(ruta + ".candado")
+    except OSError:
+        pass
 pedido = sys.stdin.buffer.read().decode("utf-8")
 a = sys.argv
 if open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read().startswith("Repartís trabajo"):      # la otra consulta: test_portero_reparto.py
-    with open(os.environ["FALSO_LOG"] + ".reparto", "a", encoding="utf-8") as f:
-        f.write(json.dumps({"pedido": pedido, "args": a[1:], "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read()}) + "\n")
+    anotar(os.environ["FALSO_LOG"] + ".reparto", {"pedido": pedido, "args": a[1:], "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read()})
     tardar(os.environ.get("FALSO_R_TARDA", "0"))
     if os.environ.get("FALSO_R_MODO") == "roto":
         sys.exit(1)
     print(json.dumps({"is_error": False, "result": os.environ.get("FALSO_REPARTO", "nada")})); sys.exit(0)
-with open(os.environ["FALSO_LOG"], "a", encoding="utf-8") as f:
-    f.write(json.dumps({"pedido": pedido, "args": a[1:], "off": os.environ.get("PORTERO_OFF"), "cwd": os.getcwd(),
+anotar(os.environ["FALSO_LOG"], {"pedido": pedido, "args": a[1:], "off": os.environ.get("PORTERO_OFF"), "cwd": os.getcwd(),
                         "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read(),
                         "ajustes": open(a[a.index("--settings") + 1], encoding="utf-8").read(),
-                        "claudecode": os.environ.get("CLAUDECODE")}) + "\n")
+                        "claudecode": os.environ.get("CLAUDECODE")})
 modo = os.environ.get("FALSO_MODO", "bien")
 tardar(os.environ.get("FALSO_TARDA", "0"))
 if modo == "tropieza" and len(open(os.environ["FALSO_LOG"], encoding="utf-8").read().splitlines()) == 1:

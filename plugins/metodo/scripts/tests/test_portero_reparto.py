@@ -352,6 +352,7 @@ class TestRadar(Base):
         self.pedir_y_esperar(sesion="s2", env={"FALSO_RADAR": GEMINI}, transcript_path=str(t))
         self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False], "lejos cuenta la clave dicha, no cualquier mención")
 
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
     def test_una_clave_en_el_medio_de_una_charla_larguisima_tambien_cuenta(self):
         self.con_otra_ia()
         t = self.tmp / "t.jsonl"
