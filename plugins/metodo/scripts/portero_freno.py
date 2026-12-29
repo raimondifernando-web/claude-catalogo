@@ -197,7 +197,9 @@ def salida(evento, contexto="", aviso=""):
 # ---------------------------------------------------------------- mensaje nuevo
 
 def aviso_de_nuevas():
-    """El resultado de probar lo recién instalado (portero_cobertura.py), una sola vez."""
+    """El resultado de probar lo recién instalado (portero_cobertura.py), una sola vez, y a una persona: una sesión abierta por programa se lo comería."""
+    if E.sin_persona():
+        return
     ruta = os.path.join(P.ESTADO, "elegidor", "aviso-cobertura")
     if os.path.isfile(ruta):
         with contextlib.suppress(OSError, UnicodeDecodeError):

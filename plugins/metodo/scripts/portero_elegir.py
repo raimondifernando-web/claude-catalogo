@@ -605,7 +605,12 @@ def _salud(cambio=None):
 
 
 def apagado():
-    return os.environ.get("PORTERO_ELEGIDOR_OFF") == "1" or os.path.exists(os.path.join(P.ESTADO, "elegidor-apagado"))
+    return os.environ.get("PORTERO_ELEGIDOR_OFF") == "1" or any(os.path.exists(os.path.join(P.ESTADO, a)) for a in ("elegidor-apagado", "apagado"))
+
+
+def sin_persona():
+    """Una sesión abierta por programa (claude -p, o el kit de desarrollo): nadie lee sus avisos."""
+    return bool(os.environ.get("PORTERO_CONTROL")) or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
 
 
 def elegir(pedido, inicio=None, **datos):
