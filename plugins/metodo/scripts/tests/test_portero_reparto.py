@@ -480,14 +480,14 @@ class TestConLaSkill(Base):
 
 
 class TestCaidas(Base):
-    def test_si_falla_se_ve_una_vez_y_nadie_queda_trabado(self):
+    def test_si_falla_se_ve_cada_vez_y_nadie_queda_trabado(self):
         self.pedir_y_esperar(env={"FALSO_R_MODO": "roto", "FALSO_R_TARDA": "2"})
         r = self.crudo()
         self.assertIn("No se pudo elegir qué ayudante", r["systemMessage"])
         self.assertNotIn("permissionDecision", r.get("hookSpecificOutput", {}))
         self.assertEqual(self.crudo(), "")
         self.pedir_y_esperar(env={"FALSO_R_MODO": "roto", "FALSO_R_TARDA": "2"})
-        self.assertEqual(self.crudo(), "", "una vez por sesión y motivo")
+        self.assertIn("No se pudo elegir qué ayudante", self.crudo()["systemMessage"], "ningún pedido queda en silencio")
         self.assertEqual(self.eventos().count("reparto-caido"), 2)
 
     def test_si_falla_rapido_se_ve_en_el_mensaje(self):
@@ -500,14 +500,14 @@ class TestCaidas(Base):
         t = time.time()
         r = self.crudo()
         self.assertLess(time.time() - t, 12)        # 7,4 de espera más el arranque de Python en una máquina lenta
-        self.assertIn("tardó", r["systemMessage"])
+        self.assertIn("todavía no contestó", r["systemMessage"])
+        self.assertEqual(self.crudo(), "", "se espera en una sola acción")
 
-    def test_si_viene_fallando_el_servicio_no_se_insiste(self):
+    def test_si_viene_fallando_el_servicio_se_consulta_igual(self):
         (self.estado / "elegidor").mkdir(parents=True)
         (self.estado / "elegidor" / "salud.json").write_text(json.dumps({"fallas": 2, "hasta": time.time() + 60}), encoding="utf-8")
         self.pedir()
-        self.assertEqual(self.consultas(), [])
-        self.assertIsNone(self.leer())
+        self.assertIsNotNone(self.leer())
 
     def test_su_falla_no_le_cuenta_a_la_eleccion_de_la_skill(self):
         for _ in range(3):

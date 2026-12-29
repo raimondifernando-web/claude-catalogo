@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 import portero as P
 import portero_elegir as E
+import portero_suelta as S
 
 MAX_FRENOS = 4           # por pedido, sumando acciones, cierres y excusas rechazadas; llamadas a la vez (menos de JUNTAS segundos) cuentan como una
 MAX_CIERRES = 2
@@ -45,7 +46,7 @@ def leer_pendiente(sesion, ayudante=""):
         d = P.leer_json(ruta_pendiente(sesion, ayudante))
         if d["estado"] not in ("elegida", "por-elegir") or time.time() - float(d["ts"]) > VENCE:
             return None
-        d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("juicios", 0), ("cambiada", 0), ("caida", 0), ("propia", 0), ("pregunto", 0), ("intentos", {}), ("aprobada", ""), ("salen", []))})
+        d.update({k: type(v)(d.get(k) or v) for k, v in (("cierres", 0), ("juicios", 0), ("cambiada", 0), ("caida", 0), ("propia", 0), ("pregunto", 0), ("intentos", {}), ("aprobada", ""), ("salen", []), ("suelta", ""))})
         d["piezas"] = [{"n": str(x["n"]), "t": str(x["t"]), "g": str(x.get("g") or ""), **({"ruta": str(x["ruta"])} if x.get("ruta") else {})} for x in d["piezas"] if P.seguro(x["n"])]
         return d
     except (OSError, ValueError, KeyError, TypeError):
@@ -115,6 +116,9 @@ def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None, **mas):
             "evento": evento, "piezas": [p["n"] for p in piezas], "motivo": motivo, "ayudante": bool(datos.get("agent_id"))}
     if ms is not None:
         fila["ms"] = ms
+    if ms is not None and hasattr(os, "getloadavg"):      # cuánto trabajo tiene la computadora por procesador: dice si las demoras vienen de ahí
+        with contextlib.suppress(OSError):
+            fila["carga"] = round(os.getloadavg()[0] / (os.cpu_count() or 1), 1)
     fila.update({k: v for k, v in mas.items() if v})
     P.anexar(os.path.join(P.ESTADO, "elegidor.jsonl"), json.dumps(fila, ensure_ascii=False) + "\n")
 
@@ -236,9 +240,26 @@ def es(nombre, piezas):
 
 
 def elegir_para(datos, sesion, pedido, inicio, solo_skills=False):
-    est = P.leer_estado(sesion)
-    return E.elegir(pedido, cwd=str(datos.get("cwd") or ""), transcript=str(datos.get("transcript_path") or ""), abiertas=est["abiertas"],
-                    descartadas=est["descartadas"], rechazadas=est["rechazadas"], solo_skills=solo_skills, inicio=inicio)
+    """La elección sale en un proceso aparte. Si no llega a tiempo, «suelta» es la llave para buscar su respuesta después."""
+    k = adelantar(datos, sesion, pedido, solo_skills)
+    descansa = E._salud()["hasta"] > time.time()          # el servicio viene fallando: se consulta igual, pero nadie espera
+    r = S.esperar(k, 0 if descansa else inicio + E.ESPERA - E.MARGEN)
+    if r:
+        S.sacar(k)
+        return r
+    if not descansa:
+        E._salud("mal")                  # si al final contesta, ella misma lo borra; si está muerto, los mensajes que siguen no esperan
+    return {"ok": False, "piezas": [], "motivo": "descansa" if descansa else "tardo", "ms": int((time.time() - inicio) * 1000), "suelta": k}
+
+
+def adelantar(datos, sesion, pedido, solo_skills=False):
+    """Lanza la elección sin esperarla, o devuelve la llave de la que ya está en camino para este mismo encargo."""
+    k = S.llave(sesion, ("encargo " if solo_skills else "pedido ") + pedido)
+    if not (solo_skills and S.leer(k)):
+        est = P.leer_estado(sesion)
+        S.lanzar(k, pedido, cwd=str(datos.get("cwd") or ""), transcript=str(datos.get("transcript_path") or ""), abiertas=est["abiertas"],
+                 descartadas=est["descartadas"], rechazadas=est["rechazadas"], solo_skills=solo_skills)
+    return k
 
 
 def esperar_a_que_trabaje(sesion, texto=""):
@@ -284,7 +305,7 @@ def _mensaje(datos, sesion, r):
     if not r["ok"]:
         anotar(sesion, datos, "caido", motivo=r["motivo"], ms=r["ms"])
         recordar(sesion, resuelto=False)
-        poner_pendiente(sesion, "", "por-elegir", caida=1)       # se vuelve a elegir antes de la primera acción, o al cerrar si contesta sin acciones
+        poner_pendiente(sesion, "", "por-elegir", caida=1, suelta=r.get("suelta") or "")       # se vuelve a elegir antes de la primera acción, o al cerrar si contesta sin acciones
         return False, r["motivo"]
     if not r["piezas"]:
         recordar(sesion, resuelto=False)
@@ -312,12 +333,8 @@ def separar_abiertas(sesion, piezas):
 
 
 def aviso_caido(sesion, motivo, sigue="Se vuelve a elegir antes de que Claude se ponga a trabajar."):
-    """El texto visible de la caída, una vez por sesión y motivo."""
-    est = P.leer_estado(sesion)
-    if motivo in est["caidas"]:
-        return ""
-    recordar(sesion, caidas=motivo)
-    return "El elegidor de skills no contestó (%s). %s" % (FALLA_EN_CRIOLLO.get(motivo, "dio un error"), "Se le pide a Claude que elija él." if motivo == "descansa" else sigue)
+    """El texto visible de la caída. Cada vez: un pedido sin respuesta nunca queda en silencio."""
+    return "El elegidor de skills no contestó (%s). %s" % (FALLA_EN_CRIOLLO.get(motivo, "dio un error"), sigue)
 
 
 # ---------------------------------------------------------------- antes de una acción
@@ -482,6 +499,19 @@ Y_SI_NINGUNA = {"PreToolUse": "Después repetí esta misma acción. Solo si ning
                 "Stop": "Si con ella la respuesta cambia, dala corregida entera; si no cambia, una línea que lo diga. Solo si ninguna toca ese oficio, decilo en una línea."}
 
 
+def la_que_venia(pend, inicio):
+    """La respuesta de la elección que no llegó a tiempo para el mensaje, si ya está o termina enseguida."""
+    k = pend["suelta"]
+    if not k or not P.seguro(k):
+        return None
+    r = S.esperar(k, inicio + E.ESPERA - E.MARGEN)
+    if r:
+        S.sacar(k)
+    elif S.en_camino(k):
+        E._salud("mal")
+    return r
+
+
 def _elegir_ahora(datos, sesion, inicio, evento="PreToolUse"):
     """Pendiente «por-elegir»: Claude se puso a trabajar después de una confirmación, de un mensaje corto o de una caída del elegidor. Se elige con la
     charla. Si el elegidor tampoco contesta, la sesión se entera y elige ella: un solo freno por pedido."""
@@ -504,8 +534,11 @@ def _elegir_ahora(datos, sesion, inicio, evento="PreToolUse"):
             charla = transcripcion(datos, "")
             dichos = [t for q, t in E.leer_charla(charla, False, True, E.VENTANA_JUEZ)[0] if q == "Persona"] if charla else []
             pedido = dichos[-1] if dichos else ""
-        r = elegir_para(datos, sesion, pedido, inicio) if pedido else {"ok": False, "piezas": [], "motivo": "sin-pedido", "ms": 0}
-        anotar(sesion, datos, "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
+        r = la_que_venia(antes, inicio)
+        if not r or not r["ok"]:          # no había ninguna en camino, o falló: se pregunta de nuevo
+            r = r if S.en_camino(antes["suelta"]) else elegir_para(datos, sesion, pedido, inicio) if pedido else {"ok": False, "piezas": [], "motivo": "sin-pedido", "ms": 0}
+            r = r or {"ok": False, "piezas": [], "motivo": "tardo", "ms": int((time.time() - inicio) * 1000)}
+        anotar(sesion, datos, "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"], intento=2 if antes["caida"] else 0)
         actual = leer_pendiente(sesion)
         if not actual or actual["ts"] != antes["ts"]:
             return actual if actual and actual["estado"] == "elegida" else None        # mientras se elegía llegó otro pedido: manda ese
@@ -709,6 +742,19 @@ def antes_de_actuar(datos, sesion, inicio):
     return reparto(lambda R: R.despues(datos, sesion, nombre, ti, inicio, freno), freno) if hay else freno
 
 
+def _la_del_ayudante(datos, sesion, quien, pend, inicio):
+    """La elección para este ayudante llegó después de que arrancó. Si trae una skill que puede abrir, queda pendiente; si no, sigue con lo que ya se le dijo."""
+    r = la_que_venia(pend, inicio)
+    sacar_pendiente(sesion, quien)
+    r = r or {"ok": False, "piezas": [], "motivo": "tardo", "ms": 0}
+    piezas = [p for p in r["piezas"] if not p.get("ajena")]
+    anotar(sesion, datos, "elegida" if piezas else "ninguna" if r["ok"] else "caido", piezas, motivo=r["motivo"], ms=r["ms"], intento=2)
+    if not piezas or not P.seguro_carga_skills(P.cargar_indice() or {"piezas": []}, str(datos.get("agent_type") or ""), str(datos.get("cwd") or "")):
+        return None
+    poner_pendiente(sesion, quien, "elegida", piezas)
+    return leer_pendiente(sesion, quien)
+
+
 def _antes_de_actuar(datos, sesion, inicio, quien, nombre, ti):
     pend = leer_pendiente(sesion, quien)
     if not pend:
@@ -725,7 +771,11 @@ def _antes_de_actuar(datos, sesion, inicio, quien, nombre, ti):
             return negar(ELEGI_VOS + Y_SI_NINGUNA["PreToolUse"])          # otra acción lanzada junto con la que se frenó
         sacar_pendiente(sesion, quien)       # ya se le pidió que eligiera: no se repite
         return False
-    if pend["estado"] == "por-elegir":
+    if pend["estado"] == "por-elegir" and quien:
+        pend = _la_del_ayudante(datos, sesion, quien, pend, inicio)
+        if not pend:
+            return False
+    elif pend["estado"] == "por-elegir":
         pend = _elegir_ahora(datos, sesion, inicio)
         if not isinstance(pend, dict):
             return bool(pend) and negar(pend)
@@ -861,7 +911,8 @@ def _despues_de(datos, sesion):
             anotar(sesion, datos, "otra", [{"n": abrio}])
         elif pend and _corto(abrio) not in P.RITUALES:
             sacar_pendiente(sesion, quien)       # no se había elegido todavía y Claude abrió una sola: alcanza
-            recordar(sesion, resuelto=True)
+            if not quien:
+                recordar(sesion, resuelto=True)
     elif nombre in ("Agent", "Task", "Bash", "PowerShell") and piezas and not fallo:
         cuales = delegadas(ti, piezas, str(datos.get("cwd") or "")) if nombre in ("Agent", "Task") else (
             las_lleva_el_comando(nombre, ti, piezas) if reparto(lambda R: R.salio(ti), False) else [])
@@ -935,12 +986,16 @@ def _marcar_cierre(datos, sesion, quien, pend):
 
 # ---------------------------------------------------------------- ayudantes
 
+def hay_que_esperar(sesion):
+    pend = leer_pendiente(sesion)
+    return bool(pend and pend["estado"] == "por-elegir") or reparto(lambda R: (R.leer(sesion) or {}).get("estado") in ("por-elegir", "en-curso"), False)
+
+
 def para_ayudante(datos, sesion, pedido, inicio):
-    """(línea, piezas) para el encargo de un ayudante que puede abrir skills; None si el elegidor no contestó."""
+    """(piezas, "") para el encargo de un ayudante; (None, llave de la que sigue en camino) si el elegidor no contestó."""
     r = elegir_para(datos, sesion, pedido, inicio, solo_skills=True)
     anotar(sesion, dict(datos, agent_id="x"), "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"])
     if not r["ok"]:
-        if r["motivo"] != "sin-tiempo":
-            salida("PreToolUse", aviso=aviso_caido(sesion, r["motivo"], "Al ayudante se le pidió que elija él."))
-        return None
-    return [p for p in r["piezas"] if not p.get("ajena")]
+        salida("PreToolUse", aviso=aviso_caido(sesion, r["motivo"], "Al ayudante se le pidió que elija él."))
+        return None, r.get("suelta") or ""
+    return [p for p in r["piezas"] if not p.get("ajena")], ""

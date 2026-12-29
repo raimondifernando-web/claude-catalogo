@@ -1,5 +1,15 @@
 # metodo — qué cambia para vos
 
+## 0.99.1 — 2026-12-29
+**Si la elección de la skill o del ayudante tarda, ya no se pierde.** Llega solo con el paquete.
+- **Qué pasaba:** con la computadora muy cargada, la consulta que elige pasaba de 7 segundos y se cortaba. Tras dos cortes seguidos no se preguntaba por un minuto, y la del ayudante ni siquiera lo decía. En un día así, 1 de cada 4 consultas quedó sin respuesta.
+- **Qué hace ahora:** la consulta sigue sola hasta 25 segundos y su respuesta se usa antes de la primera acción, sin pagarla dos veces. Tu mensaje sigue esperando 8 segundos como mucho. Si el servicio viene fallando, se consulta igual, sin hacerte esperar.
+- **Nada en silencio:** cada pedido sin respuesta se ve en pantalla y tiene una segunda oportunidad. Si tampoco sale, se le pide a Claude que elija él la skill.
+- **Para los ayudantes:** su skill se busca al mismo tiempo que lo demás. Si llega tarde, la reciben antes de su primera acción de trabajo.
+- **Clase de trabajo:** «buscá por qué tarda» o «encontrá la causa» se tomaban como buscar en internet. Ahora se mira si la respuesta está afuera o en algo tuyo que anda mal.
+- **El control semanal** cuenta cuántos pedidos tuvieron respuesta a tiempo, cuántos en la segunda oportunidad y cuántos no. Si todavía no hubo trabajos para saber si se sigue lo elegido, dice «no medido». También se anota cuán cargada estaba la computadora, para saber si las demoras vienen de ahí.
+- **Sin medir todavía con el Claude verdadero:** cuánto mejora el acierto de la clase de trabajo.
+
 ## 0.99.0 — 2026-12-29
 **Antes de empezar, Claude también elige quién lo hace: qué ayudante, con qué IA, qué modelo y qué esfuerzo.** Llega solo con el paquete.
 - **Qué faltaba:** Claude ya buscaba la skill, pero hacía casi todo él, con el modelo que tuviera puesto. No encontraba a los ayudantes especialistas, y la IA y el modelo salían de la memoria.

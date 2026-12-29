@@ -96,6 +96,31 @@ def trabajos_reales(desde):
     return d
 
 
+def sin_respuesta(desde):
+    """De los pedidos consultados desde esa fecha: a tiempo, resueltos en la segunda oportunidad, o nunca (ahí eligió la sesión)."""
+    d = {"pedidos": 0, "a_tiempo": 0, "despues": 0, "nunca": 0}
+    with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, "elegidor.jsonl"), encoding="utf-8", errors="replace") as f:
+        for r in f:
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                x = json.loads(r)
+                if x["fecha"] < desde or x["evento"] not in ("elegida", "ninguna", "caido"):
+                    continue
+                ok, segunda = x["evento"] != "caido", x.get("intento") == 2
+                d["pedidos"] += not segunda
+                d["a_tiempo"] += ok and not segunda
+                d["despues"] += ok and segunda
+    d["despues"] = min(d["despues"], d["pedidos"] - d["a_tiempo"])
+    d["nunca"] = d["pedidos"] - d["a_tiempo"] - d["despues"]
+    return d
+
+
+def _sin_respuesta_en_criollo(t):
+    if not t or not t.get("pedidos"):
+        return ""
+    return " De %d pedidos consultados, %d tuvieron respuesta a tiempo, %d en la segunda oportunidad y %d no la tuvieron%s." % (
+        t["pedidos"], t["a_tiempo"], t["despues"], t["nunca"], " (contestados sin trabajar, o eligió la sesión)" if t["nunca"] else "")
+
+
 def acierto(p, r):
     """(ayudante bien, fila bien) de una respuesta del reparto."""
     if p.get("charla"):
@@ -193,7 +218,7 @@ def correr():
         si, no = uso_real(desde)
         d = {"fecha": ahora.isoformat(timespec="seconds"), "ts": time.time(), "bien": bien, "medidos": medidos, "sin_respuesta": sin,
              "alcanza": medidos >= MINIMO, "pedidos": len(cuales), "mal": mal, "abiertas": si, "sin_abrir": no,
-             "reparto": medir_reparto() if medidos or not cuales else {}, "trabajos": trabajos_reales(desde)}
+             "reparto": medir_reparto() if medidos or not cuales else {}, "trabajos": trabajos_reales(desde), "consultas": sin_respuesta(desde)}
         if d["alcanza"] or not cuales:
             P.escribir_atomico(RESULTADO, json.dumps(d, ensure_ascii=False))      # si faltaron respuestas queda el anterior y se reintenta
         return d
@@ -242,12 +267,14 @@ def _del_reparto(d):
         texto += " De %d trabajos de esa semana, %d se delegaron. Se trabajó con lo elegido: %s%s." % (t["trabajos"], t["delegados"], ", ".join(
             "%s %s" % (k, "%d de %d" % tuple(t[k]) if t[k][1] else "no medido") for k in ("ayudante", "modelo", "esfuerzo")),
             "; %s por debajo del %d %%" % (" y ".join(bajo), 100 * PISO_SEGUIDO) if bajo else "")
+    elif not R.apagado():
+        texto += " Si se trabaja con el ayudante, la IA y el esfuerzo elegidos: no medido, todavía no hubo trabajos repartidos."
     return texto
 
 
 def contar(d):
     mal = nuevas_flojas()
-    return _medido(d) + (_del_reparto(d) if d else "") + (" Instaladas hace poco que no aparecen cuando hacen falta: %s. Pedile a Claude que lo arregle." % (
+    return _medido(d) + (_sin_respuesta_en_criollo(d.get("consultas")) + _del_reparto(d) if d else "") + (" Instaladas hace poco que no aparecen cuando hacen falta: %s. Pedile a Claude que lo arregle." % (
         ", ".join(mal[:8]) + (" y %d más" % (len(mal) - 8) if len(mal) > 8 else "")) if mal else "")
 
 

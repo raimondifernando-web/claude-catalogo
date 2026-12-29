@@ -390,7 +390,7 @@ class TestElegidor(Base):
                 if os.name != "nt":
                     self.assertEqual(f.stat().st_mode & 0o077, 0, str(f))
         for fila in self.registro():
-            self.assertLessEqual(set(fila), {"fecha", "sesion", "carpeta", "evento", "piezas", "motivo", "ayudante", "ms"})
+            self.assertLessEqual(set(fila), {"fecha", "sesion", "carpeta", "evento", "piezas", "motivo", "ayudante", "ms", "carga", "intento"})
 
 
 class TestCaido(Base):
@@ -466,11 +466,11 @@ class TestCaido(Base):
         mal = {"FALSO_MODO": "basura"}
         self.pedir(env=mal)
         self.pedir("armame otra planilla distinta para mañana", env=mal)
-        self.pedir("y una tercera planilla para pasado mañana")
-        self.assertIn("elegís vos", self.accion())
-        self.assertEqual(len(self.llamadas()), 4, "dos fallas, cada una reintentada")
+        self.pedir("y una tercera planilla para pasado mañana", env=mal)
+        self.assertLess(self.demora, 2)
         ruta = self.estado / "elegidor" / "salud.json"
         self.assertTrue(30 < json.loads(ruta.read_text())["hasta"] - time.time() <= 60)
+        self.assertIn("elegís vos", self.accion(env=mal))
         ruta.write_text(json.dumps({"fallas": 2, "hasta": time.time() - 1}))
         self.pedir("y una cuarta planilla para la semana que viene")
         self.assertIn("xlsx", self.accion(), "pasado el minuto vuelve solo")
@@ -520,7 +520,7 @@ class TestCaido(Base):
         lento = {"FALSO_TARDA": "3.5", "FALSO_PIEZAS": "[]"}
         self.assertEqual(self.accion("Agent", {"subagent_type": "analista", "prompt": "armá el tablero de ventas del mes"}, env=lento), "")
         self.assertLess(self.demora, 9)
-        self.assertEqual(len(self.llamadas()), 1)
+        self.assertEqual(len(self.llamadas()), 2, "la del mensaje y la del ayudante corren a la vez")
         self.assertFalse((self.estado / "elegidor" / "salud.json").exists())
 
     def test_corta_tambien_lo_que_abrio_el_proceso(self):

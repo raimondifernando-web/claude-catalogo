@@ -734,9 +734,9 @@ def es_ajena(n, tipo, cwd, de_carpeta, globales, propias=None):
     return demasiadas or n in pisadas
 
 
-def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rechazadas=(), solo_skills=False):
+def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rechazadas=(), solo_skills=False, insistir=False):
     fin = lambda ok, piezas=(), motivo="": {"ok": ok, "piezas": list(piezas), "motivo": motivo, "ms": int((time.time() - t0) * 1000)}
-    if _salud()["hasta"] > time.time():
+    if not insistir and _salud()["hasta"] > time.time():
         return fin(False, motivo="descansa")
     charla, puede_abrir, listado = leer_charla(transcript) if transcript else ([], {}, {})
     todas, de_carpeta, fabrica, globales = todas_las_piezas(cwd, listado)

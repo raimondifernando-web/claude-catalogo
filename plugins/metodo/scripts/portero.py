@@ -662,7 +662,7 @@ def nombra_pieza(texto, nombres):
     return False
 
 
-LISTAS_ESTADO = ("abiertas", "descartadas", "rechazadas", "caidas")    # skills abiertas, las que no se pudieron abrir, las de otro oficio y las caídas ya avisadas
+LISTAS_ESTADO = ("abiertas", "descartadas", "rechazadas", "caidas")    # skills abiertas, las que no se pudieron abrir y las de otro oficio («caidas» quedó de versiones anteriores)
 
 
 def leer_estado(sesion):
@@ -781,6 +781,19 @@ def _sala(sesion, tipo):
     return os.path.join(ESTADO, "ayudantes", "%s-%s-" % (sesion, hashlib.sha1(tipo.encode("utf-8", "replace")).hexdigest()[:10]))
 
 
+def callar_ayudante(pedido):
+    """Si quien delega ya habló de skills no se le suma otra opinión."""
+    return len(pedido.strip()) < MIN_PEDIDO or bool(re.search(r"(?i)SKILL\.md|\bskills?\b", pedido[:20000]))
+
+
+def adelantar_ayudante(datos, sesion):
+    """Si antes hay otra elección por resolver, la del encargo sale ya: las dos corren a la vez y ninguna se queda sin tiempo."""
+    ti = datos.get("tool_input") if isinstance(datos.get("tool_input"), dict) else {}
+    pedido = ti.get("prompt")
+    if isinstance(pedido, str) and str(ti.get("subagent_type") or "").lower() not in SIN_SUGERIR and not callar_ayudante(pedido) and freno().hay_que_esperar(sesion):
+        freno().adelantar(datos, sesion, solo_la_tarea(pedido), solo_skills=True)
+
+
 def pedir_ayudante(datos, sesion, inicio):
     """PreToolUse de Agent: el arranque del ayudante no trae el pedido, así que se deja preparada la línea."""
     ti = datos.get("tool_input")
@@ -791,11 +804,9 @@ def pedir_ayudante(datos, sesion, inicio):
     ind = cargar_indice()
     if not ind:
         return
-    # si quien delega ya habló de skills no se le suma otra opinión
-    callar = len(pedido.strip()) < MIN_PEDIDO or re.search(r"(?i)SKILL\.md|\bskills?\b", pedido[:20000])
-    res, linea, exigidas = None, "", []
-    if not callar:
-        elegidas = freno().para_ayudante(datos, sesion, solo_la_tarea(pedido), inicio) if con_elegidor() else None
+    res, linea, exigidas, suelta = None, "", [], ""
+    if not callar_ayudante(pedido):
+        elegidas, suelta = freno().para_ayudante(datos, sesion, solo_la_tarea(pedido), inicio) if con_elegidor() else (None, "")
         if elegidas is None:
             res = linea_ayudante(ind, solo_la_tarea(pedido), tipo)
             linea = " ".join(x for x in (res[0] if res else "", ELEGI_AYUDANTE if con_elegidor() and carga_skills(ind, tipo) else "") if x)
@@ -813,7 +824,7 @@ def pedir_ayudante(datos, sesion, inicio):
     # También se anota «sin sugerencia»: si no, dos ayudantes iguales a la vez se cruzarían las líneas.
     huella = hashlib.sha1(pedido.encode("utf-8", "replace")).hexdigest()[:10]
     if not glob.glob(glob.escape(base) + "*-" + huella + ".json"):
-        escribir_privado("%s%020d-%s.json" % (base, time.time_ns(), huella), json.dumps({"linea": linea, "piezas": exigidas}, ensure_ascii=False))
+        escribir_privado("%s%020d-%s.json" % (base, time.time_ns(), huella), json.dumps({"linea": linea, "piezas": exigidas, "suelta": suelta}, ensure_ascii=False))
     if res:
         registrar(sesion, str(datos.get("cwd") or ""), list(dict.fromkeys(res[3])), [dict(s, para=tipo[:60] if seguro(tipo) else "") for s in res[1]], res[2], False)
 
@@ -833,6 +844,8 @@ def arranca_ayudante(datos, sesion):
             continue
         if vieja:
             continue
+        if nota.get("suelta") and datos.get("agent_id") and con_elegidor():
+            freno().poner_pendiente(sesion, datos["agent_id"], "por-elegir", caida=1, suelta=str(nota["suelta"]))
         if linea:
             if nota.get("piezas") and datos.get("agent_id") and con_elegidor():
                 freno().poner_pendiente(sesion, datos["agent_id"], "elegida", nota["piezas"])
@@ -929,6 +942,8 @@ def main():
         sesion = "s-" + sesion      # nombres que Windows reserva: no se puede crear un archivo así
     evento = datos.get("hook_event_name")
     if evento == "PreToolUse":
+        if datos.get("tool_name") in ("Agent", "Task") and con_elegidor():
+            adelantar_ayudante(datos, sesion)
         if con_elegidor() and freno().antes_de_actuar(datos, sesion, inicio):
             return None                # frenado: el encargo se prepara cuando se repita
         return pedir_ayudante(datos, sesion, inicio) if datos.get("tool_name") in ("Agent", "Task") else None
