@@ -62,26 +62,29 @@ class TestControl(unittest.TestCase):
         self.assertIn("se abrieron 6 de 10 elegidas, por debajo del 80 %", self.correr("correr"))
         d = json.loads((self.estado / "control.json").read_text())
         (self.estado / "control.json").write_text(json.dumps(dict(d, bien=8, medidos=8, mal=[])))
-        (self.estado / "control-semanal").write_text("")
         self.assertIn("6 de 10", self.correr("auto"), "avisa aunque elegir haya dado bien")
 
-    def test_nace_apagado(self):
-        self.assertEqual(self.correr("auto"), "")
+    def test_apagado_no_hace_nada(self):
+        for a in ("control-semanal-apagado", "elegidor-apagado", "apagado"):
+            (self.estado / a).write_text("")
+            self.assertEqual(self.correr("auto"), "")
+            (self.estado / a).unlink()
         time.sleep(0.5)
         self.assertEqual(self.llamadas(), [])
 
-    def test_prendido_avisa_si_dio_mal_y_no_se_relanza_antes_de_7_dias(self):
-        (self.estado / "control-semanal").write_text("")
+    def test_avisa_si_dio_mal_y_no_se_relanza_antes_de_7_dias(self):
         r = {"ts": time.time(), "bien": 7, "medidos": 10, "alcanza": True, "mal": [{"esperaba": "xlsx"}]}
         (self.estado / "control.json").write_text(json.dumps(r))
-        self.assertIn("7 de 10 pedidos de prueba (70 %), por debajo", self.correr("auto"))
+        self.assertEqual(self.correr("auto", CLAUDE_CODE_ENTRYPOINT="sdk-cli"), "", "a una sesión sin persona no se le gasta el aviso")
+        self.assertIn("7 de 10 pedidos de prueba (70 %), por debajo", json.loads(self.correr("auto"))["systemMessage"], "va a la pantalla")
+        self.assertEqual(self.correr("auto"), "", "avisa una vez por día, no en cada sesión")
+        (self.estado / "elegidor" / "control-aviso").unlink()
         (self.estado / "control.json").write_text(json.dumps(dict(r, bien=8)))
         self.assertEqual(self.correr("auto"), "")
         time.sleep(0.5)
         self.assertEqual(self.llamadas(), [])
 
-    def test_prendido_se_lanza_suelto_una_sola_vez(self):
-        (self.estado / "control-semanal").write_text("")
+    def test_nace_prendido_y_se_lanza_suelto_una_sola_vez(self):
         self.assertEqual(self.correr("auto"), "")
         self.assertEqual(self.correr("auto"), "")
         fin = time.time() + 40
@@ -89,15 +92,54 @@ class TestControl(unittest.TestCase):
             time.sleep(0.2)
         self.assertEqual(self.correr("ver").count("de 8"), 1)
 
+    def test_avisa_de_lo_instalado_que_no_aparece_hasta_que_se_arregla(self):
+        self.correr("correr")
+        r = {"ts": time.time(), "bien": 8, "medidos": 8, "alcanza": True, "mal": []}
+        (self.estado / "control.json").write_text(json.dumps(r))
+        eleg = self.estado / "elegidor"
+        h = json.loads((eleg / "piezas.json").read_text())["huellas"]
+        fila = {"estado": "no-aparece", "visto": h["planear"]}
+        otras = {"xlsx": {"estado": "encontrada", "visto": h["xlsx"]}, "la-sacaron": {"estado": "no-aparece", "visto": "z"}}
+        (eleg / "cobertura.json").write_text(json.dumps(dict(otras, planear=fila)))
+        self.assertIn("no aparecen cuando hacen falta: planear. Pedile", self.correr("auto"))
+        (eleg / "control-aviso").unlink()
+        (eleg / "cobertura.json").write_text(json.dumps(dict(otras, planear=dict(fila, visto="la explicación de antes"))))
+        self.assertEqual(self.correr("auto"), "")
+
     def test_una_sesion_de_prueba_no_lanza_otro_control(self):
-        (self.estado / "control-semanal").write_text("")
         self.correr("auto", PORTERO_CONTROL="1")
         self.correr("auto", PORTERO_OFF="1")
         time.sleep(0.5)
         self.assertEqual(self.llamadas(), [])
 
-    def test_si_nadie_contesta_dice_que_no_se_pudo_medir(self):
+    def test_si_nadie_contesta_dice_que_no_se_pudo_medir_y_no_pisa_lo_anterior(self):
+        self.correr("correr")
+        antes = (self.estado / "control.json").read_text()
         self.assertIn("no se pudo medir", self.correr("correr", PORTERO_CLAUDE=str(self.tmp / "no-existe")))
+        self.assertEqual((self.estado / "control.json").read_text(), antes)
+
+    def test_si_no_pudo_medir_no_insiste_en_cada_sesion(self):
+        nadie = {"PORTERO_CLAUDE": str(self.tmp / "no-existe")}
+        self.correr("auto", **nadie)
+        marca = self.estado / "elegidor" / "control-intento"
+        antes = marca.stat().st_mtime
+        fin = time.time() + 30
+        while (self.estado / "control-corriendo").exists() and time.time() < fin:
+            time.sleep(0.2)
+        self.assertEqual(self.correr("auto", **nadie), "")
+        self.assertEqual(marca.stat().st_mtime, antes)
+        self.assertFalse((self.estado / "control-corriendo").exists(), "no lo relanzó")
+
+    def test_con_pocas_piezas_no_gasta_ni_avisa(self):
+        (self.tmp / "cfg" / "mapa" / "mapa.json").write_text(json.dumps({"skills_personales": [{"nombre": "xlsx", "descripcion": "x"}]}))
+        self.assertIn("casi ninguna", self.correr("correr"))
+        self.assertEqual(self.llamadas(), [])
+        self.assertEqual(self.correr("auto"), "")
+
+    def test_lleva_su_propia_cuenta(self):
+        self.correr("correr")
+        self.assertTrue(list((self.estado / "elegidor").glob("control-2*")))
+        self.assertFalse(list((self.estado / "elegidor").glob("fondo-*")), "la prueba de piezas nuevas y el control no se sacan consultas")
 
 
 if __name__ == "__main__":

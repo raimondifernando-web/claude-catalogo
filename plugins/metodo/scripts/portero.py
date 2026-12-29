@@ -403,12 +403,13 @@ def lanzador_mapa():
 
 
 def armar_mapa():
-    """Corre en un proceso aparte (`portero.py --armar-mapa`): arma el mapa y lo corta si se cuelga, para que no quede dando vueltas."""
+    """Corre en un proceso aparte (`portero.py --armar-mapa`): arma el mapa y lo corta si se cuelga, para que no quede dando vueltas. Dice si anduvo."""
     try:
-        subprocess.run([sys.executable, lanzador_mapa(), "actualizar"], timeout=ESPERA_MAPA, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return subprocess.run([sys.executable, lanzador_mapa(), "actualizar"], timeout=ESPERA_MAPA, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     except subprocess.TimeoutExpired:
         log_error("mapa actualizar: se cortó a los %s s" % ESPERA_MAPA)
+        return False
 
 
 def lanzar_mapa(que="--armar-mapa"):

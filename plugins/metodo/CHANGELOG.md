@@ -1,5 +1,13 @@
 # metodo — qué cambia para vos
 
+## 0.98.2 — 2026-12-29
+**Ninguna skill nueva se da por instalada sin comprobar que Claude la encuentra.** Llega solo con el paquete.
+- **Qué faltaba:** las piezas nuevas ya se probaban solas, pero de fondo: Claude podía decirte «lista» antes de saber el resultado. Y el control semanal nacía apagado y no miraba lo recién instalado.
+- **Al instalar, crear o cambiar una skill o un ayudante,** Claude recibe la regla justo antes: probarlo por su nombre, corregir la explicación si no aparece (dos vueltas como mucho) y decirte «la encuentra: sí, no o no medida». Vale también para las que traés de afuera y las propias de un proyecto. Dice si se encuentra, no si es segura.
+- **El control semanal ahora nace prendido:** unas 20 consultas cortas por semana, del cupo de tu plan. Además te nombra las skills recién instaladas que no aparecen, hasta que se arreglen. Avisa en pantalla, como mucho una vez por día y solo si algo anda mal. Para apagarlo, pedíselo a Claude.
+- **Si Claude va a abrir otro Claude por programa,** antes recibe cómo hacerlo sin riesgo: qué herramientas darle, sin conectores, y decirte antes cuánto gasta.
+- **Dos arreglos de seguridad y de medida:** la prueba de skills podía ejecutar un archivo ajeno si se la corría parada en una carpeta bajada de internet, y daba por buena una pieza que no había podido probar.
+
 ## 0.98.0 — 2026-12-28
 **Claude busca la skill que corresponde antes de empezar, y no arranca sin abrirla.** Llega solo con el paquete.
 - **Qué faltaba:** el aviso anterior sugería por palabras sueltas, y Claude lo leía y seguía de largo.

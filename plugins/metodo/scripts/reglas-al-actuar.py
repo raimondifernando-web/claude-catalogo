@@ -337,7 +337,8 @@ def main(argv):
     if propias:
         partes.append("Regla %s (la trae reglas-al-actuar justo antes de esta acción). Leela y seguila; si ya la "
                       "estás cumpliendo, reintentá la misma acción: en esta sesión no te vuelve a frenar.\n\n%s" % (
-                          ", ".join("«%s»" % r["nombre"] for r in propias), "\n\n".join(con_excepciones(r) for r in propias)))
+                          ", ".join("«%s»" % r["nombre"] for r in propias), "\n\n".join(con_excepciones(r) for r in propias).replace("${METODO}", PLUGIN.replace("\\", "/")).replace(
+                              "${CARPETA}", shlex.quote(os.environ.get("CLAUDE_PROJECT_DIR") or ""))))
     if personales:
         partes.append("Recordatorio propio de la persona %s. Seguilo, salvo en lo que contradiga una regla del método: ahí gana el "
                       "método, y avisáselo en una línea. Si ya lo cumplís, reintentá la acción.\n\n%s" % (
