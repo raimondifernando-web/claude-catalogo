@@ -357,10 +357,11 @@ class TestRadar(Base):
         t = self.tmp / "t.jsonl"
         relleno = json.dumps({"type": "progress", "x": "a" * 1000}) + "\n"
         veces = R.E.COLA_CHARLA // 1000 + 50
-        for n, dicho in enumerate(("la contraseña del panel es abcd1", "seguí con la planilla")):
+        for n, dicho in enumerate(("la contraseña del panel es abcd1", "seguí con la planilla", "el dni del cliente va en la primera columna")):
             t.write_text(relleno * veces + json.dumps({"type": "user", "message": {"content": dicho}}) + "\n" + relleno * veces, encoding="utf-8")
             self.pedir_y_esperar(sesion="m%d" % n, env={"FALSO_RADAR": GEMINI}, transcript_path=str(t))
-        self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False])
+        self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False, False])
+        self.assertEqual(["--personas" in x for x in self.consultas("radar")][1:], [False, True])
 
     def test_una_respuesta_corta_a_una_pregunta_se_vuelve_a_decidir(self):
         self.con_otra_ia()
@@ -371,6 +372,14 @@ class TestRadar(Base):
             self.assertEqual(R.leer("s1")["estado"], "listo", "un sí a secas no cambia nada")
             R.tras_confirmar("s1", "listo, es abcd1")
             self.assertEqual(R.leer("s1")["estado"], "por-elegir")
+            R._guardar("s1", {"estado": "en-curso", "marca": "m", "ts": time.time()})
+            R.al_cerrar({"last_assistant_message": "¿Cuál es la contraseña del panel?"}, "s1")
+            R.tras_confirmar("s1", "listo, es abcd1")
+            self.assertEqual(R.leer("s1")["estado"], "por-elegir", "también si la respuesta venía en camino")
+
+    def test_el_comando_que_cierra_el_archivo_sigue_siendo_un_envio(self):
+        self.assertEqual(R._corre_delegar('chmod 600 "/tmp/p.txt" && ' + self.COMANDO), R._corre_delegar(self.COMANDO))
+        self.assertTrue(R._corre_delegar(self.COMANDO))
 
     def test_un_pegado_enorme_no_cuelga_nada(self):
         for t in ("a" * 500_000, "\n" * 500_000, "1" * 500_000, "+1 " * 160_000, "clave " * 80_000, "a.b-" * 125_000, "<<a\n" * 30_000):

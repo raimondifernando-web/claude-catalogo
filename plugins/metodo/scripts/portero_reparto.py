@@ -48,7 +48,7 @@ CLAVE_DICHA = re.compile(r"(?i)(?:contrase[nñ]a|\bpass|password|clave|token|api
 TOCA_PERSONAS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.\w|(?<!\d)\d{2}[-.]?\d{3}[-.]?\d{3}(?:[-.]?\d)?(?!\d)|(?<!\d)\d{2}-\d{8}-\d(?!\d)|\+\d[\d ()-]{8,20}\d|(?<!\d)\d{2,4}[ -]\d{3,4}-\d{4}(?!\d)|"
                            r"(?i:\b(?:dni|cuit|cuil|domicilios?|tel[eé]fonos?|legajos?|historias? cl[ií]nicas?|sueldos?|datos (?:personales|de (?:los |las |mis )?(?:client|emplead|pacient|person|soci))\w*)\b)")
 
-MUY_LARGA = 64_000_000        # bytes de charla que se leen enteros buscando una clave dicha
+MUY_LARGA = 8_000_000        # bytes de charla que se leen enteros buscando una clave dicha
 
 INSTRUCCION = (
     "Repartís trabajo. Te llega un pedido y decís qué ayudante especialista lo haría mejor y cómo es ese trabajo. Lista completa de ayudantes:\n\n%s\n\n"
@@ -115,15 +115,16 @@ def dicha(texto):
     return bool(CLAVE_DICHA.search(texto) or CONTENIDO_SECRETO.search(texto.encode("utf-8", "replace")))
 
 
-def _dicha_en_el_medio(ruta):
-    """De una charla larga se leen el principio y el final. Antes de proponer otra IA se mira también el resto; si es enorme, cuenta como que hay."""
+def _en_el_medio(ruta):
+    """(claves, personas) en toda la charla: de una larga se habían leído el principio y el final. Si es enorme, cuenta como que hay."""
     try:
         largo = os.path.getsize(ruta) if ruta else 0
     except OSError:
-        return True
-    if largo <= E.COLA_CHARLA:
-        return False
-    return largo > MUY_LARGA or dicha("\n".join(t for _, t in E.leer_charla(ruta, ventana=largo, entera=True)[0]))
+        return True, True
+    if not E.COLA_CHARLA < largo <= MUY_LARGA:
+        return (largo > MUY_LARGA,) * 2
+    toda = E.leer_charla(ruta, ventana=largo, entera=True)[0]
+    return dicha("\n".join(t for _, t in toda)), bool(TOCA_PERSONAS.search("\n".join(t for q, t in toda if q == "Persona")))
 
 
 def entender(texto):
@@ -183,8 +184,12 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
         out.update(ayudante=n, glosa=P.limpiar_glosa(todos[n]))
     if d["fila"] and not d["chico"] and not con_ruteo:
         todo = "\n".join([pedido] + [t for q, t in entera if q == "Persona"] + [t for _, t in entera[-E.MAX_CHARLA:]])
-        d["claves"] = d["claves"] or privado[0] or con_claves("\n".join([pedido] + [t for _, t in entera[-E.MAX_CHARLA:]])) or dicha("\n".join(t for _, t in entera)) or _dicha_en_el_medio(transcript)
+        d["claves"] = d["claves"] or privado[0] or con_claves("\n".join([pedido] + [t for _, t in entera[-E.MAX_CHARLA:]])) or dicha("\n".join(t for _, t in entera))
         d["personas"] = out["personas"] = d["personas"] or privado[1] or bool(TOCA_PERSONAS.search(todo))
+        if not (d["claves"] and d["personas"]) and puede_otra(cwd):          # solo si se podría proponer otra IA
+            claves, personas = _en_el_medio(transcript)
+            d["claves"], d["personas"] = d["claves"] or claves, d["personas"] or personas
+            out["personas"] = d["personas"]
         out["ruteo"] = radar(d, cwd, min(fin - time.time(), TOPE_RADAR))
     return out
 
@@ -315,7 +320,7 @@ def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frena
     except OSError as e:
         P.log_error("reparto: %s" % P.donde(e))
         with contextlib.suppress(OSError):          # no salió: queda como una caída más, que se ve y se vuelve a intentar
-            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta})
+            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo})
     return marca
 
 
@@ -331,7 +336,8 @@ def suelto():
     with F.candado("reparto-" + d["sesion"], espera=5.0) as mio:
         antes = leer(d["sesion"]) if mio else None
         if antes and antes.get("marca") == d["marca"]:
-            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0, vuelta=antes.get("vuelta") or 0))
+            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0, vuelta=antes.get("vuelta") or 0,
+                                       pregunto=antes.get("pregunto") or 0))
 
 
 def esperar(sesion, hasta):
@@ -369,7 +375,7 @@ def linea(d, skills, cwd):
         if r.get("fuente"):
             como += " Para buscar, el radar recomienda: %s." % r["fuente"].replace("Ruteo: ", "", 1)
     else:
-        como = ("Lo hace otra IA, %s: se escribe el pedido en un archivo temporal fuera del repo, que solo lea esta cuenta (chmod 600) y que se borra al terminar, con esta línea, «%s», y se corre, solo y sin nada detrás, python3 \"%s\" %s \"<carpeta del repo>\" \"<archivo del pedido>\" --archivo%s%s."
+        como = ("Lo hace otra IA, %s: se escribe el pedido en un archivo temporal fuera del repo, que solo lea esta cuenta (chmod 600) y que se borra al terminar, con esta línea, «%s», y se corre, en un solo comando y sin nada detrás, chmod 600 \"<archivo del pedido>\" && python3 \"%s\" %s \"<carpeta del repo>\" \"<archivo del pedido>\" --archivo%s%s."
                 % (r["ia"], r["linea"], os.path.join(os.path.dirname(os.path.abspath(__file__)), "delegar.py"), CATEGORIA.get(d["fila"], "desarrollo"),
                    " --ruteo %s/%s/%s%s%s" % (r["ia"], r["modelo"], r["esfuerzo"], "" if d.get("edita") else " --revisar", " --sensible" if d.get("personas") else ""), " --skills " + ",".join(skills) if skills else ""))
         guia = ""
@@ -726,7 +732,7 @@ def al_cerrar(datos, sesion):
     if d and F.es_pregunta(str(datos.get("last_assistant_message") or "").strip()):
         with F.candado("reparto-" + sesion) as mio:
             d = leer(sesion) if mio else None
-            if d and d["estado"] == "listo":
+            if d and d["estado"] in ("listo", "en-curso"):
                 _guardar(sesion, dict(d, pregunto=1))
     elif d:
         sacar(sesion)

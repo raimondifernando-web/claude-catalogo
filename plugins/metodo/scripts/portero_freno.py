@@ -244,25 +244,25 @@ def es(nombre, piezas):
     return next((p for p in piezas if nombre and (p["n"] == nombre or _corto(p["n"]) == _corto(nombre))), None)
 
 
-def elegir_para(datos, sesion, pedido, inicio, solo_skills=False):
+def elegir_para(datos, sesion, pedido, inicio, solo_skills=False, otra=False):
     """La elección sale en un proceso aparte. Si no llega a tiempo, «suelta» es la llave para buscar su respuesta después."""
-    k = adelantar(datos, sesion, pedido, solo_skills)
+    k = adelantar(datos, sesion, pedido, solo_skills, otra)
     descansa = E._salud()["hasta"] > time.time()          # el servicio viene fallando: se consulta igual, pero nadie espera
     r = S.esperar(k, 0 if descansa else inicio + E.ESPERA - E.MARGEN)
     if r and not r.get("en_curso"):
-        return dict(r, id=k[-12:])
+        return dict(r, id=k[-12:], suelta="" if r["ok"] else k)
     # que tarde no es una falla del servicio: eso lo anota la consulta misma, una sola vez, si termina mal
     return {"ok": False, "piezas": [], "motivo": "error" if not r else "descansa" if descansa else "tardo", "ms": int((time.time() - inicio) * 1000),
-            "suelta": k if r else "", "id": k[-12:]}
+            "suelta": k, "id": k[-12:]}
 
 
-def adelantar(datos, sesion, pedido, solo_skills=False):
-    """Lanza la elección sin esperarla, o devuelve la llave de la que ya está en camino para este mismo encargo."""
-    k = S.llave(sesion, ("encargo " if solo_skills else "pedido ") + pedido)
+def adelantar(datos, sesion, pedido, solo_skills=False, otra=False):
+    """Lanza la elección sin esperarla. Solo el mismo encargo a un ayudante comparte respuesta; cada mensaje de la persona es una consulta propia (dos
+    «dale» iguales piden cosas distintas), y también `otra`: la que se busca porque la elegida no abrió."""
+    k = S.llave(sesion, "encargo " + pedido if solo_skills and not otra else "pedido %d %s" % (time.time_ns(), pedido))
     with candado("eleccion-" + k):
         ya = S.leer(k)
-        # un mensaje repetido se vuelve a elegir (la charla cambió); el mismo encargo, no, salvo que haya fallado
-        if not (ya and (ya.get("en_curso") or (solo_skills and ya["ok"]))):
+        if not (ya and (ya.get("en_curso") or ya["ok"])):          # la que falló se consulta de nuevo
             est = P.leer_estado(sesion)
             S.lanzar(k, pedido, cwd=str(datos.get("cwd") or ""), transcript=str(datos.get("transcript_path") or ""), abiertas=est["abiertas"],
                      descartadas=est["descartadas"], rechazadas=est["rechazadas"], solo_skills=solo_skills)
@@ -610,7 +610,7 @@ def reelegir(datos, sesion, quien, pend):
     dichos = [t for q, t in E.leer_charla(charla, bool(quien), True, E.VENTANA_JUEZ)[0] if q == "Persona"] if charla else []
     if pend["cambiada"] or not dichos:
         return False
-    r = elegir_para(datos, sesion, dichos[-1], time.time(), solo_skills=bool(quien))
+    r = elegir_para(datos, sesion, dichos[-1], time.time(), solo_skills=bool(quien), otra=True)
     piezas = [p for p in separar_abiertas("" if quien else sesion, r["piezas"])[1] if not p.get("ajena")]
     anotar(sesion, datos, "elegida-otra" if piezas else "sin-otra", piezas, motivo=r["motivo"], ms=r["ms"])
     actual = leer_pendiente(sesion, quien)
@@ -1034,5 +1034,5 @@ def para_ayudante(datos, sesion, pedido, inicio):
     anotar(sesion, dict(datos, agent_id="x"), "elegida" if r["piezas"] else "ninguna" if r["ok"] else "caido", r["piezas"], motivo=r["motivo"], ms=r["ms"], id=r.get("id"))
     if not r["ok"]:
         salida("PreToolUse", aviso=aviso_caido(sesion, r["motivo"], "Al ayudante se le pidió que elija él."))
-        return None, r.get("suelta") or ""
+        return None, r["suelta"] if r["motivo"] in ("tardo", "descansa") else ""
     return [p for p in r["piezas"] if not p.get("ajena")], ""

@@ -58,6 +58,16 @@ class TestSuelta(Base):
         self.accion()
         self.assertEqual(self.salud(), 0)
 
+    def test_dos_dale_iguales_son_dos_consultas(self):
+        import portero_freno as F
+        with mock.patch.object(F.P, "ESTADO", str(self.estado)), mock.patch.object(F.S, "lanzar"):
+            a, b = (F.adelantar({"cwd": str(self.cwd)}, "s9", "(confirmó)") for _ in range(2))
+            c, d = (F.adelantar({"cwd": str(self.cwd)}, "s9", "armá el tablero", solo_skills=True) for _ in range(2))
+            e = F.adelantar({"cwd": str(self.cwd)}, "s9", "armá el tablero", solo_skills=True, otra=True)
+        self.assertNotEqual(a, b)
+        self.assertEqual(c, d)
+        self.assertNotEqual(c, e, "si la elegida no abrió, se consulta otra vez")
+
     def test_un_dale_no_tira_la_respuesta_que_venia(self):
         self.pedir(env={"FALSO_TARDA": "9"})
         self.pedir("dale")
