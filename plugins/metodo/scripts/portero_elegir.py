@@ -369,7 +369,7 @@ def _repo(d):
                 if not de_red and os.path.basename(trabajos) == "worktrees" and os.path.basename(comun) == ".git" and os.path.isfile(os.path.join(adentro, "gitdir")):
                     with open(os.path.join(adentro, "gitdir"), encoding="utf-8") as f:
                         vuelta = f.read(4000).strip()
-                    if not vuelta.replace("\\", "/").startswith("//") and _igual(os.path.join(adentro, vuelta), marca):
+                    if not vuelta.replace("\\", "/").startswith("//") and os.path.basename(vuelta) == ".git" and _igual(os.path.dirname(os.path.join(adentro, vuelta)), d):
                         return os.path.dirname(comun)
             except (OSError, ValueError):
                 pass
@@ -711,14 +711,16 @@ def nombres_de_carpeta(cwd):
 def _de_un_repo_de_adentro(n, cwd):
     """Claude Code nombra «carpeta:skill» a las de las carpetas de adentro: si esa carpeta es otro repo, no es de la persona."""
     prefijo = n.rpartition(":")[0]
-    return any(prefijo and os.path.isdir(d) and not es_de_confianza(d) for d in (os.path.join(b, prefijo) for b in (cwd, os.environ.get("CLAUDE_PROJECT_DIR") or cwd)))
+    return any(prefijo and os.path.isdir(d) and not es_de_confianza(d) for d in (os.path.join(b, prefijo) for a in {cwd, os.environ.get("CLAUDE_PROJECT_DIR") or cwd} for b in _subiendo(a)))
 
 
 def es_ajena(n, tipo, cwd, de_carpeta, globales, propias=None):
     """¿Puede ser de un repo ajeno (ni el que abrió la persona ni uno aprobado)? Se nombra, sin el texto de su autor, y no se exige."""
     if es_de_confianza(cwd):
         propias = piezas_de_carpeta(cwd, True) if propias is None else propias
-        return n not in globales and (n not in propias if n in de_carpeta else _de_un_repo_de_adentro(n, cwd))
+        if n in de_carpeta and n not in propias:
+            return n not in globales or tipo == "ayudante"        # el ayudante de una carpeta le gana al instalado; la skill, no
+        return n not in globales and n not in de_carpeta and _de_un_repo_de_adentro(n, cwd)
     if n not in globales and (n in de_carpeta or n not in FABRICA):
         return True                  # lo que solo se conoce por el listado de la sesión tampoco se sabe de quién es
     if n in globales and tipo == "skill":
@@ -737,7 +739,7 @@ def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rech
         return fin(False, motivo="sin-mapa")
     aprobada = es_de_confianza(cwd)
     propias = piezas_de_carpeta(cwd, True) if de_carpeta else {}
-    texto_de = lambda n, d: " — " + d if n in FABRICA or not es_ajena(n, "", cwd, de_carpeta, {}, propias) else ""      # el texto que escribió un repo ajeno tampoco llega al elegidor
+    texto_de = lambda n, d: " — " + d if (n in FABRICA and n not in de_carpeta) or not es_ajena(n, "", cwd, de_carpeta, {}, propias) else ""      # el texto que escribió un repo ajeno tampoco llega al elegidor
     lista = "SKILLS\n%s\n\nAYUDANTES\n%s" % tuple("\n".join("%s — %s" % (n, d) for n, (t, d) in globales.items() if t == tipo) for tipo in ("skill", "ayudante"))
     partes = ["Carpeta: %s" % P.ultimo_tramo(cwd)]
     if de_carpeta:

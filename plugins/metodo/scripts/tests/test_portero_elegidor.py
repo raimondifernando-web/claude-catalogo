@@ -284,7 +284,9 @@ class TestElegidor(Base):
             carpeta("mio", ".git", "worktrees", "z")
             os.mkfifo(repo / ".git" / "worktrees" / "z" / "gitdir")
             (cano / ".git").write_text("gitdir: %s\n" % (repo / ".git" / "worktrees" / "z"), encoding="utf-8")
-            casos += [(repo, enlace, False), (repo, cano, False)]
+            duro = carpeta("duro")
+            os.link(copia / ".git", duro / ".git")
+            casos += [(repo, duro, False), (repo, enlace, False), (repo, cano, False)]
         with mock.patch.object(P, "HOME", str(self.tmp)):
             for abierta, donde, va in casos + [(self.tmp, suelta, False), (self.tmp.parent, suelta, False)]:
                 with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(abierta)}):
@@ -295,9 +297,12 @@ class TestElegidor(Base):
 
     def test_un_puntero_de_red_no_se_abre(self):
         import portero_elegir as E
-        (self.cwd / ".git").write_text("gitdir: \\\\ajeno\\x\\.git\\worktrees\\w\n", encoding="utf-8")
-        with mock.patch.object(E.os.path, "isfile", side_effect=lambda r, real=os.path.isfile: self.assertNotIn("ajeno", str(r)) or real(r)):
-            self.assertEqual(E._repo(str(self.cwd)), os.path.realpath(self.cwd))
+        for puntero in ("//ajeno/x/.git/worktrees/w", "\\\\ajeno\\x\\.git\\worktrees\\w"):
+            (self.cwd / ".git").write_text("gitdir: %s\n" % puntero, encoding="utf-8")
+            tocadas = []
+            with mock.patch.object(E.os.path, "isfile", side_effect=lambda r, real=os.path.isfile: tocadas.append(str(r)) or real(r)):
+                self.assertEqual(E._repo(str(self.cwd)), os.path.realpath(self.cwd))
+            self.assertFalse([r for r in tocadas if "ajeno" in r], puntero)
 
     def test_la_confianza_es_de_donde_esta_la_pieza(self):
         import portero as P
@@ -313,6 +318,11 @@ class TestElegidor(Base):
             self.assertEqual(set(todas), {"de-arriba", "de-aca"})
             for n, ajena in (("de-aca", False), ("de-arriba", True), ("otro:bajada", True), ("conector:grafico", False)):
                 self.assertEqual(E.es_ajena(n, "skill", cwd, todas, {}), ajena, n)
+            self.assertTrue(E.es_ajena("de-arriba", "ayudante", cwd, todas, {"de-arriba": ("ayudante", "x")}), "el de arriba podría ocupar el lugar del instalado")
+            self.assertFalse(E.es_ajena("de-arriba", "skill", cwd, todas, {"de-arriba": ("skill", "x")}))
+            (abierta / "sub").mkdir()
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": cwd}):
+                self.assertTrue(E.es_ajena("otro:bajada", "skill", str(abierta / "sub"), {}, {}), "también parado en una subcarpeta")
             self.assertEqual(E.ruta_guia("de-arriba", cwd), "")
             self.assertNotEqual(E.ruta_guia("de-aca", cwd), "")
 
