@@ -15,6 +15,9 @@ CONTROL = SCRIPTS / "portero_control.py"
 FALSO = r'''
 import json, os, sys
 q = sys.stdin.buffer.read().decode("utf-8")
+if open(sys.argv[sys.argv.index("--system-prompt-file") + 1], encoding="utf-8").read().startswith("Repartís trabajo"):
+    open(os.environ["FALSO_LOG"] + ".reparto", "a").write("x\n")
+    print(json.dumps({"is_error": False, "result": json.dumps({"trabajo": "gracias" not in q, "ayudante": "planner", "fila": "planear"})})); sys.exit(0)
 open(os.environ["FALSO_LOG"], "a").write(json.dumps(sys.argv) + "\n")
 print(json.dumps({"is_error": False, "result": json.dumps({"trabajo": True, "partes": [{"pide": "x", "pieza": "xlsx"}]})}))
 '''
@@ -63,6 +66,56 @@ class TestControl(unittest.TestCase):
         d = json.loads((self.estado / "control.json").read_text())
         (self.estado / "control.json").write_text(json.dumps(dict(d, bien=8, medidos=8, mal=[])))
         self.assertIn("6 de 10", self.correr("auto"), "avisa aunque elegir haya dado bien")
+
+    def con_ayudantes(self):
+        f = self.tmp / "cfg" / "mapa" / "mapa.json"
+        m = json.loads(f.read_text())
+        m["agentes"] = [{"nombre": n, "descripcion": n} for n in ("planner", "critic", "code-reviewer", "python-pro", "sql-pro", "data-analyst", "technical-writer")]
+        f.write_text(json.dumps(m))
+
+    def test_mide_el_ayudante_y_la_clase_de_trabajo_y_avisa_si_baja(self):
+        self.con_ayudantes()
+        hoy = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+        filas = [{"evento": "reparto-delegado", "con_ayudante": "si", "con_modelo": "si", "con_esfuerzo": "no-medido"}] * 4 + [
+            {"evento": "reparto-en-sesion", "con_ayudante": "no", "con_modelo": "no-medido", "con_esfuerzo": "no-medido"}] * 6
+        (self.estado / "elegidor.jsonl").write_text("".join(json.dumps(dict(f, piezas=[], fecha=hoy)) + "\n" for f in filas))
+        out = self.correr("correr")
+        self.assertRegex(out, r"acertó el ayudante en 1 de \d+ y la clase de trabajo en \d de \d+, por debajo del 80 %")
+        self.assertIn("De 10 trabajos de esa semana, 4 se delegaron. Se trabajó con lo elegido: ayudante 4 de 10, modelo 4 de 4, esfuerzo no medido; ayudante por debajo del 50 %", out)
+        self.assertFalse(list((self.estado / "elegidor").glob("reparto-2*")), "no gasta el tope de las sesiones")
+        d = json.loads((self.estado / "control.json").read_text())
+        (self.estado / "control.json").write_text(json.dumps(dict(d, bien=8, medidos=8, mal=[])))
+        self.assertIn("acertó el ayudante", self.correr("auto"))
+        (self.estado / "elegidor" / "control-aviso").unlink()
+        (self.estado / "control.json").write_text(json.dumps(dict(d, bien=8, medidos=8, mal=[], reparto={"de": 10, "ayudante": 10, "fila": 10, "mal": []})))
+        self.assertIn("ayudante por debajo del 50 %", self.correr("auto"), "elegir bien no alcanza: avisa si después no se usa")
+        (self.estado / "elegidor" / "control-aviso").unlink()
+        (self.estado / "control.json").write_text(json.dumps(dict(d, bien=8, medidos=8, mal=[], reparto={}, trabajos={})))
+        self.assertIn("no se midió", self.correr("ver"))
+
+    def test_apagado_el_reparto_no_se_mide(self):
+        self.con_ayudantes()
+        self.assertNotIn("ayudante", self.correr("correr", PORTERO_REPARTO_OFF="1"))
+        self.assertFalse((self.tmp / "log.reparto").exists())
+
+    def test_la_medida_completa(self):
+        self.con_ayudantes()
+        ped = self.tmp / "ped.json"
+        ped.write_text(json.dumps([{"pedido": "armá el plan", "ayudantes": ["planner"], "filas": ["planear"]}, {"pedido": "muchas gracias", "ayudantes": [""], "filas": [""], "charla": True},
+                                   {"pedido": "escribí el programa", "ayudantes": ["python-pro"], "filas": ["implementar"]}]), encoding="utf-8")
+        out = self.correr("medir", str(ped))
+        self.assertIn("ayudante correcto 2 de 3 · clase de trabajo correcta 2 de 3 · la elección de la skill contestó en 3 de 3", out)
+        self.assertFalse(list((self.estado / "pendientes").glob("medida-*")), "no deja nada atrás")
+        self.assertIn("todavía no se corrió", self.correr("ver"))
+
+    def test_los_pedidos_del_reparto_estan_bien_armados(self):
+        ped = json.loads((SCRIPTS / "portero-pedidos-reparto.json").read_text(encoding="utf-8"))
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_reparto as R
+        self.assertGreaterEqual(len(ped), 30)
+        self.assertEqual(sum(bool(p.get("semanal")) for p in ped), 12)
+        for p in ped:
+            self.assertTrue(p["ayudantes"] and set(p["filas"]) <= set(R.FILAS) | {""}, p["pedido"])
 
     def test_apagado_no_hace_nada(self):
         for a in ("control-semanal-apagado", "elegidor-apagado", "apagado"):

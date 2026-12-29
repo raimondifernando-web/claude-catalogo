@@ -9,6 +9,8 @@ Qué hace:
      con su nombre (portero_freno.py). Leer y buscar no se frena. Salida: la skill metodo:no-corresponde con motivo y razón; otra llamada al
      modelo barato decide si es cierta, y queda anotada.
   3. Lo mismo para el encargo de cada ayudante (PreToolUse de Agent|Task + SubagentStart + SubagentStop).
+  4. A la vez y por separado, elige qué ayudante es del oficio y qué clase de trabajo es; con eso el radar dice IA, modelo y esfuerzo
+     (portero_reparto.py). Si la sesión se pone a hacerlo ella, se frena una sola vez por pedido. Si esto falla, lo demás sigue igual.
 Si el elegidor falla o está apagado, el mensaje sigue con el aviso de antes, sin IA: cruza las palabras del pedido con un índice y una
 tabla de tipos de trabajo (OFICIOS) e imprime UNA línea consultiva (hasta 800 caracteres). La caída se avisa en pantalla.
 No le preguntan al elegidor: "/comando", confirmaciones (sí/ok/dale…), saludos y charla corta, avisos del sistema.
@@ -21,7 +23,7 @@ elegidor.jsonl (qué se eligió y qué pasó), registro.jsonl (el aviso por pala
 
 Disparador: automático (UserPromptSubmit; PreToolUse; PostToolUse y PostToolUseFailure de Skill|Agent|Task; PostToolUse de Read (con una pieza pendiente); SubagentStart; Stop y SubagentStop).
 Apagado: PORTERO_OFF=1 o ~/.claude/state/portero/apagado (todo) · PORTERO_ELEGIDOR_OFF=1 o ~/.claude/state/portero/elegidor-apagado (queda
-el aviso por palabras, sin IA ni frenos).
+el aviso por palabras, sin IA ni frenos) · PORTERO_REPARTO_OFF=1 o ~/.claude/state/portero/reparto-apagado (solo lo de 4).
 Probar: echo '{"prompt":"armame un Excel de gastos del mes","session_id":"x","cwd":"/tmp"}' | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/portero.py"
 Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero*.py" (desde la raíz del repo)
 """
@@ -654,10 +656,10 @@ def leer_estado(sesion):
         with open(os.path.join(ESTADO, "%s.json" % sesion), encoding="utf-8") as f:
             e = json.load(f)
         vistas = {str(k): int(v) for k, v in dict(e.get("vistas") or {}).items()}
-        return dict({"vistas": vistas, "hueco": bool(e.get("hueco")), "resuelto": bool(e.get("resuelto"))},
+        return dict({"vistas": vistas, "hueco": bool(e.get("hueco")), "resuelto": bool(e.get("resuelto")), "fila": str(e.get("fila") or "")},
                     **{k: [str(x) for x in e.get(k) or []] for k in LISTAS_ESTADO})
     except Exception:
-        return dict({"vistas": {}, "hueco": False, "resuelto": False}, **{k: [] for k in LISTAS_ESTADO})
+        return dict({"vistas": {}, "hueco": False, "resuelto": False, "fila": ""}, **{k: [] for k in LISTAS_ESTADO})
 
 
 def limpiar_estados():
@@ -866,9 +868,9 @@ def mensaje_con_elegidor(datos, sesion, prompt, inicio):
         return F.comando(sesion, p)
     toks = re.findall(r"[a-z0-9]+", _normalizar_local(p[:2000]))
     if es_confirmacion(p[:2000]) and toks[0] == "no":
-        return F.sacar_pendiente(sesion)
+        return F.olvidar(sesion)
     if not toks or es_confirmacion(p[:2000]) or es_charla(p) or (len(toks) < MIN_PALABRAS and len(p) < MIN_PEDIDO and not set(toks) & VERBOS_TAREA):
-        return F.esperar_a_que_trabaje(sesion)
+        return F.esperar_a_que_trabaje(sesion, p)
     F.aviso_de_nuevas()
     tarea = solo_la_tarea(p) or p[:1500]
     bien, dato = F.mensaje(datos, sesion, tarea, inicio)

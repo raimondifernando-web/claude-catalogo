@@ -267,10 +267,10 @@ def puede_abrir_skills(cwd, tipo):
 
 # ---------------------------------------------------------------- la charla
 
-def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0):
+def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0, entera=False):
     """(últimos mensajes [(quién, texto)], lo que esta sesión puede abrir {"skill": nombres, "ayudante": nombres}, {nombre: explicación} del listado).
     Lee solo el principio (ahí está el listado) y la cola del archivo. `de_ayudante`: es su propia conversación, donde todo viene marcado como
-    aparte. `hasta_el_pedido`: el recorte conserva el último mensaje de la persona, por más que Claude haya escrito después."""
+    aparte. `hasta_el_pedido`: el recorte conserva el último mensaje de la persona, por más que Claude haya escrito después. `entera`: todo lo leído y sin recortar, para mirarlo acá y no para mandarlo."""
     ventana = ventana or COLA_CHARLA
     charla, nombres, listado = [], {"skill": set(), "ayudante": set()}, {}
     try:
@@ -316,7 +316,7 @@ def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0):
         i = max([i for i, (q, _) in enumerate(charla) if q == "Persona"] or [-1])
         charla = charla[max(0, i - 4):i + 1] + charla[max(i + 1, len(charla) - 3):] if i >= 0 else []
         return [(q, _recortar(t)) for q, t in charla], nombres, listado
-    return [(q, _recortar(t)) for q, t in charla[-MAX_CHARLA:]], nombres, listado
+    return charla if entera else [(q, _recortar(t)) for q, t in charla[-MAX_CHARLA:]], nombres, listado
 
 
 def _recortar(t):
@@ -489,12 +489,12 @@ def _cortar(p):
         pass
 
 
-def preguntar(instruccion, pedido, segundos, cwd=""):
+def preguntar(instruccion, pedido, segundos, cwd="", cuenta=""):
     """(texto, "") o (None, motivo). El motivo es una palabra fija: nunca lleva texto del pedido ni de la respuesta."""
     exe = programa_claude(cwd)
     if not exe:
         return None, "sin-programa"
-    if not _queda_hoy():
+    if not _queda_hoy(cuenta or CUENTA):
         return None, "tope-del-dia"
     base = os.path.join(P.ESTADO, "elegidor")
     archivos = {}
@@ -544,14 +544,14 @@ def preguntar(instruccion, pedido, segundos, cwd=""):
         return None, "error"
 
 
-def _queda_hoy():
+def _queda_hoy(cuenta):
     """Un byte por consulta. Es un seguro contra algo que se quede dando vueltas, no un límite al uso."""
-    ruta = os.path.join(P.ESTADO, "elegidor", CUENTA + time.strftime("%Y%m%d"))
+    ruta = os.path.join(P.ESTADO, "elegidor", cuenta + time.strftime("%Y%m%d"))
     try:
         if os.path.getsize(ruta) >= CONSULTAS_POR_DIA:
             return False
     except OSError:
-        for r in glob.glob(os.path.join(glob.escape(os.path.dirname(ruta)), CUENTA + "*")):
+        for r in glob.glob(os.path.join(glob.escape(os.path.dirname(ruta)), cuenta + "*")):
             with contextlib.suppress(OSError):
                 os.unlink(r)
     try:

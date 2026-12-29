@@ -111,11 +111,12 @@ def candado(nombre, espera=1.0):
                     os.unlink(ruta)
 
 
-def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None):
+def anotar(sesion, datos, evento, piezas=(), motivo="", ms=None, **mas):
     fila = {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"), "sesion": sesion, "carpeta": P.ultimo_tramo(str(datos.get("cwd") or "")),
             "evento": evento, "piezas": [p["n"] for p in piezas], "motivo": motivo, "ayudante": bool(datos.get("agent_id"))}
     if ms is not None:
         fila["ms"] = ms
+    fila.update({k: v for k, v in mas.items() if v})
     P.anexar(os.path.join(P.ESTADO, "elegidor.jsonl"), json.dumps(fila, ensure_ascii=False) + "\n")
 
 
@@ -124,11 +125,29 @@ def recordar(sesion, **cambios):
     with candado("estado-" + sesion):
         est = P.leer_estado(sesion)
         for k, v in cambios.items():
-            if k == "resuelto":
-                est[k] = bool(v)
+            if k in ("resuelto", "fila"):
+                est[k] = v if k == "fila" else bool(v)
             elif v and v not in est[k]:
                 est[k] = (est[k] + [v])[-40:]
         P.guardar_estado(sesion, est)
+
+
+# ---------------------------------------------------------------- el reparto (qué ayudante y qué IA): portero_reparto.py
+
+def reparto(hacer, si_no=None):
+    """Lo que pase ahí adentro nunca toca la elección de la skill ni traba a la persona."""
+    try:
+        import portero_reparto as R
+        return si_no if R.apagado() else hacer(R)
+    except Exception as e:
+        P.log_error("reparto: %s" % P.donde(e))
+        return si_no
+
+
+def olvidar(sesion):
+    """La persona dijo que no, o eligió ella: no queda nada pendiente."""
+    sacar_pendiente(sesion)
+    reparto(lambda R: R.sacar(sesion))
 
 
 # ---------------------------------------------------------------- textos (hechos, no órdenes del sistema)
@@ -223,9 +242,10 @@ def elegir_para(datos, sesion, pedido, inicio, solo_skills=False):
                     descartadas=est["descartadas"], rechazadas=est["rechazadas"], solo_skills=solo_skills, inicio=inicio)
 
 
-def esperar_a_que_trabaje(sesion):
+def esperar_a_que_trabaje(sesion, texto=""):
     """Confirmación, charla o mensaje muy corto: no se le pregunta al elegidor. Lo pendiente sigue; si no hay nada pendiente y el tema no
     quedó resuelto, se elige recién si Claude se pone a trabajar."""
+    reparto(lambda R: R.tras_confirmar(sesion, texto))
     pend = leer_pendiente(sesion)
     if (pend and not pend["caida"]) or (not pend and P.leer_estado(sesion)["resuelto"]):
         return                 # la de una caída se regraba como común: un «gracias» no es el pedido que faltó elegir
@@ -237,7 +257,7 @@ ES_COMANDO = re.compile(r"/([\w:.\-]{1,64})(?=\s|$)")       # «/Users/…/a.csv
 
 def comando(sesion, prompt):
     """«/skill …» escrito por la persona: ya eligió ella."""
-    sacar_pendiente(sesion)
+    olvidar(sesion)
     m = ES_COMANDO.match(prompt)
     if m and P.seguro(m.group(1)):
         recordar(sesion, abiertas=m.group(1), resuelto=True)
@@ -245,7 +265,15 @@ def comando(sesion, prompt):
 
 def mensaje(datos, sesion, pedido, inicio):
     """Elige y anota. Devuelve False si el elegidor no contestó: el que llama da el aviso de siempre."""
+    reparto(lambda R: R.al_mensaje(datos, sesion, pedido))        # sale antes, para que las dos elecciones corran a la vez
     r = elegir_para(datos, sesion, pedido, inicio)
+    try:
+        return _mensaje(datos, sesion, r)
+    finally:
+        reparto(lambda R: R.con_la_skill(datos, sesion, r, inicio))
+
+
+def _mensaje(datos, sesion, r):
     antes = leer_pendiente(sesion)
     if r["ok"] and not r["piezas"] and antes and antes["pregunto"] and antes["piezas"]:
         antes["pregunto"] = 0       # esto le contesta a la pregunta que hizo Claude: el pedido es el mismo y la pieza sigue faltando
@@ -556,6 +584,12 @@ def negar(motivo):
     return True
 
 
+def sumar_al_freno(texto):
+    h = _DICHO.get("hookSpecificOutput") or {}
+    if h.get("permissionDecisionReason"):
+        h["permissionDecisionReason"] += " Además: " + texto
+
+
 def transcripcion(datos, quien):
     """La conversación donde está el pedido: la de la sesión, o la del ayudante si el que actúa es uno."""
     t = str(datos.get("transcript_path") or "")
@@ -643,6 +677,11 @@ def _la_encarga(corto, encargo):
     return False
 
 
+def _le_da_la_guia(ruta, encargo):
+    i = encargo.find(ruta) if ruta else -1
+    return i >= 0 and not re.search(r"(?i)\b(?:no|sin|nunca|not|without|ignor\w+)\b[^.\n]{0,40}$", encargo[max(0, i - 60):i])
+
+
 def delegadas(ti, piezas, cwd):
     """Las que este encargo resuelve: el ayudante elegido, o una skill que se le nombra como instrucción a uno que puede abrirla. A uno que solo busca
     no se le puede pasar el trabajo, y «buscá los archivos xlsx» no es pedirle que abra la skill xlsx."""
@@ -653,13 +692,25 @@ def delegadas(ti, piezas, cwd):
         dichas = [p for p in piezas if p["t"] == "skill" and _la_encarga(_corto(p["n"]), encargo)]
         if dichas and P.seguro_carga_skills(P.cargar_indice() or {"piezas": []}, tipo, cwd):
             out += dichas
+        out += [p for p in piezas if p["t"] == "skill" and p not in out and _le_da_la_guia(E.ruta_guia(p["n"], cwd), encargo)]     # el que no abre skills la lee
     return out
+
+
+def las_lleva_el_comando(nombre, ti, piezas):
+    van = reparto(lambda R: R.skills_del_comando(nombre, ti), []) or []
+    return [p for p in piezas if p["t"] == "skill" and any(_corto(v) == _corto(p["n"]) for v in van)]
 
 
 def antes_de_actuar(datos, sesion, inicio):
     """PreToolUse. True si frenó (y ya imprimió por qué)."""
     quien, nombre = str(datos.get("agent_id") or ""), str(datos.get("tool_name") or "")
     ti = datos.get("tool_input") if isinstance(datos.get("tool_input"), dict) else {}
+    hay = not quien and reparto(lambda R: R.antes(datos, sesion, nombre, ti), False)
+    freno = _antes_de_actuar(datos, sesion, inicio, quien, nombre, ti)
+    return reparto(lambda R: R.despues(datos, sesion, nombre, ti, inicio, freno), freno) if hay else freno
+
+
+def _antes_de_actuar(datos, sesion, inicio, quien, nombre, ti):
     pend = leer_pendiente(sesion, quien)
     if not pend:
         return False
@@ -695,6 +746,8 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
     if nombre in ("Agent", "Task"):
         if delegadas(ti, pend["piezas"], str(datos.get("cwd") or "")):
             return False       # delega en la elegida, o le pasa la elegida al ayudante: lo cierra después_de cuando el encargo sale
+    if las_lleva_el_comando(nombre, ti, pend["piezas"]) or (not quien and reparto(lambda R: R.es_el_pedido(sesion, nombre, ti), False)):
+        return False           # va con delegar.py --skills a la otra IA (la cierra despues_de, si el comando salió bien), o se está escribiendo ese pedido
     ahora = time.time()
     if abs(ahora - pend["ult"]) > JUNTAS:        # abs: si el reloj retrocede, el tope sigue contando
         if pend["frenos"] >= MAX_FRENOS:
@@ -718,6 +771,8 @@ LEELA = ("La skill %s no abrió porque corre un comando al abrirse y acá no est
 def despues_de(datos, sesion):
     with candado("pendiente-%s-%s" % (sesion, str(datos.get("agent_id") or ""))):
         _despues_de(datos, sesion)
+    if not datos.get("agent_id") and datos.get("hook_event_name") == "PostToolUse" and isinstance(datos.get("tool_input"), dict):
+        reparto(lambda R: R.tras_el_comando(datos, sesion, str(datos.get("tool_name") or ""), datos["tool_input"]))
 
 
 def _despues_de(datos, sesion):
@@ -808,8 +863,9 @@ def _despues_de(datos, sesion):
         elif pend and _corto(abrio) not in P.RITUALES:
             sacar_pendiente(sesion, quien)       # no se había elegido todavía y Claude abrió una sola: alcanza
             recordar(sesion, resuelto=True)
-    elif nombre in ("Agent", "Task") and piezas and not fallo:
-        cuales = delegadas(ti, piezas, str(datos.get("cwd") or ""))
+    elif nombre in ("Agent", "Task", "Bash", "PowerShell") and piezas and not fallo:
+        cuales = delegadas(ti, piezas, str(datos.get("cwd") or "")) if nombre in ("Agent", "Task") else (
+            las_lleva_el_comando(nombre, ti, piezas) if reparto(lambda R: R.salio(ti), False) else [])
         if cuales:
             menos("delegada", cuales)
 
@@ -821,6 +877,8 @@ def al_cerrar(datos, sesion, inicio):
     quien = str(datos.get("agent_id") or "")
     if datos.get("hook_event_name") == "SubagentStop" and not quien:
         return                 # un ayudante interno de Claude Code: no es el cierre de la sesión
+    if not quien:
+        reparto(lambda R: R.al_cerrar(datos, sesion))
     pend = leer_pendiente(sesion, quien)
     if not pend:
         return
