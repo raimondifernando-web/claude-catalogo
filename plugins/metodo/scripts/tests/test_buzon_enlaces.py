@@ -1,4 +1,4 @@
-"""Tests del buzón contra enlaces simbólicos que llegan por el repositorio. Solo biblioteca estándar + git, sin red real.
+"""Tests del buzón contra lo que llega por el repositorio (enlaces, filtros, ganchos, .gitignore) y lo que no debe salir. Solo biblioteca estándar + git, sin red real.
 
 Disparador: encadenado — lo corre `scripts/controles.sh` con el resto de las pruebas del paquete.
 
@@ -7,6 +7,7 @@ Los enlaces se arman con `git update-index --cacheinfo`: no hace falta que el di
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -16,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_buzon  # noqa: E402
 from test_buzon import git  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # para importar buzon
 PRIVADO = "contenido-privado-de-esta-computadora"
 HAY_ENLACES = os.name != "nt"  # en Windows git ya baja los enlaces como texto y crear uno real pide permisos
 
@@ -297,6 +299,185 @@ class TestTextoAjeno(BaseEnlaces):
                        "Clave: usá el llavero de la computadora"):
             codigo, salida, _ = self.correr("cliente", "armar", "--tema", "ok", entrada=cuerpo)
             self.assertEqual(codigo, 0, "frenó de más: {!r}\n{}".format(cuerpo, salida))
+
+
+class TestLoQueLlegaNoEjecutaNiTraba(BaseEnlaces):
+    def subir_archivos(self, archivos, ejecutables=False):
+        clon = self.clones["acompanante"]
+        git(clon, "pull", "-q", "--rebase", "origin", "main")
+        for ruta, texto in archivos.items():
+            (clon / ruta).parent.mkdir(parents=True, exist_ok=True)
+            (clon / ruta).write_bytes(texto.encode("utf-8"))
+            (clon / ruta).chmod(0o755 if ejecutables else 0o644)
+            git(clon, "add", "-f", "--", ruta)
+            if ejecutables:
+                git(clon, "update-index", "--chmod=+x", "--", ruta)
+        git(clon, "commit", "-q", "-m", "a mano")
+        git(clon, "push", "-q", "origin", "HEAD:main")
+
+    def config_global(self, **claves):
+        """La configuración de git que la persona ya tenía en su computadora."""
+        ruta = self.tmp / "gitconfig"
+        for clave, valor in claves.items():
+            subprocess.run(["git", "config", "-f", str(ruta), clave.replace("__", "."), valor], check=True)
+        return {"GIT_CONFIG_GLOBAL": str(ruta)}
+
+    def vuelta_completa(self, env):
+        self.mandar("acompanante", "Paso", "hacé esto")
+        codigo, salida, error = self.correr("cliente", "revisar", "--json", env_extra=env)
+        self.assertEqual(codigo, 0, salida + error)
+        m = json.loads(salida)["mensajes"][0]
+        self.assertEqual(m["texto"].strip(), "hacé esto")
+        for args, entrada in ((("armar", "--tema", "vuelta"), "gracias"), (("subir",), None),
+                              (("hecho", m["nombre"], "--resultado", "Hecho"), None),
+                              (("configurar", "--carpeta", str(self.clones["cliente"]), "--yo", "cliente"), None)):
+            codigo, salida, error = self.correr("cliente", *args, entrada=entrada, env_extra=env)
+            self.assertEqual(codigo, 0, "{}: {}{}".format(args[0], salida, error))
+        self.assertEqual(len(self.revisar("acompanante")["mensajes"]), 1)
+        self.assertTrue((self.clones["acompanante"] / "hecho" / m["nombre"]).is_file())
+
+    def test_gitattributes_no_prende_un_filtro_de_la_computadora(self):
+        for nombre, atributos in (("directo", {".gitattributes": "* filter=x\n"}),
+                                  ("con macro", {".gitattributes": "[attr]m filter=x\n* m\n"}),
+                                  ("adentro", {"para-cliente/.gitattributes": "* filter=x\n",
+                                               "hecho/.gitattributes": "* filter=x\n"})):
+            with self.subTest(nombre):
+                self.doCleanups()
+                self.setUp()
+                marca = self.tmp / "filtro-corrio"
+                orden = "sh -c 'touch \"{}\"; cat'".format(marca.as_posix())
+                env = self.config_global(filter__x__smudge=orden, filter__x__clean=orden)
+                self.configurar_los_dos()
+                self.subir_archivos(atributos)
+                self.vuelta_completa(env)
+                self.assertFalse(marca.exists(), "corrió un filtro")
+
+    def test_hookspath_relativo_no_toma_programas_del_buzon(self):
+        marca = self.tmp / "gancho-corrio"
+        gancho = "#!/bin/sh\ntouch '{}'\n".format(marca.as_posix())
+        env = self.config_global(core__hooksPath=".ganchos")
+        self.configurar_los_dos()
+        self.subir_archivos({".ganchos/" + n: gancho for n in (
+            "pre-commit", "commit-msg", "post-commit", "post-checkout", "post-merge", "pre-rebase", "pre-push",
+            "reference-transaction", "post-index-change")}, ejecutables=True)
+        self.vuelta_completa(env)
+        self.assertFalse(marca.exists(), "corrió un programa que llegó por el repositorio")
+        gancho_local = git(self.clones["cliente"], "config", "--local", "core.hooksPath").strip().lower()
+        self.assertIn(gancho_local, ("/dev/null", "nul"), "un «git pull» a mano tampoco los corre")
+
+    def test_un_clon_sin_archivos_se_estrena_protegido(self):
+        """El clonado a mano de la skill: --no-checkout, y los archivos salen en «configurar»."""
+        marca = self.tmp / "corrio"
+        env = self.config_global(filter__x__smudge="sh -c 'touch \"{}\"; cat'".format(marca.as_posix()),
+                                 core__hooksPath=".ganchos")
+        self.configurar_los_dos()
+        self.mandar("acompanante", "Paso", "hacé esto")
+        self.subir_archivos({".gitattributes": "* filter=x\n"})
+        self.subir_archivos({".ganchos/post-checkout": "#!/bin/sh\ntouch '{}'\n".format(marca.as_posix())}, ejecutables=True)
+        nuevo = self.tmp / "clon nuevo"
+        subprocess.run(["git", "clone", "-q", "--no-checkout", "-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null",
+                        "-c", "core.autocrlf=false", str(self.bare), str(nuevo)], check=True, env=dict(os.environ, **env))
+        git(nuevo, "config", "user.name", "Prueba")
+        git(nuevo, "config", "user.email", "prueba@ejemplo.invalid")
+        codigo, salida, error = self.correr("cliente", "configurar", "--carpeta", str(nuevo), "--yo", "cliente", env_extra=env)
+        self.assertEqual(codigo, 0, salida + error)
+        self.assertFalse(marca.exists(), "corrió algo que llegó por el repositorio")
+        self.assertEqual(len(self.revisar("cliente")["mensajes"]), 1)
+        self.assertEqual(git(nuevo, "status", "--porcelain").strip(), "")
+        os.remove(str(nuevo / ".git" / "index"))  # vuelto a clonar en la misma carpeta, sin volver a configurar
+        for archivo in (nuevo / "para-cliente").glob("*.md"):
+            archivo.unlink()
+        self.assertEqual(len(self.revisar("cliente")["mensajes"]), 1, "«revisar» no dice que no hay nada")
+
+    def test_un_gitignore_que_llega_no_traba_la_subida(self):
+        self.configurar_los_dos()
+        self.subir_archivos({".gitignore": "*\n"})
+        self.vuelta_completa({})
+
+
+class TestLoQueNoDebeSalir(BaseEnlaces):
+    def test_claves_entre_comillas_o_con_nombre_compuesto_frenan(self):
+        self.configurar_los_dos()
+        valor = "a1B2" * 5
+        falsas = ('"pass' + 'word": "hunter2valor"', "access_" + "token: " + valor, '"access_' + 'token": "' + valor + '"',
+                  "META_ACCESS_" + "TOKEN: " + "abcdefgh" * 3, "refresh_" + "token: `" + "abcdefgh" * 2 + "`",
+                  '{\\"api_' + 'key\\": \\"' + valor + '\\"}', '"to' + 'ken": "' + valor + '"',
+                  "DB_PASS" + "WORD: " + valor, '"smtp_pass' + 'word": "x1"', "dbPass" + "word: x1",
+                  "GITHUB_TO" + "KEN: " + valor, "WEBHOOK_SEC" + "RET: " + valor, "\u201cpass" + "word\u201d: \u201cx1\u201d")
+        for falsa in falsas:
+            codigo, salida, _ = self.correr("cliente", "armar", "--tema", "ayuda", entrada="usá " + falsa)
+            self.assertEqual(codigo, 3, falsa[:14])
+            self.assertNotIn(valor, salida)
+
+    def test_hablar_de_claves_sigue_pasando(self):
+        self.configurar_los_dos()
+        for cuerpo in ('El campo "password" es obligatorio', "access_token: vencido", "Falta el access token: pedilo",
+                       '"api_key": <la tuya>', "El client_secret está en el llavero", "apiKey: process.env.OPENAI_API_KEY",
+                       "primary_key: columna_identificador"):
+            codigo, salida, _ = self.correr("cliente", "armar", "--tema", "ok", entrada=cuerpo)
+            self.assertEqual(codigo, 0, "frenó de más: {!r}\n{}".format(cuerpo, salida))
+
+    def test_cuerpo_archivo_comun_anda(self):
+        self.configurar_los_dos()
+        cuerpo = self.tmp / "cuerpo.md"
+        cuerpo.write_text("hola desde un archivo", encoding="utf-8")
+        self.assertIn("hola desde un archivo", self.ok("cliente", "armar", "--tema", "a", "--cuerpo-archivo", str(cuerpo)))
+
+    @unittest.skipUnless(HAY_ENLACES, "crear un enlace en Windows pide permisos")
+    def test_cuerpo_archivo_no_sigue_enlaces(self):
+        self.configurar_los_dos()
+        suelto = self.tmp / "respuesta.md"
+        suelto.symlink_to(self.secreto)
+        carpeta_enlace = self.clones["cliente"] / "notas"  # copia vieja: una carpeta del buzón que es un enlace
+        carpeta_enlace.symlink_to(self.afuera)
+        for ruta in (suelto, carpeta_enlace / "privado.md"):
+            codigo, salida, error = self.correr("cliente", "armar", "--tema", "a", "--cuerpo-archivo", str(ruta))
+            self.assertEqual(codigo, 3, salida + error)
+            self.assertNotIn(PRIVADO, salida + error)
+        atajo = self.tmp / "atajo"  # un atajo de la persona, afuera del buzón, sigue andando
+        atajo.symlink_to(self.afuera)
+        self.assertIn(PRIVADO, self.ok("cliente", "armar", "--tema", "a", "--cuerpo-archivo", str(atajo / "privado.md")))
+
+
+@unittest.skipUnless(HAY_ENLACES, "al-dia.sh es el instalador de Mac y Linux")
+class TestClonadoDelInstalador(BaseEnlaces):
+    def test_al_dia_baja_el_buzon_sin_enlaces_filtros_ni_ganchos(self):
+        script = (test_buzon.PLUGIN / "scripts" / "al-dia.sh").read_text(encoding="utf-8")
+        bloque = re.search(r'^  \[ -d "\$BD/\.git" \] \|\|.*?^  fi\n', script, re.M | re.S).group(0)
+        import buzon
+        self.assertIn(buzon.ATRIBUTOS, bloque, "el instalador y el buzón apagan lo mismo")
+        self.configurar_los_dos()
+        self.mandar("acompanante", "Paso", "hacé esto")
+        self.subir_enlace("para-cliente/aviso.md", self.secreto)
+        marca = self.tmp / "corrio"
+        ganchos = self.tmp / "gitconfig"
+        for clave, valor in (("url.{}.insteadOf".format(self.bare), "https://github.com/acme/buzon.git"),
+                             ("filter.x.smudge", "sh -c 'touch \"{}\"; cat'".format(marca)),
+                             ("core.hooksPath", ".ganchos")):
+            subprocess.run(["git", "config", "-f", str(ganchos), clave, valor], check=True)
+        clon = self.clones["acompanante"]
+        git(clon, "pull", "-q", "--rebase", "origin", "main")
+        (clon / ".ganchos").mkdir()
+        (clon / ".ganchos" / "post-checkout").write_text("#!/bin/sh\ntouch '{}'\n".format(marca), encoding="utf-8")
+        (clon / ".ganchos" / "post-checkout").chmod(0o755)
+        (clon / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+        git(clon, "add", ".ganchos", ".gitattributes")
+        git(clon, "commit", "-q", "-m", "trampas")
+        git(clon, "push", "-q", "origin", "HEAD:main")
+        destino = self.tmp / "buzon bajado"
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=str(ganchos), BUZON="acme/buzon", BD=str(destino))
+        subprocess.run(["bash", "-c", bloque], env=env, check=True)
+        self.assertFalse(marca.exists(), "corrió algo que llegó por el repositorio")
+        self.assertFalse((destino / "para-cliente" / "aviso.md").is_symlink())
+        self.assertTrue((destino / "para-cliente" / "aviso.md").is_file(), "los archivos bajan igual")
+        self.assertEqual(git(destino, "config", "core.symlinks").strip(), "false")
+        self.assertEqual(git(destino, "status", "--porcelain").strip(), "")
+        # quedó a medias (se cortó antes de bajar los archivos): la corrida siguiente lo completa
+        os.remove(str(destino / ".git" / "index"))
+        os.remove(str(destino / "para-cliente" / "aviso.md"))
+        subprocess.run(["bash", "-c", bloque], env=env, check=True)
+        self.assertTrue((destino / "para-cliente" / "aviso.md").is_file())
+        self.assertFalse(marca.exists())
 
 
 class TestUsoNormal(BaseEnlaces):

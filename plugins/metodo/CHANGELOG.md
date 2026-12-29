@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.98.3 — 2026-12-29
+**El buzón cierra seis huecos menores.** Arreglo de seguridad; llega solo con el paquete.
+- **Claves:** ahora también frena las escritas entre comillas (`"password": "…"`) y las de nombre compuesto (`access_token: …`).
+- **Nada de lo que llega se ejecuta:** el repositorio ya no puede poner en marcha filtros ni ganchos que tengas en tu computadora, ni trabar el envío con una lista de archivos ignorados.
+- **Mandar desde un archivo:** si el archivo es un enlace a otro lugar, se frena sin leerlo.
+- **Instalador:** baja el buzón con las mismas protecciones desde el primer momento.
+
 ## 0.98.1 — 2026-12-29
 **El buzón ya no sigue enlaces que lleguen por el repositorio.** Arreglo de seguridad; llega solo con el paquete.
 - **Qué faltaba:** quien tuviera permiso para escribir en tu buzón privado podía mandar, en vez de un mensaje, un enlace a un archivo de tu computadora. Al revisarlo se mostraba ese archivo y al marcarlo como hecho se subía. También podía lograr que un mensaje se guardara en una carpeta de afuera. No sabemos de nadie que lo haya usado.

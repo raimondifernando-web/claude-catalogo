@@ -52,7 +52,14 @@ MAX_BYTES = 100 * 1024
 NOMBRE_VALIDO = re.compile(r"(?!.*\.\.)[^\W_][\w .-]{0,120}\.md")
 TIMEOUT_FETCH_HOOK = 3
 TIMEOUT_GIT = 60
-SIN_ENLACES = ["-c", "core.symlinks=false"]  # un enlace que suba la otra persona llega como texto, nunca como enlace
+# Cada pedido a git va así: un enlace que suba la otra persona llega como texto, y no corre ningún programa que git
+# tome con ruta relativa (ganchos, fsmonitor) de la carpeta del buzón, que la escribe también la otra persona.
+BLINDAJE = ["-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+            "-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false"]
+# Gana sobre cualquier .gitattributes que llegue: ningún filtro de la computadora (git-lfs u otro) toca los mensajes.
+ATRIBUTOS = "* !filter !diff !merge !text !eol !crlf !ident !working-tree-encoding"
+# Lo que puede haber entre el nombre de la clave y los dos puntos o el valor: comillas, asteriscos, barras de JSON.
+COMILLAS = r"[\\\"'`*“”‘’«»]{0,4}"
 
 # Patrones de secretos. Nunca se muestra el valor encontrado: solo el tipo y la línea.
 SECRETOS = [
@@ -71,7 +78,11 @@ SECRETOS = [
     ("token de Meta", re.compile(r"\bEAA[A-Za-z0-9]{30,}")),
     ("clave de Mercado Pago", re.compile(r"\b(?:APP_USR|TEST)-(?=[0-9A-Fa-f]{8})[0-9A-Fa-f-]{20,}")),
     ("clave escrita (token: …, clave: …)", re.compile(
-        r"(?i)\b(?:token|clave|secret|api[_ -]?key|pwd)\s*:\s*[`\"'*]*(?=[A-Za-z_./+=-]{0,200}[0-9])[A-Za-z0-9_./+=-]{12,}")),
+        r"(?i)(?<![A-Za-z0-9])(?:token|clave|secret|api[_ -]?key|pwd)" + COMILLAS + r"\s*:\s*" + COMILLAS
+        + r"(?=[A-Za-z_./+=-]{0,200}[0-9])[A-Za-z0-9_./+=-]{12,}")),
+    ("clave escrita (access_token: …)", re.compile(
+        r"(?i)(?:access|refresh|auth|client|api|app|bot|session|private|secret)[_-]?(?:token|key|secret)" + COMILLAS
+        + r"\s*:\s*" + COMILLAS + r"(?!process\.env|import\.meta|os\.environ)[A-Za-z0-9_./+=~-]{12,}")),
     ("clave privada", re.compile(r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----")),
     ("token JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{10,2000}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}")),
     ("token de autorización (Bearer)", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}")),
@@ -79,7 +90,7 @@ SECRETOS = [
         r"(?i)(?:password|passwd|pwd|contrase(?:ñ|n)a|secret|client[_-]?secret|token|access[_-]?token"
         r"|api[_-]?key|apikey|access[_-]?key)\s*=\s*\S+")),
     ("contraseña escrita (password: …)", re.compile(
-        r"(?i)\b(?:password|passwd|contrase(?:ñ|n)a|client[_-]?secret)\s*:\s*\S+")),
+        r"(?i)(?:password|passwd|contrase(?:ñ|n)a|client[_-]?secret)" + COMILLAS + r"\s*:\s*\S+")),
     ("URL con usuario y contraseña", re.compile(r"(?i)\b[a-z][a-z0-9+.-]{0,30}://[^\s/:@]+:[^\s/@]+@")),
     ("ruta a un archivo de variables de entorno (.env)", re.compile(
         r"(?:^|[\s/\\'\"`(=])\.env(?:\.(?!example\b|sample\b|template\b|ejemplo\b)[A-Za-z0-9_-]+)?(?![A-Za-z0-9_.-])")),
@@ -240,7 +251,7 @@ def entorno_git():
 def git(carpeta, *args, timeout=TIMEOUT_GIT, chequear=True):
     try:
         r = subprocess.run(
-            ["git", "-C", str(carpeta)] + SIN_ENLACES + list(args),
+            ["git", "-C", str(carpeta)] + BLINDAJE + list(args),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=entorno_git(), timeout=timeout,
         )
@@ -267,9 +278,35 @@ def rama(carpeta):
     return salida.strip() or "main"
 
 
+def blindar(carpeta):
+    """Deja ATRIBUTOS al final de .git/info/attributes (es de esta copia: el repositorio no puede tocarlo)."""
+    _, salida, _ = git(carpeta, "rev-parse", "--git-path", "info/attributes")
+    ruta = carpeta / salida.rstrip("\r\n")
+    try:
+        actual = ruta.read_bytes() if ruta.is_file() else b""
+        if actual.rstrip().split(b"\n")[-1].strip() != ATRIBUTOS.encode("ascii"):
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            with ruta.open("ab") as f:
+                f.write((b"\n" if actual and not actual.endswith(b"\n") else b"") + ATRIBUTOS.encode("ascii") + b"\n")
+    except OSError as exc:
+        raise Falla("no pude proteger la copia del buzón ({}: {})".format(ruta, type(exc).__name__))
+
+
+def estrenar(carpeta):
+    """Un clon hecho con --no-checkout (como pide la skill) todavía no tiene los archivos: salen acá, después de «blindar»."""
+    _, indice, _ = git(carpeta, "rev-parse", "--git-path", "index")
+    if (carpeta / indice.rstrip("\r\n")).exists():
+        return
+    if git(carpeta, "rev-parse", "--verify", "--quiet", "HEAD", chequear=False)[0] != 0:
+        return  # repositorio recién creado
+    git(carpeta, "checkout", "-q", "-f", "HEAD")
+
+
 def traer(carpeta):
     """git pull con rebase (cada mensaje es un archivo nuevo: casi nunca hay conflicto).
     Un repositorio recién creado todavía no tiene rama en GitHub: entonces no hay nada que traer."""
+    blindar(carpeta)
+    estrenar(carpeta)
     r = remoto(carpeta)
     if not r:
         return
@@ -302,7 +339,8 @@ def traer(carpeta):
 
 def subir_cambios(carpeta, rutas, mensaje):
     """Agrega SOLO las rutas indicadas, hace commit y push (un reintento si el otro subió algo en el medio)."""
-    git(carpeta, "add", "-A", "--", *rutas)
+    blindar(carpeta)
+    git(carpeta, "add", "-A", "-f", "--", *rutas)  # -f: un .gitignore que llegue no puede trabar la subida
     codigo, salida, error = git(carpeta, "commit", "-m", mensaje, "--", *rutas, chequear=False)
     if codigo != 0:
         texto = (error.strip() or salida.strip())
@@ -440,6 +478,16 @@ def mensajes_en(carpeta, sub):
     return validos, raros
 
 
+def leer_cuerpo(carpeta, ruta):
+    """El texto de --cuerpo-archivo. No sigue un enlace, ni el archivo mismo ni una carpeta de adentro del buzón."""
+    p = Path(ruta).absolute()
+    adentro = os.path.join(os.path.realpath(str(carpeta)), "")
+    for q in [p] + list(p.parents):
+        if q.is_symlink() and (q == p or os.path.join(os.path.realpath(str(q.parent)), "").startswith(adentro)):
+            raise Frenado("FRENADO: --cuerpo-archivo es un enlace a otro lugar. No se leyó nada.")
+    return p.read_text(encoding="utf-8")
+
+
 def frenar_si_secreto(texto, que):
     hallazgos = escanear(texto)
     if hallazgos:
@@ -470,6 +518,7 @@ def cmd_configurar(args):
     if not (carpeta / ".git").exists():
         raise Falla("{} no es un clon de git: primero clonás el repositorio privado del buzón".format(carpeta))
     git(carpeta, "config", "core.symlinks", "false")  # también para un «git pull» a mano
+    git(carpeta, "config", "core.hooksPath", "/dev/null")
     traer(carpeta)  # si la otra persona ya armó las carpetas, no se crean de nuevo
     nuevas = []
     for sub in list(CARPETAS.values()) + [HECHO]:
@@ -569,11 +618,11 @@ def versiones_instaladas():
 
 
 def cmd_armar(args):
-    _, yo = leer_config()
+    carpeta, yo = leer_config()
     if args.tipo not in TIPOS:
         raise Falla("--tipo tiene que ser uno de: {}".format(", ".join(TIPOS)))
     if args.cuerpo_archivo:
-        cuerpo = Path(args.cuerpo_archivo).read_text(encoding="utf-8")
+        cuerpo = leer_cuerpo(carpeta, args.cuerpo_archivo)
     else:
         cuerpo = (sys.stdin.buffer.read().decode("utf-8", "replace") if hasattr(sys.stdin, "buffer") else sys.stdin.read())
     if "\x00" in cuerpo:
@@ -674,7 +723,7 @@ def fetch_con_tope(carpeta, segundos):
     """git fetch que nunca pasa de `segundos`. Sin tuberías (un ssh colgado no puede trabar la espera)."""
     comunes = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    env=entorno_git(), close_fds=True)
-    cmd = ["git", "-C", str(carpeta)] + SIN_ENLACES + ["fetch", "--quiet"]
+    cmd = ["git", "-C", str(carpeta)] + BLINDAJE + ["fetch", "--quiet"]
     if os.name == "nt":
         proc = subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000), **comunes)
     else:

@@ -690,7 +690,15 @@ else falta+=("reglas del método (no llegó el paquete metodo)"); fi
 # 6b. Buzón con Fernando (solo si el comando trae --buzon dueño/repo)
 if [ -n "$BUZON" ]; then
   local BD="$HOME/${BUZON#*/}" BP
-  [ -d "$BD/.git" ] || GIT_TERMINAL_PROMPT=0 git clone -q "https://github.com/$BUZON.git" "$BD" >/dev/null 2>&1
+  # Lo escribe también la otra persona: se baja sin ganchos ni enlaces, y los archivos salen recién después de apagar
+  # filtros (la misma línea que pone buzon.py). Sin .git/index quedó a medias: se completa en la corrida siguiente.
+  [ -d "$BD/.git" ] || GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c core.fsmonitor=false clone -q --no-checkout \
+      -c core.symlinks=false -c core.hooksPath=/dev/null "https://github.com/$BUZON.git" "$BD" >/dev/null 2>&1
+  if [ -d "$BD/.git" ] && [ ! -f "$BD/.git/index" ] && [ "$(git -C "$BD" config --get remote.origin.url 2>/dev/null)" = "https://github.com/$BUZON.git" ]; then
+    mkdir -p "$BD/.git/info" && echo '* !filter !diff !merge !text !eol !crlf !ident !working-tree-encoding' >> "$BD/.git/info/attributes" &&
+    { git -C "$BD" -c core.hooksPath=/dev/null -c core.fsmonitor=false checkout -q -f HEAD >/dev/null 2>&1 ||
+      ! git -C "$BD" rev-parse -q --verify HEAD >/dev/null 2>&1 || falta+=("bajar los mensajes del buzón"); }
+  fi
   if [ -d "$BD/.git" ] && [ "$(git -C "$BD" config --get remote.origin.url 2>/dev/null)" != "https://github.com/$BUZON.git" ]; then
     falta+=("buzón: la carpeta ~/${BUZON#*/} ya existe y es otro repositorio")
   elif [ -d "$BD/.git" ]; then
