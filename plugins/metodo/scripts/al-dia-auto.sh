@@ -8,7 +8,8 @@ D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/metodo"; mkdir -p "$D" 2>/dev/null || exi
 S="$(cd "$(dirname "$0")" && pwd)/al-dia.sh"; R="$D/al-dia.resultado"; L="$D/al-dia.corriendo"; V="$D/al-dia.visto"
 for F in "$R" "$V" "$D/al-dia.aviso" "$D/al-dia.aviso.visto" "$D/al-dia.sin-apple" "$D/al-dia.sin-confirmar" "$D/al-dia.ultimo"; do [ -L "$F" ] && rm -f "$F"; done   # un enlace ahí pisaría otro archivo
 if [ -f "$R" ] && ! grep -q '^ok ' "$R" && [ "$R" -nt "$V" -o ! -f "$V" ]; then
-  echo "Puesta al día automática: $(head -1 "$R" | tr -d '\000-\037\177' | cut -c1-400) Si dice ✗, avisale a Fernando."; touch "$V"
+  Q="pedile a Claude que lo revise"; [ -f "$D/buzon.json" ] && Q="contalo por /metodo:buzon"
+  echo "Puesta al día automática: $(head -1 "$R" | tr -d '\000-\037\177' | cut -c1-400) Si dice ✗, $Q."; touch "$V"
 fi
 A="$D/al-dia.aviso"   # novedades que no son fallas (ej. plantilla nueva de tu ficha): una sola vez
 if [ -f "$A" ] && [ "$A" -nt "$D/al-dia.aviso.visto" -o ! -f "$D/al-dia.aviso.visto" ]; then
@@ -30,7 +31,7 @@ case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
 esac
 if ! xcode-select -p >/dev/null 2>&1; then   # sin las herramientas de Apple, python3 abriría su ventana: se dice una vez por semana
   if [ -z "$(find "$D/al-dia.sin-apple" -mtime -7 2>/dev/null)" ]; then
-    echo "Puesta al día automática: no puede correr porque faltan las herramientas de Apple ✗ Avisale a quien te acompaña."; touch "$D/al-dia.sin-apple"
+    echo "Puesta al día automática: no puede correr porque faltan las herramientas de Apple ✗ Pedile a Claude que las instale con vos."; touch "$D/al-dia.sin-apple"
   fi
   exit 0
 fi

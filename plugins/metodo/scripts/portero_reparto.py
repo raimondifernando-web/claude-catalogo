@@ -48,6 +48,8 @@ CLAVE_DICHA = re.compile(r"(?i)(?:contrase[nñ]a|\bpass|password|clave|token|api
 TOCA_PERSONAS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.\w|(?<!\d)\d{2}[-.]?\d{3}[-.]?\d{3}(?:[-.]?\d)?(?!\d)|(?<!\d)\d{2}-\d{8}-\d(?!\d)|\+\d[\d ()-]{8,20}\d|(?<!\d)\d{2,4}[ -]\d{3,4}-\d{4}(?!\d)|"
                            r"(?i:\b(?:dni|cuit|cuil|domicilios?|tel[eé]fonos?|legajos?|historias? cl[ií]nicas?|sueldos?|datos (?:personales|de (?:los |las |mis )?(?:client|emplead|pacient|person|soci))\w*)\b)")
 
+MUY_LARGA = 64_000_000        # bytes de charla que se leen enteros buscando una clave dicha
+
 INSTRUCCION = (
     "Repartís trabajo. Te llega un pedido y decís qué ayudante especialista lo haría mejor y cómo es ese trabajo. Lista completa de ayudantes:\n\n%s\n\n"
     "Contestá estos campos:\n"
@@ -113,6 +115,17 @@ def dicha(texto):
     return bool(CLAVE_DICHA.search(texto) or CONTENIDO_SECRETO.search(texto.encode("utf-8", "replace")))
 
 
+def _dicha_en_el_medio(ruta):
+    """De una charla larga se leen el principio y el final. Antes de proponer otra IA se mira también el resto; si es enorme, cuenta como que hay."""
+    try:
+        largo = os.path.getsize(ruta) if ruta else 0
+    except OSError:
+        return True
+    if largo <= E.COLA_CHARLA:
+        return False
+    return largo > MUY_LARGA or dicha("\n".join(t for _, t in E.leer_charla(ruta, ventana=largo, entera=True)[0]))
+
+
 def entender(texto):
     """La respuesta del modelo, campo por campo. Lo de privacidad, si falta o viene raro, cuenta como que sí. None si no se entiende."""
     try:
@@ -170,7 +183,7 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
         out.update(ayudante=n, glosa=P.limpiar_glosa(todos[n]))
     if d["fila"] and not d["chico"] and not con_ruteo:
         todo = "\n".join([pedido] + [t for q, t in entera if q == "Persona"] + [t for _, t in entera[-E.MAX_CHARLA:]])
-        d["claves"] = d["claves"] or privado[0] or con_claves("\n".join([pedido] + [t for _, t in entera[-E.MAX_CHARLA:]])) or dicha("\n".join(t for _, t in entera))
+        d["claves"] = d["claves"] or privado[0] or con_claves("\n".join([pedido] + [t for _, t in entera[-E.MAX_CHARLA:]])) or dicha("\n".join(t for _, t in entera)) or _dicha_en_el_medio(transcript)
         d["personas"] = out["personas"] = d["personas"] or privado[1] or bool(TOCA_PERSONAS.search(todo))
         out["ruteo"] = radar(d, cwd, min(fin - time.time(), TOPE_RADAR))
     return out
@@ -356,7 +369,7 @@ def linea(d, skills, cwd):
         if r.get("fuente"):
             como += " Para buscar, el radar recomienda: %s." % r["fuente"].replace("Ruteo: ", "", 1)
     else:
-        como = ("Lo hace otra IA, %s: se escribe el pedido en un archivo temporal fuera del repo que se borra al terminar, con esta línea, «%s», y se corre, solo y sin nada detrás, python3 \"%s\" %s \"<carpeta del repo>\" \"<archivo del pedido>\" --archivo%s%s."
+        como = ("Lo hace otra IA, %s: se escribe el pedido en un archivo temporal fuera del repo, que solo lea esta cuenta (chmod 600) y que se borra al terminar, con esta línea, «%s», y se corre, solo y sin nada detrás, python3 \"%s\" %s \"<carpeta del repo>\" \"<archivo del pedido>\" --archivo%s%s."
                 % (r["ia"], r["linea"], os.path.join(os.path.dirname(os.path.abspath(__file__)), "delegar.py"), CATEGORIA.get(d["fila"], "desarrollo"),
                    " --ruteo %s/%s/%s%s%s" % (r["ia"], r["modelo"], r["esfuerzo"], "" if d.get("edita") else " --revisar", " --sensible" if d.get("personas") else ""), " --skills " + ",".join(skills) if skills else ""))
         guia = ""
@@ -461,7 +474,8 @@ def tras_confirmar(sesion, texto=""):
     """Un «dale»: si lo anterior era un plan o una búsqueda, lo que viene es otro trabajo y se reparte de nuevo cuando empiece.
     Un mensaje corto que agrega algo («clave: …», «el de enero») cambia el pedido: lo que estaba decidido se vuelve a decidir con la charla."""
     d = leer(sesion)
-    if d and texto and not P.es_confirmacion(texto) and (not P.es_charla(texto) or con_claves(texto) or TOCA_PERSONAS.search(texto)):
+    # después de una pregunta de Claude («¿cuál es la contraseña?») hasta un «listo, es …» trae algo nuevo
+    if d and texto and not P.es_confirmacion(texto) and (d.get("pregunto") or not P.es_charla(texto) or con_claves(texto) or TOCA_PERSONAS.search(texto)):
         with F.candado("reparto-" + sesion):
             return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or 0})
     if not d and P.leer_estado(sesion)["fila"] in ("",) + PREVIAS:

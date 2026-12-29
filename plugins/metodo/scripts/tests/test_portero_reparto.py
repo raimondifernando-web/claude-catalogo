@@ -352,6 +352,26 @@ class TestRadar(Base):
         self.pedir_y_esperar(sesion="s2", env={"FALSO_RADAR": GEMINI}, transcript_path=str(t))
         self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False], "lejos cuenta la clave dicha, no cualquier mención")
 
+    def test_una_clave_en_el_medio_de_una_charla_larguisima_tambien_cuenta(self):
+        self.con_otra_ia()
+        t = self.tmp / "t.jsonl"
+        relleno = json.dumps({"type": "progress", "x": "a" * 1000}) + "\n"
+        veces = R.E.COLA_CHARLA // 1000 + 50
+        for n, dicho in enumerate(("la contraseña del panel es abcd1", "seguí con la planilla")):
+            t.write_text(relleno * veces + json.dumps({"type": "user", "message": {"content": dicho}}) + "\n" + relleno * veces, encoding="utf-8")
+            self.pedir_y_esperar(sesion="m%d" % n, env={"FALSO_RADAR": GEMINI}, transcript_path=str(t))
+        self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False])
+
+    def test_una_respuesta_corta_a_una_pregunta_se_vuelve_a_decidir(self):
+        self.con_otra_ia()
+        self.pedir_y_esperar(env={"FALSO_RADAR": GEMINI})
+        with mock.patch.object(R.P, "ESTADO", str(self.estado)):
+            R._guardar("s1", dict(R.leer("s1"), pregunto=1))
+            R.tras_confirmar("s1", "dale")
+            self.assertEqual(R.leer("s1")["estado"], "listo", "un sí a secas no cambia nada")
+            R.tras_confirmar("s1", "listo, es abcd1")
+            self.assertEqual(R.leer("s1")["estado"], "por-elegir")
+
     def test_un_pegado_enorme_no_cuelga_nada(self):
         for t in ("a" * 500_000, "\n" * 500_000, "1" * 500_000, "+1 " * 160_000, "clave " * 80_000, "a.b-" * 125_000, "<<a\n" * 30_000):
             t0 = time.process_time()

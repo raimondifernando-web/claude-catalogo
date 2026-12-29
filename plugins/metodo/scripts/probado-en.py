@@ -28,7 +28,7 @@ import sys
 NO_VALE = {"ninguno", "no", "n/a", "-", "nada", "nadie", "<repo>", "publico", "público", "catalogo", "catálogo"}
 INSTALADOR = re.compile(r"(^|/)(activar|instalar)[-_\w.]*\.(py|sh)$")
 # Instalador LOCAL de una skill (arma su propio entorno en la computadora de quien la usa; no toca GitHub ni corre
-# solo en la Mac de nadie): no es instalación masiva. OK de Fer 2026-12-08 (PR revisar-perfiles).
+# solo en la Mac de nadie): no es instalación masiva. Con OK, 2026-12-08 (PR revisar-perfiles).
 SKILL_LOCAL = re.compile(r"^plugins/[^/]+/skills/[^/]+/scripts/(activar|instalar)[-_\w.]*\.(py|sh)$")
 
 

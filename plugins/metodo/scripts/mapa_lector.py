@@ -1423,7 +1423,7 @@ def aplicar_uso(item: Dict[str, Any], entradas: List[Tuple[Dict[str, Any], bool]
     Suma al ítem el uso de una o más fuentes. Cada fuente es (stats_crudas, es_slash).
       - Skill tool / Agent / MCP: lo que pasó en conversaciones principales va a `usos_principal`
         y lo de subagentes a `usos_subagentes`.
-      - /slash: en conversaciones principales es un pedido de Fernando (`usos_principal` y `usos_slash`);
+      - /slash: en conversaciones principales es un pedido de la persona (`usos_principal` y `usos_slash`);
         dentro de subagentes es la PRECARGA de la skill y NO cuenta como uso: va a `precargas_en_subagentes`.
     """
     fechas: List[datetime] = []
@@ -1463,7 +1463,7 @@ def aplicar_uso(item: Dict[str, Any], entradas: List[Tuple[Dict[str, Any], bool]
 
 
 def clasificar_uso(item: Dict[str, Any]) -> None:
-    """Etiqueta el origen del uso: `principal` (Fernando), `solo_subagentes`, `solo_precarga` o `sin_uso`."""
+    """Etiqueta el origen del uso: `principal` (la persona), `solo_subagentes`, `solo_precarga` o `sin_uso`."""
     if item.get("usos_principal", 0) > 0:
         item["origen_uso"] = "principal"
     elif item.get("usos_subagentes", 0) > 0:
@@ -1746,9 +1746,9 @@ def generar_reporte_markdown(datos: Dict[str, Any], ruta_archivo: Path):
     L.append(f"- **Líneas leídas:** {m.get('lineas_leidas', 0)} (no parseadas: {m.get('lineas_no_parseadas', 0)})")
     if m.get("solo_disco"):
         L.append("- **Modo:** `--solo-disco` (medición de conversaciones omitida)")
-    L.append("- **Cómo leer el uso:** `principal` = conversaciones que abre Fernando; `subagentes` = lo que hacen los agentes por su cuenta "
-             "(no es un pedido de Fernando). `Precargas` = veces que un agente cargó la skill al arrancar (un `/slash` dentro de una conversación de subagente: "
-             "NO cuenta como uso). `Total` = Fernando + Subagentes.")
+    L.append("- **Cómo leer el uso:** `principal` = conversaciones que abre la persona; `subagentes` = lo que hacen los agentes por su cuenta "
+             "(no es un pedido de la persona). `Precargas` = veces que un agente cargó la skill al arrancar (un `/slash` dentro de una conversación de subagente: "
+             "NO cuenta como uso). `Total` = Persona + Subagentes.")
     L.append("")
 
     L.append("## Totales: lo que hay en disco y lo que se carga")
@@ -1800,7 +1800,7 @@ def generar_reporte_markdown(datos: Dict[str, Any], ruta_archivo: Path):
         if not items:
             L.append("_No se encontraron elementos registrados._\n")
             return
-        cab = "| Nombre | Total | Fernando | Subagentes | Precargas | 30d | Última vez |" + (f" {extra} |" if extra else "") + " Descripción |"
+        cab = "| Nombre | Total | Persona | Subagentes | Precargas | 30d | Última vez |" + (f" {extra} |" if extra else "") + " Descripción |"
         L.append(cab)
         L.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |" + (" :--- |" if extra else "") + " :--- |")
         for it in sorted(items, key=lambda x: (-x.get("usos_total", 0), str(x.get(col_nombre, "")))):
@@ -1825,7 +1825,7 @@ def generar_reporte_markdown(datos: Dict[str, Any], ruta_archivo: Path):
     if uso_nativas:
         L.append("## Herramientas nativas (uso real)")
         L.append("")
-        L.append("| Herramienta | Total | Fernando | Subagentes | 30d | Última vez |")
+        L.append("| Herramienta | Total | Persona | Subagentes | 30d | Última vez |")
         L.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
         for n, v in sorted(uso_nativas.items(), key=lambda kv: (-kv[1]["usos_total"], kv[0])):
             L.append(f"| `{n}` | {v['usos_total']} | {v['usos_principal']} | {v['usos_subagentes']} | {v['usos_30d']} | {formatear_fecha(v.get('ultima_vez'))} |")
@@ -1906,7 +1906,7 @@ def generar_reporte_markdown(datos: Dict[str, Any], ruta_archivo: Path):
         L.append(f"- **{cat}:** {len(d)} nombres (ver `uso_sin_inventario.{cat}` en el JSON)")
     L.append("")
 
-    L.append("## Los 20 más usados (conversaciones de Fernando)")
+    L.append("## Los 20 más usados (conversaciones de la persona)")
     L.append("")
     ranking: List[Dict[str, Any]] = []
     for etiqueta, lista, k in (("Skill personal", datos["skills_personales"], "nombre"),
@@ -1921,7 +1921,7 @@ def generar_reporte_markdown(datos: Dict[str, Any], ruta_archivo: Path):
     for n, v in uso_nativas.items():
         if v["usos_principal"] > 0:
             ranking.append({"tipo": "Herramienta nativa", "nombre": n, "p": v["usos_principal"], "s": v["usos_subagentes"], "u": v.get("ultima_vez")})
-    L.append("| # | Categoría | Nombre | Fernando | Subagentes | Última vez |")
+    L.append("| # | Categoría | Nombre | Persona | Subagentes | Última vez |")
     L.append("| :---: | :--- | :--- | :---: | :---: | :---: |")
     for i, e in enumerate(sorted(ranking, key=lambda x: (-x["p"], x["nombre"]))[:20], 1):
         L.append(f"| {i} | {e['tipo']} | `{e['nombre']}` | {e['p']} | {e['s']} | {formatear_fecha(e['u'])} |")
