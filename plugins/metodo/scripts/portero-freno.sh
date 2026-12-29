@@ -16,6 +16,7 @@ if [ "${1:-}" = guia ]; then        # tras cada lectura: solo importa si alguna 
   HAY=("${CON[@]}")
 fi
 ENTRADA=$(cat)
+if [ "${1:-}" = delegar ]; then case "$ENTRADA" in *delegar.py*) ;; *) exit 0 ;; esac; fi        # tras un comando: solo importa si mandó el trabajo a otra IA
 MIA=
 for f in "${HAY[@]}"; do
   n="${f##*/}"; n="${n%.json}"; n="${n%%--*}"

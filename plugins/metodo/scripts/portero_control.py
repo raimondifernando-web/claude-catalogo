@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """portero_control — una vez por semana mira si se sigue eligiendo y abriendo la pieza correcta, y avisa si baja del 80 %.
 
-Tres medidas, ninguna abre sesiones enteras:
+Cuatro medidas, ninguna abre sesiones enteras:
   elegir   le pasa al elegidor los pedidos de ejemplo de portero-pedidos.json y mira si elige una de las que sirven: una consulta corta por pedido.
            Cuenta solo los pedidos para los que hay una instalada.
   abrir    de lo que pasó de verdad en las sesiones de los últimos 7 días (elegidor.jsonl): de las elegidas, cuántas se abrieron. No gasta nada.
            Mira si el freno anduvo, nunca cuánto se usó cada pieza.
+  reparto  lo mismo con el ayudante y con la clase de trabajo (portero_reparto.py): 12 pedidos de portero-pedidos-reparto.json. Y de las sesiones,
+           sin gastar: de los trabajos de la semana, en cuántos se usó el ayudante, el modelo y el esfuerzo elegidos. Avisa si es menos de la mitad.
   nuevas   de lo instalado hace poco, lo que Claude no encuentra cuando hace falta (lo midió portero_cobertura.py). No gasta nada.
-Cuánto gasta: unas 20 consultas cortas del plan de la persona. Nace PRENDIDO: se apaga creando el archivo
+Cuánto gasta: unas 32 consultas cortas del plan de la persona. Nace PRENDIDO: se apaga creando el archivo
 <config de Claude>/state/portero/control-semanal-apagado y se prende borrándolo. Avisa como mucho una vez por día,
 en la pantalla de la persona. Si no pudo medir no avisa: prueba de nuevo al día siguiente.
 
   portero_control.py ver       el último resultado (por defecto)
   portero_control.py correr    lo corre ahora
+  portero_control.py medir [<archivo>] [<cuántos>]   la medida completa, con las dos elecciones a la vez y en las condiciones de una sesión; gasta dos
+                               consultas por pedido y no toca el último resultado
   portero_control.py auto      lo que llama el hook: salvo que esté apagado, avisa si el último dio mal y lo lanza suelto si pasaron 7 días
 
 Disparador: automático (SessionStart → `auto`), salvo que esté apagado; a pedido con `correr`.
@@ -30,12 +34,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import portero as P                 # noqa: E402
 import portero_cobertura as C       # noqa: E402
 import portero_elegir as E          # noqa: E402
+import portero_reparto as R         # noqa: E402
 
 PISO = 0.80
+PISO_SEGUIDO = 0.50      # cuánto de lo elegido se usa de verdad: a veces conviene que lo haga la sesión. Provisorio: se ajusta con las primeras semanas
 CADA = 7 * 86400
 MINIMO_REAL = 10         # lo mismo para lo que pasó en las sesiones
 MINIMO = 5               # con menos pedidos que se puedan medir, el porcentaje no dice nada
 PEDIDOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portero-pedidos.json")
+PEDIDOS_REPARTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portero-pedidos-reparto.json")
 RESULTADO = os.path.join(P.ESTADO, "control.json")
 APAGADO = os.path.join(P.ESTADO, "control-semanal-apagado")
 MARCA = os.path.join(P.ESTADO, "control-corriendo")
@@ -70,6 +77,90 @@ def uso_real(desde):
     return bien, mal
 
 
+def trabajos_reales(desde):
+    """De los trabajos repartidos desde esa fecha, con qué se hicieron: {"trabajos", "delegados", y por ayudante, modelo y esfuerzo [bien, medidos]}.
+    Lo que no se pudo saber queda afuera de «medidos»: nunca cuenta como bien."""
+    d = {"trabajos": 0, "delegados": 0, "ayudante": [0, 0], "modelo": [0, 0], "esfuerzo": [0, 0]}
+    with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, "elegidor.jsonl"), encoding="utf-8", errors="replace") as f:
+        for r in f:
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                x = json.loads(r)
+                if x["fecha"] < desde or x["evento"] not in ("reparto-delegado", "reparto-en-sesion"):
+                    continue
+                d["trabajos"] += 1
+                d["delegados"] += x["evento"] == "reparto-delegado"
+                for k in ("ayudante", "modelo", "esfuerzo"):
+                    v = x.get("con_" + k)
+                    d[k][0] += v == "si"
+                    d[k][1] += v in ("si", "no")
+    return d
+
+
+def acierto(p, r):
+    """(ayudante bien, fila bien) de una respuesta del reparto."""
+    if p.get("charla"):
+        return (not r["trabajo"],) * 2
+    return corto(r["ayudante"]) in p["ayudantes"], bool(r["trabajo"]) and r["fila"] in p["filas"]
+
+
+def medibles_reparto(pedidos, piezas):
+    hay = {corto(n) for n in R.ayudantes(piezas, R.negados())}
+    return [p for p in pedidos if "" in p["ayudantes"] or hay & set(p["ayudantes"])]
+
+
+def medir_reparto():
+    """Los pedidos semanales del reparto. Sin radar: es un programa, no hay nada que medirle."""
+    if R.apagado():
+        return {}
+    with open(PEDIDOS_REPARTO, encoding="utf-8") as f:
+        cuales = medibles_reparto([p for p in json.load(f) if p.get("semanal")], E.piezas_instaladas())
+    d = {"de": 0, "ayudante": 0, "fila": 0, "mal": [], "sin": 0}
+    for p in cuales if len(cuales) >= MINIMO else []:
+        r = R.repartir(p["pedido"], con_ruteo=True, tope=45, cuenta="control-")
+        if not r["ok"]:
+            d["sin"] += 1
+            if d["sin"] == 3 and not d["de"]:
+                break
+            continue
+        a, fila = acierto(p, r)
+        d["de"] += 1
+        d["ayudante"] += a
+        d["fila"] += fila
+        if not (a and fila):
+            d["mal"].append({"esperaba": p["ayudantes"][0], "eligio": r["ayudante"], "fila": r["fila"]})
+    return d
+
+
+def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
+    """Como en una sesión: el reparto sale suelto y la skill se elige al mismo tiempo, con los topes de siempre."""
+    with open(archivo, encoding="utf-8") as f:
+        pedidos = json.load(f)
+    pedidos = medibles_reparto(pedidos, E.piezas_instaladas())[:cuantos or None]
+    bien, tardes, mal, skill_ok = [0, 0], [], [], 0
+    for i, p in enumerate(pedidos):
+        sesion, t0 = "medida-%d-%d" % (os.getpid(), i), time.time()
+        R.lanzar({"cwd": ""}, sesion, p["pedido"])
+        s = E.elegir(p["pedido"], inicio=t0)
+        r = R.esperar(sesion, t0 + R.TOPE + R.TOPE_RADAR)
+        R.sacar(sesion)
+        skill_ok += s["ok"]
+        listo = bool(r) and r["estado"] == "listo"
+        if listo:
+            a, fila = acierto(p, r)
+            bien[0] += a
+            bien[1] += fila
+            tardes.append(r["ms"])
+        if not (listo and a and fila):
+            mal.append({"pedido": i + 1, "ayudante": r["ayudante"], "fila": r["fila"]} if listo else {"pedido": i + 1, "fallo": (r or {}).get("motivo") or "pausa"})
+        print("%d/%d · skill: %s (%d ms) · reparto: %s" % (i + 1, len(pedidos), ", ".join(x["n"] for x in s["piezas"]) or s["motivo"] or "ninguna", s["ms"],
+              "%s · %s (%d ms)" % (r["ayudante"] or "—", r["fila"], r["ms"]) if listo else "no contestó"), flush=True)
+    n, tardes = len(pedidos), sorted(tardes) or [0]
+    return ("Medida del reparto: ayudante correcto %d de %d · clase de trabajo correcta %d de %d · la elección de la skill contestó en %d de %d · demora del reparto: "
+            "la mitad en menos de %.1f s, 9 de cada 10 en menos de %.1f s.\nNo acertó: %s" % (
+                bien[0], n, bien[1], n, skill_ok, n, tardes[len(tardes) // 2] / 1000, tardes[int(len(tardes) * .9)] / 1000,
+                json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
+
+
 def nuevas_flojas():
     """Lo instalado o cambiado que no aparece cuando hace falta. Se mira en el momento: si la arreglaron o la sacaron, deja de avisar."""
     h = E.huellas()
@@ -98,9 +189,11 @@ def correr():
             else:
                 mal.append({"esperaba": p["sirven"][0], "eligio": r[:3]})
         medidos, ahora = bien + len(mal), datetime.now(timezone.utc)
-        si, no = uso_real((ahora - timedelta(seconds=CADA)).isoformat(timespec="seconds"))
+        desde = (ahora - timedelta(seconds=CADA)).isoformat(timespec="seconds")
+        si, no = uso_real(desde)
         d = {"fecha": ahora.isoformat(timespec="seconds"), "ts": time.time(), "bien": bien, "medidos": medidos, "sin_respuesta": sin,
-             "alcanza": medidos >= MINIMO, "pedidos": len(cuales), "mal": mal, "abiertas": si, "sin_abrir": no}
+             "alcanza": medidos >= MINIMO, "pedidos": len(cuales), "mal": mal, "abiertas": si, "sin_abrir": no,
+             "reparto": medir_reparto() if medidos or not cuales else {}, "trabajos": trabajos_reales(desde)}
         if d["alcanza"] or not cuales:
             P.escribir_atomico(RESULTADO, json.dumps(d, ensure_ascii=False))      # si faltaron respuestas queda el anterior y se reintenta
         return d
@@ -122,12 +215,39 @@ def flojo(d):
     """Las medidas que dieron mal: «elegir», «abrir», «nuevas»."""
     si, no = int(d.get("abiertas") or 0), int(d.get("sin_abrir") or 0)
     return (["elegir"] if d["bien"] < PISO * d["medidos"] else []) + (["abrir"] if si + no >= MINIMO_REAL and si < PISO * (si + no) else []) + (
-        ["nuevas"] if nuevas_flojas() else [])
+        ["nuevas"] if nuevas_flojas() else []) + (["reparto"] if _reparto_flojo(d) else []) + (["seguir"] if _no_se_sigue(d) else [])
+
+
+def _reparto_flojo(d):
+    r = d.get("reparto") or {}
+    return r.get("de", 0) >= MINIMO and min(r["ayudante"], r["fila"]) < PISO * r["de"]
+
+
+def _no_se_sigue(d):
+    """Lo elegido que después no se usó en las sesiones: «ayudante», «modelo», «esfuerzo». Con pocos medidos no se opina."""
+    t = d.get("trabajos") or {}
+    return [k for k in ("ayudante", "modelo", "esfuerzo") if t.get(k, [0, 0])[1] >= MINIMO_REAL and t[k][0] < PISO_SEGUIDO * t[k][1]]
+
+
+def _del_reparto(d):
+    r, t = d.get("reparto") or {}, d.get("trabajos") or {}
+    texto = ""
+    if not r.get("de") and not R.apagado():
+        texto = " Ayudantes: no se midió si se elige bien."
+    if r.get("de", 0) >= MINIMO:
+        texto = " Ayudantes: acertó el ayudante en %d de %d y la clase de trabajo en %d de %d%s." % (
+            r["ayudante"], r["de"], r["fila"], r["de"], ", por debajo del 80 %. Falló con: " + ", ".join(m["esperaba"] for m in r["mal"]) if _reparto_flojo(d) else "")
+    if t.get("trabajos"):
+        bajo = _no_se_sigue(d)
+        texto += " De %d trabajos de esa semana, %d se delegaron. Se trabajó con lo elegido: %s%s." % (t["trabajos"], t["delegados"], ", ".join(
+            "%s %s" % (k, "%d de %d" % tuple(t[k]) if t[k][1] else "no medido") for k in ("ayudante", "modelo", "esfuerzo")),
+            "; %s por debajo del %d %%" % (" y ".join(bajo), 100 * PISO_SEGUIDO) if bajo else "")
+    return texto
 
 
 def contar(d):
     mal = nuevas_flojas()
-    return _medido(d) + (" Instaladas hace poco que no aparecen cuando hacen falta: %s. Pedile a Claude que lo arregle." % (
+    return _medido(d) + (_del_reparto(d) if d else "") + (" Instaladas hace poco que no aparecen cuando hacen falta: %s. Pedile a Claude que lo arregle." % (
         ", ".join(mal[:8]) + (" y %d más" % (len(mal) - 8) if len(mal) > 8 else "")) if mal else "")
 
 
@@ -179,6 +299,10 @@ if __name__ == "__main__":
             auto()
         elif que in ("ver", "correr"):
             print(contar(correr() if que == "correr" else leer()))
+        elif que == "medir":
+            resto = sys.argv[2:]
+            n = next((int(x) for x in resto if x.isdigit()), 0)
+            print(medir(next((x for x in resto if not x.isdigit()), PEDIDOS_REPARTO), n))
         else:
             print(__doc__)
     except Exception as e:
