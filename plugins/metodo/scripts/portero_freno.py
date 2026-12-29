@@ -17,6 +17,7 @@ import json
 import os
 import re
 import time
+import uuid
 from datetime import datetime, timezone
 
 import portero as P
@@ -259,7 +260,7 @@ def elegir_para(datos, sesion, pedido, inicio, solo_skills=False, otra=False):
 def adelantar(datos, sesion, pedido, solo_skills=False, otra=False):
     """Lanza la elección sin esperarla. Solo el mismo encargo a un ayudante comparte respuesta; cada mensaje de la persona es una consulta propia (dos
     «dale» iguales piden cosas distintas), y también `otra`: la que se busca porque la elegida no abrió."""
-    k = S.llave(sesion, "encargo " + pedido if solo_skills and not otra else "pedido %d %s" % (time.time_ns(), pedido))
+    k = S.llave(sesion, "encargo " + pedido if solo_skills and not otra else "pedido %s %s" % (uuid.uuid4().hex, pedido))
     with candado("eleccion-" + k):
         ya = S.leer(k)
         if not (ya and (ya.get("en_curso") or ya["ok"])):          # la que falló se consulta de nuevo

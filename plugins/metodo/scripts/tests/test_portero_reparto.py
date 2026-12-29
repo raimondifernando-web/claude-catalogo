@@ -364,6 +364,23 @@ class TestRadar(Base):
         self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False, False])
         self.assertEqual(["--personas" in x for x in self.consultas("radar")][1:], [False, True])
 
+    def test_con_una_clave_en_el_medio_tampoco_se_recomienda_un_buscador(self):
+        t = self.tmp / "t.jsonl"                 # sin haber aceptado otra IA: el buscador se recomienda igual, y le llegaría lo que se busque
+        relleno = json.dumps({"type": "progress", "x": "a" * 1000}) + "\n"
+        veces = R.E.COLA_CHARLA // 1000 + 50
+        dijo = []
+        for n, dicho in enumerate(("la contraseña del panel es abcd1", "seguí con la planilla")):
+            t.write_text(relleno * veces + json.dumps({"type": "user", "message": {"content": dicho}}) + "\n" + relleno * veces, encoding="utf-8")
+            self.pedir_y_esperar(sesion="b%d" % n, env={"FALSO_RADAR": PERPLEXITY, "FALSO_REPARTO": dice(fila="investigar")}, transcript_path=str(t))
+            dijo.append("Para buscar" in self.accion(sesion="b%d" % n))
+        self.assertEqual(dijo, [False, True])
+
+    def test_una_charla_que_no_se_puede_leer_cuenta_como_que_hay_clave(self):
+        carpeta = self.tmp / "no-es-un-archivo"
+        carpeta.mkdir()                          # existe y pesa algo, pero no se abre: igual en Windows
+        self.assertEqual(R._en_el_medio(str(carpeta)), (True, True))
+        self.assertEqual(R._en_el_medio(str(self.tmp / "sesion-recien-abierta.jsonl")), (False, False), "todavía no hay charla")
+
     def test_una_respuesta_corta_a_una_pregunta_se_vuelve_a_decidir(self):
         self.con_otra_ia()
         self.pedir_y_esperar(env={"FALSO_RADAR": GEMINI})

@@ -117,9 +117,14 @@ def dicha(texto):
 
 def _en_el_medio(ruta):
     """(claves, personas) en toda la charla: de una larga se habían leído el principio y el final. Si es enorme, cuenta como que hay."""
+    if not ruta:
+        return False, False
     try:
-        largo = os.path.getsize(ruta) if ruta else 0
-    except OSError:
+        with open(ruta, "rb") as f:
+            largo = f.seek(0, 2)
+    except FileNotFoundError:            # sesión recién abierta: todavía no hay charla
+        return False, False
+    except OSError:                      # hay algo y no se puede leer: con la duda, sí
         return True, True
     if not E.COLA_CHARLA < largo <= MUY_LARGA:
         return (largo > MUY_LARGA,) * 2
@@ -186,7 +191,7 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
         todo = "\n".join([pedido] + [t for q, t in entera if q == "Persona"] + [t for _, t in entera[-E.MAX_CHARLA:]])
         d["claves"] = d["claves"] or privado[0] or con_claves("\n".join([pedido] + [t for _, t in entera[-E.MAX_CHARLA:]])) or dicha("\n".join(t for _, t in entera))
         d["personas"] = out["personas"] = d["personas"] or privado[1] or bool(TOCA_PERSONAS.search(todo))
-        if not (d["claves"] and d["personas"]) and puede_otra(cwd):          # solo si se podría proponer otra IA
+        if not (d["claves"] and d["personas"]):          # siempre: también se le puede recomendar un buscador, que es mandarle algo a otro
             claves, personas = _en_el_medio(transcript)
             d["claves"], d["personas"] = d["claves"] or claves, d["personas"] or personas
             out["personas"] = d["personas"]
