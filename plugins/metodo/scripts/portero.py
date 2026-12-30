@@ -860,6 +860,8 @@ def pedir_ayudante(datos, sesion, inicio):
 
 def arranca_ayudante(datos, sesion):
     """SubagentStart: entrega la línea más vieja preparada para ese tipo de ayudante, una sola vez."""
+    if con_elegidor():
+        freno().reparto(lambda R: R.TAM.nace(datos, sesion))
     for ruta in sorted(glob.glob(glob.escape(_sala(sesion, str(datos.get("agent_type") or ""))) + "*.json")):
         mia = ruta + ".mia%d" % os.getpid()
         try:
@@ -925,7 +927,7 @@ def mensaje_con_elegidor(datos, sesion, prompt, inicio):
     if es_confirmacion(p[:2000]) and toks[0] == "no":
         return F.olvidar(sesion)
     if not toks or es_confirmacion(p[:2000]) or es_charla(p) or (len(toks) < MIN_PALABRAS and len(p) < MIN_PEDIDO and not set(toks) & VERBOS_TAREA):
-        return F.esperar_a_que_trabaje(sesion, p)
+        return F.esperar_a_que_trabaje(sesion, p, datos=datos)
     F.aviso_de_nuevas()
     tarea = solo_la_tarea(p) or p[:1500]
     bien, dato = F.mensaje(datos, sesion, tarea, inicio)

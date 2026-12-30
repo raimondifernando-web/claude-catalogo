@@ -132,16 +132,34 @@ def _renglones():
             yield from f
 
 
+CRECIO = {"se-cambio": "siguieron con otro ayudante o modelo", "siguio-igual": "los siguió el mismo, sin decir que faltara algo", "sin-terminar": "quedaron sin terminar y no se sabe quién los siguió", "ya-corresponde": "ya corrían con el modelo que correspondía",
+          "se-paso-solo": "se delegaron sin que hiciera falta avisar", "se-paso-sin-freno": "terminaron sin aviso, porque no se supo con qué seguir o solo faltaba la última prueba"}
+
+
+def _modelo(x):
+    x = str(x or "")
+    return x.capitalize() if x in ("haiku", "sonnet", "opus", "fable") else x if x in R.OTRAS else "sin dato"
+
+
 def uso(dias=7):
     """De cada trabajo repartido, cómo terminó. Lo anterior a la 0.99.8 no trae el modelo de la sesión: se cuenta aparte y no se opina."""
     desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat(timespec="seconds")
     d, porque, sin_otras, ias, viejos = {"bien": 0, "otra": 0, "sin": 0, "duda": 0, "nose": 0}, {}, {}, {}, 0
+    elegidos, hechos, tamanos = {}, {}, {"trabajos": 0, "crecieron": 0}
+    suma = lambda c, k: c.update({k: c.get(k, 0) + 1})
     for r in _renglones():
         with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
             x = json.loads(r)
-            if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion"):
+            if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion", "tamano"):
                 continue
             motivo = str(x.get("motivo") or "")
+            if x["evento"] == "tamano":
+                if x.get("previsto") in ("chico", "sigue") and motivo != "cortado":        # el cortado se cuenta cuando se sabe quién siguió
+                    tamanos["trabajos"] += 1
+                    if motivo in CRECIO:
+                        tamanos["crecieron"] += 1
+                        suma(tamanos, motivo)
+                continue
             if x.get("medida") != 2:
                 viejos += x["evento"] != "reparto" or motivo in ("chico", "sigue-a-medias")
                 continue
@@ -150,19 +168,21 @@ def uso(dias=7):
                     ia = str(x["ruteo"]).split("/")[0]
                     if ia in ("Claude Code",) + R.OTRAS:
                         ias[ia] = ias.get(ia, 0) + 1
+                        suma(elegidos, _modelo(str(x["ruteo"]).split("/")[1] if ia == "Claude Code" else ia))
                     for k in [k for k in R.SIN_OTRAS if k in (x.get("sin_otras") or [])]:
                         sin_otras[k] = sin_otras.get(k, 0) + 1
                 if motivo in ("chico", "sigue-a-medias"):
                     porque[motivo] = porque.get(motivo, 0) + 1
+                    suma(hechos, _modelo(x.get("modelo_sesion")))
             elif x["evento"] == "reparto-en-sesion":
+                suma(hechos, _modelo(x.get("modelo_sesion")))
                 if motivo in R.VALIDOS:
                     porque[motivo] = porque.get(motivo, 0) + 1
                 else:
                     d["duda" if motivo == "no-comprobado" else "sin"] += 1
-            elif "no" in (x.get("con_ayudante"), x.get("con_modelo")):
-                d["otra"] += 1
             else:
-                d["bien" if x.get("con_modelo") == "si" else "nose"] += 1
+                suma(hechos, _modelo(x.get("con")))
+                d["otra" if "no" in (x.get("con_ayudante"), x.get("con_modelo")) else "bien" if x.get("con_modelo") == "si" else "nose"] += 1
     validas, criollo = sum(porque.values()), R.PORQUE
     orden = lambda c: sorted(c.items(), key=lambda x: (-x[1], x[0]))
     total = sum(d.values()) + validas
@@ -176,6 +196,10 @@ def uso(dias=7):
         "- %d los hizo la sesión y no se pudo comprobar si correspondía" % d["duda"] if d["duda"] else "",
         "- %d salieron con otro ayudante o modelo que el elegido" % d["otra"],
         "- %d salieron, pero no se sabe con qué modelo" % d["nose"] if d["nose"] else "",
+        "Modelo elegido: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(elegidos)) if elegidos else "",
+        "Modelo con que se hizo: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(hechos)) if hechos else "",
+        "De %d que empezaron como algo chico o seguir algo empezado, %d resultaron más grandes%s." % (tamanos["trabajos"], tamanos["crecieron"], ": " + ", ".join(
+            "%d %s" % (tamanos[k], v) for k, v in CRECIO.items() if tamanos.get(k)) if tamanos["crecieron"] else "") if tamanos["trabajos"] else "",
         "IA elegida: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(ias)) if ias else "",
         "Por qué no salió otra IA (puede haber más de una causa por trabajo): %s." % ", ".join("%s %d" % (k, n) for k, n in orden(sin_otras)) if sin_otras else "",
         "Aparte, %d trabajos de una versión que no anotaba el modelo de la sesión: no se cuentan." % viejos if viejos else "") if x)
@@ -440,7 +464,7 @@ def _no_se_sigue(d):
     return [k for k in ("ayudante", "modelo", "esfuerzo") if t.get(k, [0, 0])[1] >= MINIMO_REAL and t[k][0] < PISO_SEGUIDO * t[k][1]]
 
 
-MOTIVO_EN_CRIOLLO = {"sigue-a-medias": "porque seguía algo a medias", "chico": "porque era chico", "sin-herramientas": "porque el ayudante no tenía las herramientas",
+MOTIVO_EN_CRIOLLO = {"sigue-a-medias": "porque seguía algo a medias", "chico": "porque eran uno o dos pasos", "charlado": "porque dependía de lo charlado", "sin-herramientas": "porque el ayudante no tenía las herramientas",
                      "lo-pidio": "porque así lo decía el pedido", "ya-es-el-elegido": "porque ya trabajaba con lo elegido", "ya-encargada": "porque otra sesión se lo encargó"}
 
 

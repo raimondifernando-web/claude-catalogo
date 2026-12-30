@@ -240,7 +240,7 @@ ruteo_claude:
         - production
         - migracion
         - diseno de sistema
-  etapas_nota: "Ruteo por ETAPA del desarrollo (2026-11-01): cada etapa arranca con su IA, modelo y esfuerzo por defecto; `radar.py ruteo <etapa>` lo resuelve con el cupo de hoy y devuelve la línea «Ruteo: …» para el pedido. `fila` = nivel y esfuerzo de Claude (sale de las tareas de arriba); `categoria` = qué IA conviene según el ranking. `delegable: true` = si otra IA tiene cupo y lo hace igual de bien, va ahí primero; con datos privados, de clientes o de la configuración propia (--sensible) se queda en Claude. Subir o bajar un escalón: las 3 preguntas de la nota de arriba. Lo escribe una persona a mano."
+  etapas_nota: "Ruteo por ETAPA del desarrollo (2026-11-01): cada etapa arranca con su IA, modelo y esfuerzo por defecto; `radar.py ruteo <etapa>` lo resuelve con el cupo de hoy y devuelve la línea «Ruteo: …» para el pedido. `fila` = nivel y esfuerzo de Claude (sale de las tareas de arriba); `categoria` = qué IA conviene según el ranking. `delegable: true` = si otra IA tiene cupo y lo hace igual de bien, va ahí primero; con datos privados, de clientes o de la configuración propia (--sensible) se queda en Claude. Subir o bajar un escalón: las 3 preguntas de la nota de arriba. `chico` = el escalón de un pedido chico, simple y que se entiende solo (`--chico`); no vale con algún «sí», con datos de personas en el pedido ni con algo delicado (claves, un texto para otra persona). Lo escribe una persona a mano."
   etapas:
     - id: explorar
       nombre: "Explorar o buscar (código, archivos, inventario)"
@@ -291,6 +291,7 @@ ruteo_claude:
       categoria: desarrollo
       medida: code
       nivel_base: N2
+      chico: N1
       delegable: true
       motivo: "tarea acotada con criterio claro; Codex o Gemini con cupo primero, Claude si toca datos o configuración propia"
       palabras:
@@ -364,6 +365,7 @@ ruteo_claude:
       fila: implementar_acotado
       categoria: escritura
       nivel_base: N2
+      chico: N1
       delegable: false
       motivo: "escribir en castellano sobre lo ya decidido; si es texto para un tercero, después pasa por humanizalo"
       palabras:
