@@ -13,6 +13,12 @@
 - **Sabido y sin arreglar:** en una charla de más de 8 MB no se busca si hay claves: cuenta como que hay, y todo queda en Claude. Se probó leerlas enteras: en los 29 casos medidos igual aparecían datos de personas, así que no cambiaba nada, y la más lenta tardó casi 9 segundos.
 - **Todavía no se midió** con el Claude verdadero lo que cambia en esta versión.
 
+## 0.99.7 — 2026-12-30
+**Google Drive y PubMed, cargados una sola vez.** Llega solo; por ahora en Mac.
+- **Qué cambia:** tres paquetes (`small-business`, `healthcare` y `pubmed`) traen su propia copia de Google Drive o PubMed. Si además tenés ese servicio conectado en tu cuenta de Claude, cada sesión cargaba los dos. Ahora la puesta al día diaria deja solo el de tu cuenta.
+- **No te quedás sin nada:** lo hace solo si vio una sesión reciente con los dos andando. Si más adelante desconectás el de tu cuenta, el del paquete vuelve solo después de unas cinco sesiones tuyas (o antes, si borrás esa línea). Los paquetes siguen prendidos enteros.
+- **Se ve y se deshace:** sale en el aviso diario, con el nombre de la copia de tus ajustes. Si lo sacás a mano, no lo vuelve a tocar. `CONECTORES_REPETIDOS_OFF=1` evita cambios nuevos; no deshace el que ya se hizo.
+
 ## 0.99.6 — 2026-12-30
 **Menos trabas y menos repetidos, sin que tengas que hacer nada.** Llega solo con el paquete.
 - **Tu computadora no se traba al unir:** las pruebas pesadas de `unir-a-main` van de a una, aunque haya varias sesiones uniendo a la vez. La que espera lo dice. Si cortás el programa, también se cortan sus pruebas.
