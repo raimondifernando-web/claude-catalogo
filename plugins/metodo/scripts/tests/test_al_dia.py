@@ -340,6 +340,11 @@ class AlDiaAjustesL5(unittest.TestCase):
             for roto in ("[1, {}", '["x"]', '{"plugin:pubmed:PubMed": 3}'):
                 (d / "vigia/conectores-frenados.json").write_text(roto)
                 self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), ["+plugin:healthcare:PubMed"])
+            estado = d / "vigia/conectores-frenados.json"
+            estado.write_text('{"plugin:healthcare:PubMed": "puesto"}')
+            s.write_text("{a medio escribir")               # no se lee: no cuenta como que la persona sacó el freno
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), [])
+            self.assertIn('"puesto"', estado.read_text())
             s.write_text('{"deniedMcpServers": "raro"}')
             self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), [])
             r = subprocess.run([sys.executable, str(cr), "--aplicar", str(s), "+plugin:otro:ajeno"], timeout=60)

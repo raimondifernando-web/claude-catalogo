@@ -195,7 +195,7 @@ def cambios(proyectos, ajustes, dias=14):
     Se frena solo si en UNA misma sesión reciente estaban los dos con funciones en común: así consta que el de la cuenta
     anda. Se suelta solo lo que frenó este programa, cuando el de la cuenta ya no aparece: nadie se queda sin el servicio.
     Si la persona sacó el freno a mano, ese nombre queda respetado: ni se pone ni se saca."""
-    lista = leer_json(ajustes, {}).get("deniedMcpServers", [])
+    lista = leer_json(ajustes, {"deniedMcpServers": None}).get("deniedMcpServers", [])   # ilegible: no se decide nada
     if not isinstance(lista, list):
         return []
     desde = time.time() - dias * 86400
