@@ -2,7 +2,7 @@
 """Pruebas del saldo real y los frenos de scrapingdog: API falsa en 127.0.0.1, carpeta temporal, sin llavero ni red.
 Correr: python3 test_scrapingdog_saldo.py (desde esta carpeta).
 Disparador: encadenado — lo corre quien toca scrapingdog; prueba de disparo: este archivo."""
-import datetime, importlib.machinery, importlib.util, json, os, socket, subprocess, sys, tempfile, threading, time
+import datetime, importlib.machinery, importlib.util, json, os, re, socket, subprocess, sys, tempfile, threading, time
 import unittest, urllib.error, urllib.parse
 from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +37,9 @@ class Falso(BaseHTTPRequestHandler):
                 return
             time.sleep(Falso.demora)
             codigo, cuerpo = 200, b"<html>hola</html>"
+            if Falso.modo == "repite":        # respuesta correcta que repite la dirección con la llave, cruda y codificada
+                q = urllib.parse.parse_qs(u.query)["api_key"][0]
+                cuerpo = ("%s | %s | api_key=%s" % (q, urllib.parse.quote_plus(q), urllib.parse.quote(q, safe=""))).encode()
         self.send_response(codigo)
         if Falso.location and u.path == "/account":
             self.send_header("location", Falso.location)
@@ -279,6 +282,67 @@ class Frenos(Base):
 
 
 PEDIDOS = ((("https://ejemplo.com/a",), 1), (("--probar",), 1), (("--mapas", "x"), 5), (("--instagram-perfil", "negocio"), 15))
+
+
+class Hallazgos(Base):
+    def test_la_respuesta_correcta_no_entrega_la_llave(self):
+        llave = "llave falsa+con/signos=1234"
+        Falso.modo = "repite"
+        for i, args in enumerate(a for a, _ in PEDIDOS if a != ("--probar",)):
+            for salida in (None, os.path.join(self.dir, "s%d.txt" % i)):
+                with self.subTest(args=args, salida=salida):
+                    extra = ("--salida", salida) if salida else ()
+                    rc, out, err = self.correr(*args, *extra, SCRAPINGDOG_LLAVE=llave)
+                    self.assertEqual(rc, 0, err)
+                    if salida:
+                        with open(salida) as f:
+                            out = f.read()
+                    self.assertIn("[LLAVE_OCULTA]", out)
+                    for forma in (llave, urllib.parse.quote_plus(llave), urllib.parse.quote(llave, safe="")):
+                        self.assertNotIn(forma, out + err)
+
+    def test_direcciones_internas_disimuladas(self):
+        m = cargar()
+        for url in ("http://localhost./a", "http://algo.local/a", "http://algo.internal./a", "http://a.localhost/", "http://0177.0.0.1/",
+                    "http://127.1/", "http://0x7f.0.0.1/", "http://127.0.0.1./", "http://100.64.0.1/", "http://224.0.0.1/", "http://0.0.0.0/"):
+            with self.subTest(url=url), self.assertRaises(m.Salida):
+                m.validar_url(url)
+        for url in ("https://ejemplo.com./a", "http://8.8.8.8/", "https://1.ejemplo.com/"):
+            m.validar_url(url)
+
+    def test_sin_proxies_del_entorno(self):
+        proxy = "http://127.0.0.1:1"
+        rc, out, err = self.pedir(http_proxy=proxy, HTTP_PROXY=proxy, no_proxy="", NO_PROXY="")
+        self.assertEqual(rc, 0, err)
+
+    def test_certificados_ajenos_frenan_antes_de_leer_la_llave(self):
+        for nombre in ("SSL_CERT_FILE", "SSL_CERT_DIR", "SSLKEYLOGFILE"):
+            with self.subTest(nombre=nombre), mock.patch.dict(os.environ, {nombre: "/tmp/x"}, clear=True):
+                m = cargar()
+                with mock.patch.object(m.subprocess, "run", side_effect=AssertionError("llavero real")), mock.patch.object(m, "err") as e:
+                    self.assertEqual(m.main(["--saldo"]), 64)
+                self.assertIn(nombre, e.call_args[0][0])
+
+    def test_ok_gasto_tiene_tope_duro(self):
+        Falso.cuenta = {"remainingApiCredits": 100000}
+        rc, _, err = self.pedir("--ok-gasto", "2001")
+        self.assertEqual((rc, Falso.pedidos), (64, 0), err)
+        self.anotar(2000)
+        rc, _, err = self.pedir("--ok-gasto", "2000")
+        self.assertEqual((rc, Falso.pedidos), (65, 0), err)
+        self.assertIn("tope duro es 2000", err)
+        rc, _, err = self.pedir()
+        self.assertNotIn("--ok-gasto", err)
+
+    def test_la_skill_entrecomilla_lo_que_viene_de_afuera(self):
+        with open(os.path.join(AQUI, "..", "..", "SKILL.md"), encoding="utf-8") as f:
+            txt = f.read()
+        self.assertIn("%27", txt)
+        ordenes = re.findall(r"`(python3 -I PROG [^`]*)`", txt)
+        self.assertTrue(ordenes)
+        for orden in ordenes:
+            sin = re.sub(r"--(max-bytes|ok-gasto) N", "", re.sub(r"'[^']*'", "", orden))
+            self.assertNotRegex(sin, r'[<>"]', orden)
 
 
 class Revision(Base):

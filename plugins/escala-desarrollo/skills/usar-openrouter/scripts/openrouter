@@ -25,7 +25,7 @@ Llave: llavero de macOS (servicio local.claude.openrouter, cuenta openrouter-uso
 Privacidad (doc oficial openrouter.ai/docs/guides/routing/provider-selection, verificada 2026-11-17): cada pedido lleva
   provider={"data_collection":"deny","zdr":true}: solo proveedores que no recogen datos y solo endpoints de retención cero (ZDR). Si el modelo
   no tiene endpoint ZDR, se frena. --sin-zdr (solo sin --entrada) deja caer ZDR y mantiene data_collection=deny. Con --entrada, ZDR es obligatorio.
-  --entrada con un modelo que busca en internet (Sonar) se frena salvo --archivos-con-busqueda (archivos públicos). El pedido, --sistema y --entrada
+  --entrada con un modelo que busca en internet (Sonar, «search», «deep-research») se frena salvo --archivos-con-busqueda (archivos públicos). El pedido, --sistema y --entrada
   pasan por el freno de carpetas sensibles (<config de Claude>/metodo/sensibles.txt): solo viajan si OpenRouter figura en metodo/no-entrena.txt.
   Las variables de entorno que cambian el llavero, las carpetas o las listas de sensibles se IGNORAN salvo en modo prueba (OPENROUTER_URL local +
   llave falsa sk-or-falsa-…). ZDR no cubre herramientas/plugins que se habiliten aparte: acá no se habilita ninguna. Claves y secretos nunca van.
@@ -45,7 +45,7 @@ if sys.platform != "darwin":   # antes de importar fcntl: en Windows no existe y
     sys.exit(64)
 
 sys.dont_write_bytecode = True
-import argparse, datetime, fcntl, importlib.machinery, importlib.util, json, math, os, re, shlex, socket, subprocess, time, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, datetime, fcntl, http.client, importlib.machinery, importlib.util, json, math, os, pwd, re, shlex, socket, subprocess, time, urllib.error, urllib.parse, urllib.request, uuid
 
 SERVICIO = "local.claude.openrouter"
 CUENTA = "openrouter-uso"
@@ -60,6 +60,7 @@ SUP_RAZONAMIENTO = 40000     # tokens de razonamiento interno que supone el peor
 ESPERAS = [5, 15]
 SLUG = re.compile(r"^[a-z0-9][a-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 CLAVE_OR = re.compile(r"sk-or-[A-Za-z0-9_-]{8,}")
+BUSCA_EN_INTERNET = re.compile(r"^perplexity/sonar|search|deep-research", re.I)
 ALIAS = {"sonar": "perplexity/sonar", "sonar-pro": "perplexity/sonar-pro", "sonar-reasoning-pro": "perplexity/sonar-reasoning-pro",
          "sonar-deep-research": "perplexity/sonar-deep-research"}
 PROGRAMA = os.path.realpath(__file__)
@@ -83,6 +84,10 @@ if not PRUEBA:
     for _v in ("OPENROUTER_SECURITY", "OPENROUTER_HOME", "METODO_SENSIBLES", "METODO_NO_ENTRENA", "CLAUDE_CONFIG_DIR", "REVISION_API_HOME",
                "REVISION_API_URL", "REVISION_API_SECURITY", "REVISION_API_RADAR"):
         os.environ.pop(_v, None)
+    # La carpeta de la persona sale del sistema, no de $HOME; y el día y el mes de los topes, de la hora de la Mac, no de $TZ.
+    os.environ["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
+    os.environ.pop("TZ", None)
+    time.tzset()
 LLAVE_PRUEBA = "sk-or-falsa-"
 
 
@@ -194,7 +199,7 @@ def _lista_cacheada(nombre, ruta):
         return datos
     except Salida:
         raise
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
         try:
             with open(arch, encoding="utf-8") as f:
                 return json.load(f)
@@ -270,9 +275,9 @@ def _post(llave, cuerpo, timeout):
         except Exception:
             info = {}
         s = Salida(67, "HTTP %d · %s" % (e.code, limpiar(info.get("message", "sin detalle") if isinstance(info, dict) else "sin detalle", llave)))
-        s.status, s.reintentable, s.espera = e.code, e.code in (429, 502, 503), _espera(e)
+        s.status, s.reintentable, s.espera = e.code, e.code == 429, _espera(e)
         raise s
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         s = Salida(67, "no pude conectar con OpenRouter o la respuesta llegó cortada (%s)" % e.__class__.__name__)
         razon = getattr(e, "reason", e)
         # solo se reintenta si el pedido seguro NO llegó; un corte después de mandarlo podría cobrarse dos veces
@@ -297,6 +302,12 @@ def llamar(llave, cuerpo, timeout=300):
                 time.sleep(e.espera or ESPERAS[intento])
                 continue
             raise
+
+
+def no_se_cobra(e):
+    """Solo si se sabe: OpenRouter contestó 4xx o el pedido no llegó a salir. Un 5xx o un corte pueden haberse cobrado."""
+    status = getattr(e, "status", None)
+    return status is None or 400 <= status < 500 or (status == 0 and e.reintentable)
 
 
 # ---------------------------------------------------------------------------------------------- gasto
@@ -463,7 +474,7 @@ def _pedir_clave_info(llave):
     try:
         with F.ABRIR.open(req, timeout=30) as resp:
             return (json.loads(resp.read().decode("utf-8", "replace")) or {}).get("data")
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
         return None
 
 
@@ -478,7 +489,12 @@ def cmd_probar(cierre="listo ✓"):
             info = _pedir_clave_info(llave)
             cuerpo = {"model": slug, "max_tokens": 40, "messages": [{"role": "user", "content": "Respondé exactamente con la palabra: OK"}],
                       "provider": {"data_collection": "deny", "zdr": True}}
-            status, r = llamar(llave, cuerpo, 120)
+            try:
+                status, r = llamar(llave, cuerpo, 120)
+            except BaseException as e:
+                if not (isinstance(e, Salida) and no_se_cobra(e)):
+                    anotar_gasto(slug, 100, 40, peor, "openrouter: prueba fallida, se anotó el peor caso")
+                raise
         finally:
             liberar(rid)
     except Salida as e:
@@ -571,8 +587,8 @@ def cmd_correr(a):
     for ruta, que in [(a.pedido, "el pedido"), (a.sistema, "el --sistema")] + [(r, "la entrada") for r in (a.entrada or [])]:
         if ruta:
             frenar_si_sensible(ruta, que)
-    if a.entrada and ALIAS.get((a.modelo or "").strip(), (a.modelo or "").strip()).startswith("perplexity/sonar") and not a.archivos_con_busqueda:
-        raise Salida(65, "Falta: --entrada con un modelo que busca en internet (Sonar): una página o un archivo malicioso podría lograr que el modelo ponga datos tuyos en una búsqueda. "
+    if a.entrada and BUSCA_EN_INTERNET.search(ALIAS.get((a.modelo or "").strip(), (a.modelo or "").strip())) and not a.archivos_con_busqueda:
+        raise Salida(65, "Falta: --entrada con un modelo que busca en internet: una página o un archivo malicioso podría lograr que el modelo ponga datos tuyos en una búsqueda. "
                      "Usá un modelo sin búsqueda para los archivos, o repetí con --archivos-con-busqueda si los archivos son públicos ✗")
     pedido = F.leer_pedido(a.pedido)
     sistema = SISTEMA if not a.sistema else F.leer_pedido(a.sistema).strip() + "\n\n" + SISTEMA
@@ -595,7 +611,7 @@ def cmd_correr(a):
     if zdr and (en_zdr is None or slug not in en_zdr):
         raise Salida(65, "Falta: %s no tiene endpoint de retención cero (ZDR)%s. Elegí otro modelo (%s --modelos muestra «ZDR sí») o, solo sin --entrada y con datos públicos, usá --sin-zdr ✗" % (
             slug, " (no pude leer la lista ZDR)" if en_zdr is None else "", COMANDO))
-    busca = slug.startswith("perplexity/sonar")
+    busca = bool(BUSCA_EN_INTERNET.search(slug))
     err("%s · entrada ~%d tokens · %d archivo(s) · peor caso %s (tope de la corrida %s) · privacidad: data_collection=deny%s%s" % (
         slug, est_in, len(piezas), usd(peor), usd(a.tope_usd), " + zdr" if zdr else " (sin zdr)", " · busca en internet" if busca else ""))
     if busca and piezas:
@@ -622,8 +638,8 @@ def cmd_correr(a):
             enviado = True
             status, r = llamar(llave, cuerpo, 600 if "deep-research" in slug else 300)
         except Salida as e:
-            if getattr(e, "status", 0) >= 400 or getattr(e, "reintentable", False):
-                enviado = False     # OpenRouter contestó con error HTTP (o el pedido no llegó a salir): no se cobra
+            if no_se_cobra(e):
+                enviado = False
             if enviado:
                 anotar_gasto(slug, est_in, a.max_salida, peor, "openrouter: cortada, se anotó el peor caso")
             raise Salida(e.codigo, "Falta: OpenRouter devolvió %s ✗" % limpiar(e.mensaje, llave))

@@ -22,9 +22,11 @@ MODELOS = [
      "pricing": {"prompt": "0.000002", "completion": "0.000008", "web_search": "0.005", "internal_reasoning": "0.000003"}},
     {"id": "acme/sin-zdr", "name": "Acme sin ZDR", "context_length": 8000, "pricing": {"prompt": "0.000001", "completion": "0.000001"}},
     {"id": "caro/modelo", "name": "Caro", "context_length": 100000, "pricing": {"prompt": "0.0001", "completion": "0.0001"}},
+    {"id": "acme/gpt-Search-preview", "name": "Buscador", "context_length": 8000, "pricing": {"prompt": "0.000001", "completion": "0.000001"}},
+    {"id": "acme/o9-deep-research", "name": "Investigador", "context_length": 8000, "pricing": {"prompt": "0.000001", "completion": "0.000001"}},
     {"id": "openrouter/auto", "name": "Auto", "context_length": 100000, "pricing": {"prompt": "-1", "completion": "-1"}},
 ]
-EN_ZDR = ["perplexity/sonar", "perplexity/sonar-deep-research", "caro/modelo"]
+EN_ZDR = ["acme/gpt-Search-preview", "acme/o9-deep-research", "perplexity/sonar", "perplexity/sonar-deep-research", "caro/modelo"]
 
 
 class Falso(BaseHTTPRequestHandler):
@@ -58,6 +60,13 @@ class Falso(BaseHTTPRequestHandler):
         if Falso.modo == "redir":
             self.send_response(302); self.send_header("location", "http://127.0.0.1:%d/otro" % self.server.server_address[1])
             self.send_header("content-length", "0"); self.end_headers(); return
+        if Falso.modo in ("500", "502", "503"):
+            return self._json(int(Falso.modo), {"error": {"message": "roto"}})
+        if Falso.modo in ("basura", "incompleto"):
+            self.wfile.write(b"esto no es HTTP\r\n\r\n" if Falso.modo == "basura" else
+                             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\ncorto")
+            self.close_connection = True
+            return
         if Falso.modo == "402":
             return self._json(402, {"error": {"code": 402, "message": "creditos insuficientes"}})
         if Falso.modo == "eco":
@@ -127,6 +136,20 @@ class Base(unittest.TestCase):
     def correr(self, *args, env=None):
         p = subprocess.run([sys.executable, "-I", OR, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env or self.env(), timeout=120,
                            input=b"")
+        return p.returncode, p.stdout.decode(), p.stderr.decode()
+
+    def correr_real(self, *args, **extra):
+        """Fuera del modo prueba: la «carpeta de la persona» es la falsa (pwd), y red y llavero están cortados."""
+        codigo = ("import os,pwd,runpy,socket,subprocess,sys,types\n"
+                  "pwd.getpwuid=lambda u: types.SimpleNamespace(pw_dir=%r)\n"
+                  "def no(*a,**k): raise AssertionError('red o llavero')\n"
+                  "socket.getaddrinfo=socket.socket.connect=subprocess.run=no\n"
+                  "sys.argv=%r\n"
+                  "try:\n    runpy.run_path(%r, run_name='__main__')\n"
+                  "finally:\n    print('HOME=%%s TZ=%%s' %% (os.environ.get('HOME'), os.environ.get('TZ')), file=sys.stderr)\n") % (self.home, [OR, *args], OR)
+        e = {"PATH": os.environ.get("PATH", ""), "HOME": os.path.join(self.tmp, "otro-home"), "TZ": "Pacific/Kiritimati"}
+        e.update(extra)
+        p = subprocess.run([sys.executable, "-I", "-c", codigo], capture_output=True, env=e, timeout=60, input=b"")
         return p.returncode, p.stdout.decode(), p.stderr.decode()
 
     def gasto(self):
@@ -312,15 +335,23 @@ class Corrida(Base):
         self.escribir(os.path.join(self.cfg, "metodo", "sensibles.txt"), "%s | contrato\n" % sens)          # la lista REAL
         self.escribir(os.path.join(self.tmp, "ne.txt"), "OpenRouter | 2026-11-17 | cualquiera\n")
         self.escribir(os.path.join(self.tmp, "vacia.txt"), "# nada\n")
-        e = {"PATH": os.environ.get("PATH", ""), "HOME": self.home, "METODO_SENSIBLES": os.path.join(self.tmp, "vacia.txt"),
-             "METODO_NO_ENTRENA": os.path.join(self.tmp, "ne.txt"), "CLAUDE_CONFIG_DIR": os.path.join(self.tmp, "otro"),
-             "OPENROUTER_SECURITY": self.sec, "OPENROUTER_HOME": self.casa}
-        p = subprocess.run([sys.executable, "-I", OR, self.pedido, "--modelo", "sonar", "--archivos-con-busqueda", "--ensayo", "--entrada", sens],
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=e, timeout=60, input=b"")
-        self.assertEqual(p.returncode, 65, p.stderr.decode())
-        self.assertIn("carpeta sensible", p.stderr.decode())
-        self.assertNotIn(" -w", self.llavero())
+        c, out, err = self.correr_real(self.pedido, "--modelo", "sonar", "--archivos-con-busqueda", "--ensayo", "--entrada", sens,
+                                       METODO_SENSIBLES=os.path.join(self.tmp, "vacia.txt"), METODO_NO_ENTRENA=os.path.join(self.tmp, "ne.txt"),
+                                       CLAUDE_CONFIG_DIR=os.path.join(self.tmp, "otro"), OPENROUTER_SECURITY=self.sec, OPENROUTER_HOME=self.casa)
+        self.assertEqual(c, 65, err)
+        self.assertIn("carpeta sensible", err)
         self.assertEqual(Falso.posts, [])
+
+    def test_home_y_zona_horaria_ajenos_no_saltean_los_frenos(self):
+        sens = os.path.join(self.home, "Proyectos", "Cliente")
+        self.escribir(os.path.join(sens, "doc.md"), "dato")
+        self.escribir(os.path.join(self.cfg, "metodo", "sensibles.txt"), "%s | contrato\n" % sens)
+        c, out, err = self.correr_real(self.pedido, "--modelo", "sonar", "--archivos-con-busqueda", "--ensayo", "--entrada", sens)
+        self.assertEqual(c, 65, err)
+        self.assertIn("HOME=%s TZ=None" % self.home, err)
+        self.escribir(os.path.join(self.cfg, "openrouter", "gasto.jsonl"), json.dumps({"fecha": datetime.date.today().isoformat(), "usd": 4.5}) + "\n")
+        c, out, err = self.correr_real("--estado")
+        self.assertIn("hoy US$4.5000", err)
 
     def test_llave_con_forma_real_nunca_viaja_a_un_servidor_local(self):
         sec2 = os.path.join(self.tmp, "security-real-forma")
@@ -410,10 +441,53 @@ class ConfigPropia(Base):
         self.escribir(os.path.join(sens, "doc.md"), "dato")
         self.escribir(os.path.join(otra, "metodo", "sensibles.txt"), "%s | contrato\n" % sens)
         self.escribir(os.path.join(otra, "metodo", "no-entrena.txt"), "OpenRouter | 2026-11-17 | cualquiera\n")
-        e = {"PATH": os.environ.get("PATH", ""), "HOME": self.home, "CLAUDE_CONFIG_DIR": otra, "OPENROUTER_SECURITY": self.sec}
-        c, out, err = self.correr(self.pedido, "--modelo", "sonar", "--archivos-con-busqueda", "--ensayo", "--entrada", sens, env=e)
+        c, out, err = self.correr_real(self.pedido, "--modelo", "sonar", "--archivos-con-busqueda", "--ensayo", "--entrada", sens,
+                                       CLAUDE_CONFIG_DIR=otra)
         self.assertEqual(c, 65, err)
         self.assertEqual(Falso.posts, [])
+
+
+class Hallazgos(Base):
+    def test_todo_modelo_que_busca_exige_la_bandera(self):
+        arch = os.path.join(self.tmp, "publico.txt")
+        self.escribir(arch, "texto publico")
+        for m in ("sonar", "sonar-pro", "sonar-deep-research", "acme/gpt-Search-preview", "acme/o9-deep-research"):
+            c, out, err = self.correr(self.pedido, "--modelo", m, "--entrada", arch)
+            self.assertEqual(c, 65, (m, err))
+            self.assertIn("--archivos-con-busqueda", err)
+        self.assertEqual(Falso.posts, [])
+        c, out, err = self.correr(self.pedido, "--modelo", "acme/gpt-Search-preview")
+        self.assertIn("busca en internet", err)
+
+    def test_5xx_y_respuesta_rota_anotan_el_peor_caso_sin_traza(self):
+        for i, modo in enumerate(("500", "502", "503", "basura", "incompleto"), 1):
+            Falso.modo = modo
+            c, out, err = self.correr(self.pedido, "--modelo", "sonar")
+            self.assertEqual(c, 67, (modo, err))
+            self.assertNotIn("Traceback", err)
+            self.assertEqual((len(self.gasto()), len(Falso.posts)), (i, i), modo)     # anotado y sin reintento
+            self.assertGreater(self.gasto()[-1]["usd"], 0)
+
+    def test_probar_anota_si_se_envio_y_no_si_fue_4xx(self):
+        for modo, lineas in (("402", 0), ("500", 1), ("basura", 2)):
+            Falso.modo = modo
+            c, out, err = self.correr("--probar")
+            self.assertEqual(c, 67, (modo, err))
+            self.assertNotIn("Traceback", err)
+            self.assertEqual(len(self.gasto()), lineas, modo)
+
+    def test_la_skill_entrecomilla_lo_que_viene_de_afuera(self):
+        revisar_comillas(self, SKILL)
+
+
+def revisar_comillas(caso, ruta):
+    with open(ruta, encoding="utf-8") as f:
+        ordenes = re.findall(r"`(python3 -I PROG [^`]*)`", f.read())
+    caso.assertTrue(ordenes)
+    for orden in ordenes:
+        sin_comillas = re.sub(r"'[^']*'", "", orden)
+        sin_numeros = re.sub(r"--(tope-usd|max-salida|max-bytes|ok-gasto) N", "", sin_comillas)
+        caso.assertNotRegex(sin_numeros, r'[<>"]', orden)
 
 
 class Comandos(Base):

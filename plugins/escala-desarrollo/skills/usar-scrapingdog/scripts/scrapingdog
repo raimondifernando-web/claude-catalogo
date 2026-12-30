@@ -20,7 +20,7 @@ Créditos y costos:
     10 minutos para el freno; a esa lectura se le resta lo gastado desde esta Mac después de leerla.
   - Si el saldo no se puede leer, se dice y vale un tope local de 100 créditos por mes calendario, contando lo ya
     gastado ese mes desde esta Mac. Si además la última lectura estaba agotada, vencida o no alcanza, frena.
-  - Freno diario: más de 500 créditos en un día desde esta Mac pide --ok-gasto N (tope de ese día).
+  - Freno diario: más de 500 créditos en un día desde esta Mac pide --ok-gasto N (tope de ese día). Nunca más de 2000 por día.
   - Pedido simple: 1 crédito. Con --dinamico (renderizado de JavaScript): 5 créditos.
   - Registro local de llamadas en ~/.claude/scrapingdog/gasto.jsonl (permisos 600). Los pedidos en curso se
     reservan bajo un candado, para que varios en paralelo no salteen los frenos.
@@ -87,6 +87,7 @@ TIMEOUT_DEF = 90                 # 90 segundos de espera máxima
 TIMEOUT_SALDO = 15
 SALDO_VIGENTE_S = 600            # cuánto vale una lectura de saldo para el freno
 FRENO_DIA = 500                  # créditos por día desde esta Mac sin --ok-gasto
+TOPE_DURO_DIA = 2000             # ni con --ok-gasto
 RESERVA = None                   # id del pedido en curso de este proceso
 
 
@@ -108,8 +109,18 @@ def limpiar(texto, llave=None):
     t = str(texto)
     if llave and isinstance(llave, str) and llave.strip():
         t = t.replace(llave.strip(), "[LLAVE_OCULTA]")
+    if llave and isinstance(llave, str) and llave.strip():
+        for forma in (urllib.parse.quote_plus(llave.strip()), urllib.parse.quote(llave.strip(), safe="")):
+            t = t.replace(forma, "[LLAVE_OCULTA]")
     t = re.sub(r'([?&]api_key=)[^& \t\r\n"\'<>]+', r'\1[LLAVE_OCULTA]', t)
     return t
+
+
+def tapar(contenido, llave):
+    """La respuesta puede repetir la dirección del pedido: se tapa la llave (tal cual o codificada) antes de entregarla."""
+    for forma in (llave, urllib.parse.quote_plus(llave), urllib.parse.quote(llave, safe="")):
+        contenido = contenido.replace(forma.encode("utf-8"), b"[LLAVE_OCULTA]")
+    return contenido
 
 
 def sanitizar_url_registro(url_texto):
@@ -155,15 +166,24 @@ def validar_url(url_texto):
     if not host:
         raise Salida(64, "Falta: URL sin nombre de host («%s») ✗" % url_texto)
 
-    host_limpio = host.lower().strip("[]")
+    host_limpio = host.lower().strip("[]").rstrip(".")
 
-    if host_limpio == "localhost":
+    if host_limpio == "localhost" or host_limpio.endswith((".localhost", ".local", ".internal")):
         raise Salida(64, "Falta: URL no permitida (apunta a localhost: «%s») ✗" % host)
+
+    # Un host hecho solo de números tiene que ser una IPv4 escrita normal (0177.0.0.1 o 127.1 son formas de disimular otra)
+    if host_limpio and all(re.fullmatch(r"0x[0-9a-f]*|[0-9]+", parte) for parte in host_limpio.split(".")):
+        try:
+            normal = str(ipaddress.IPv4Address(host_limpio)) == host_limpio
+        except ValueError:
+            normal = False
+        if not normal:
+            raise Salida(64, "Falta: URL no permitida (dirección numérica escrita de forma rara: «%s») ✗" % host)
 
     # Revisar si es una dirección IP (IPv4 o IPv6)
     try:
         ip = ipaddress.ip_address(host_limpio)
-        if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved:
+        if not ip.is_global or ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast:
             raise Salida(64, "Falta: URL no permitida (apunta a dirección IP privada o local: «%s») ✗" % host)
         return
     except ValueError:
@@ -312,7 +332,8 @@ class _SinRedirecciones(urllib.request.HTTPRedirectHandler):
         return None
 
 
-ABRIR = urllib.request.build_opener(_SinRedirecciones).open   # la llave va en la dirección: no se reenvía
+# la llave va en la dirección: sin proxies del entorno y sin redirecciones
+ABRIR = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SinRedirecciones).open
 
 
 def numero(valor):
@@ -498,6 +519,8 @@ def estado_saldo(lectura, filas, en_curso):
 
 def revisar_dia(costo, ok_gasto, filas, en_curso):
     total = gastado(filas, hoy_y_mes()[0]) + en_curso + costo
+    if total > TOPE_DURO_DIA:
+        raise Salida(65, "Falta: con este pedido serían %d créditos hoy desde esta Mac y el tope duro es %d por día ✗" % (total, TOPE_DURO_DIA))
     tope = max(FRENO_DIA, ok_gasto or 0)
     if total > tope:
         raise Salida(65, "Falta: con este pedido serían %d créditos hoy desde esta Mac y el freno es %d. "
@@ -589,6 +612,13 @@ def revisar_bases():
     for nombre in ("SCRAPINGDOG_API_BASE", "SCRAPINGDOG_URL_BASE"):
         if os.environ.get(nombre):
             validar_base(os.environ[nombre])
+
+
+def revisar_certificados():
+    """Con la llave real no se aceptan variables que cambian en quién confía la conexión o la dejan escrita."""
+    if not modo_prueba() and any(os.environ.get(v) for v in ("SSL_CERT_FILE", "SSL_CERT_DIR", "SSLKEYLOGFILE")):
+        raise Salida(64, "Falta: SSL_CERT_FILE/SSL_CERT_DIR/SSLKEYLOGFILE están puestas (cambian en quién confía la conexión o la dejan "
+                         "escrita); sacalas para este comando ✗")
 
 
 def leer_llave():
@@ -842,7 +872,7 @@ def cmd_correr(a):
         raise fallo_sin_respuesta(e, a.url, costo, llave)
 
     try:
-        escribir_salida(contenido, a.salida)
+        escribir_salida(tapar(contenido, llave), a.salida)
     except OSError as e:
         anotar_gasto(a.url, costo, status, llave)
         raise Salida(64, "Falta: no pude escribir en «%s» (%s) ✗" % (a.salida, e.__class__.__name__))
@@ -897,7 +927,7 @@ def _pedir(endpoint, params, costo, etiqueta, a):
         anotar_gasto(registro, costo, status, llave)
         raise Salida(67, "Falta: la respuesta superó el máximo permitido de %d bytes (--max-bytes); se anotó el gasto ✗" % a.max_bytes)
     try:
-        escribir_salida(contenido, a.salida)
+        escribir_salida(tapar(contenido, llave), a.salida)
     except OSError as e:
         anotar_gasto(registro, costo, status, llave)
         raise Salida(64, "Falta: no pude escribir en «%s» (%s) ✗" % (a.salida, e.__class__.__name__))
@@ -911,7 +941,7 @@ def cmd_mapas(a):
     """Buscar negocios en Google Maps (5 créditos por página de hasta 20 resultados)."""
     consulta = (a.mapas or "").strip()
     if not consulta:
-        raise Salida(64, "Falta: indicá qué buscar, por ejemplo --mapas \"ferretería en Rosario\" ✗")
+        raise Salida(64, "Falta: indicá qué buscar, por ejemplo --mapas 'ferretería en Rosario' ✗")
     params = {"query": consulta}
     if a.ll:
         if not RE_LL.match(a.ll):
@@ -977,6 +1007,9 @@ def main(argv=None):
         fijar_hora_local()
         a = p.parse_args(argv)
         revisar_bases()
+        revisar_certificados()
+        if a.ok_gasto is not None and a.ok_gasto > TOPE_DURO_DIA:
+            raise Salida(64, "Falta: --ok-gasto no puede pasar de %d créditos por día ✗" % TOPE_DURO_DIA)
         if a.saldo:
             return cmd_saldo(a.json)
         if a.estado:
