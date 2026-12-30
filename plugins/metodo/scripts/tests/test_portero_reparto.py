@@ -256,7 +256,7 @@ class TestRadar(Base):
         t.write_text(json.dumps({"type": "user", "message": {"content": "clave: abcd1"}}) + "\n", encoding="utf-8")
         self.pedir("clave: abcd1", env={"FALSO_RADAR": GEMINI}, transcript_path=str(t))
         self.assertEqual(self.leer()["estado"], "por-elegir", "lo decidido antes ya no vale")
-        self.assertNotIn("Antigravity", self.accion(env={"FALSO_RADAR": GEMINI}, transcript_path=str(t)))
+        self.assertNotIn("Lo hace otra IA", self.accion(env={"FALSO_RADAR": GEMINI}, transcript_path=str(t)))
         self.assertIn("--sin", self.consultas("radar")[-1])
 
     @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
@@ -378,8 +378,85 @@ class TestRadar(Base):
     def test_una_charla_que_no_se_puede_leer_cuenta_como_que_hay_clave(self):
         carpeta = self.tmp / "no-es-un-archivo"
         carpeta.mkdir()                          # existe y pesa algo, pero no se abre: igual en Windows
-        self.assertEqual(R._en_el_medio(str(carpeta)), (True, True))
-        self.assertEqual(R._en_el_medio(str(self.tmp / "sesion-recien-abierta.jsonl")), (False, False), "todavía no hay charla")
+        self.assertEqual(R._en_la_charla(str(carpeta)), (True, True))
+        self.assertEqual(R._en_la_charla(str(self.tmp / "sesion-recien-abierta.jsonl")), (False, False), "todavía no hay charla")
+        t = self.tmp / "t.jsonl"
+        for texto, esperado in (("", False), ("\0\0 basura \n{cortado", True), (json.dumps({"type": "attachment", "attachment": {"type": "hook"}}) + "\n", False)):
+            t.write_text(texto, encoding="utf-8")
+            self.assertEqual(R._en_la_charla(str(t)), (esperado,) * 2, "pesa y no se entiende: con la duda, sí. Sin mensajes todavía: no")
+
+    def charla(self, *turnos):
+        t = self.tmp / "charla.jsonl"
+        t.write_text("".join(json.dumps(x if isinstance(x, dict) else {"type": "user" if q == "P" else "assistant", "message": {"content": x}}, ensure_ascii=False) + "\n"
+                             for q, x in turnos), encoding="utf-8")
+        return R._en_la_charla(str(t))[0]
+
+    LEJOS = [("P", "seguí con la planilla"), ("C", "Va la fila que sigue.")] * 8
+
+    def test_una_clave_dada_como_respuesta_suelta_cuenta_por_mas_lejos_que_este(self):
+        for pregunta, valor in (("Me falta un dato. ¿Cuál es la contraseña del panel?", "perro azul"), ("Pasame la clave del wifi y sigo.", "abcd1"),
+                                ("¿Qué PIN tiene la caja?", "4821"), ("Please paste the API key here.", "zz-top"), ("Necesito el código de verificación.", "ahí va 99 12")):
+            self.assertTrue(self.charla(("P", "conectá el panel"), ("C", pregunta), ("P", valor), *self.LEJOS), pregunta)
+        for pregunta, valor in (("¿Cuál es la contraseña del panel?", "dale"), ("¿De qué color va el encabezado?", "verde"), ("Listo, el token venció ayer.", "ah, y sumá los totales")):
+            self.assertFalse(self.charla(("P", "conectá el panel"), ("C", pregunta), ("P", valor), *self.LEJOS), pregunta)
+
+    def test_lo_contestado_en_una_pregunta_con_opciones_tambien_cuenta(self):
+        forma = lambda q, a: ("P", {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}, "toolUseResult": {"answers": {q: a}}})
+        self.assertTrue(self.charla(forma("¿Cuál es la clave del panel?", "abcd1"), *self.LEJOS))
+        self.assertFalse(self.charla(forma("¿Qué color?", "verde"), *self.LEJOS))
+
+    def test_una_llave_en_lo_que_devolvio_una_herramienta_cuenta(self):
+        llave = "gh" + "p_" + "a1" * 18
+        sale = lambda t: ("P", {"type": "user", "message": {"content": [{"type": "tool_result", "content": t}]}})
+        self.assertTrue(self.charla(sale("config:\n" + llave + "\nfin"), *self.LEJOS), "pegada a un salto de renglón")
+        self.assertFalse(self.charla(sale("password = leer_del_llavero()\ntoken: str = ''"), *self.LEJOS), "un código cualquiera no es una clave")
+
+    def test_una_clave_al_final_de_un_mensaje_enorme_tambien_cuenta(self):
+        self.assertTrue(self.charla(("P", "dato " * 120_000 + "la contraseña es abcd1"), *self.LEJOS))
+        self.assertFalse(self.charla(("P", "dato " * 120_000), *self.LEJOS))
+
+    def test_datos_de_personas_en_el_medio_de_la_charla(self):
+        """Lo mismo que la de arriba, sin otra IA de por medio: corre también en Windows."""
+        t = self.tmp / "t.jsonl"
+        relleno = json.dumps({"type": "progress", "x": "a" * 1000}) + "\n"
+        veces = R.E.COLA_CHARLA // 1000 + 50
+        for n, dicho in enumerate(("seguí con la planilla", "el dni del cliente va en la primera columna")):
+            t.write_text(relleno * veces + json.dumps({"type": "user", "message": {"content": dicho}}) + "\n" + relleno * veces, encoding="utf-8")
+            self.pedir_y_esperar(sesion="p%d" % n, transcript_path=str(t))
+        self.assertEqual(["--personas" in x for x in self.consultas("radar")], [False, True])
+
+    def test_si_no_se_pudo_decidir_la_ia_se_dice(self):
+        self.pedir_y_esperar(env={"FALSO_RADAR": "roto"})
+        t = self.accion()
+        self.assertIn("no se pudo decidir (el radar no contestó)", t)
+        self.assertRegex(t, r'radar\.py" ruteo implementar --si 0 .*--sin Codex,Antigravity')
+        with mock.patch.object(R, "_en_la_charla", side_effect=lambda r: time.sleep(1.2) or (False, False)), mock.patch.object(R.E, "preguntar", return_value=(dice(), "")), \
+                mock.patch.object(R.E, "piezas_instaladas", return_value={"analista": ("ayudante", "planillas")}):
+            r = R.repartir("armá la planilla", tope=1.0)
+        self.assertEqual((r["ayudante"], r["ruteo"], r["sin_ia"]), ("analista", None, "tiempo"))
+        self.assertIn("no alcanzó el tiempo", R.linea(r, [], ""))
+
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda")
+    def test_el_pedido_para_otra_ia_va_a_una_carpeta_que_nace_cerrada(self):
+        d = R.carpeta_encargo()
+        try:
+            self.assertEqual(os.stat(d).st_mode & 0o077, 0)
+            self.assertEqual(R.carpeta_encargo(d), d, "la misma para todo el pedido")
+            os.chmod(d, 0o755)
+            otra = R.carpeta_encargo(d)
+            self.assertNotEqual(otra, d, "una abierta no sirve")
+            os.rmdir(otra)
+            raro = R.carpeta_encargo('/tmp/x" && rm -rf "/')
+            self.assertRegex(raro, r"metodo-encargo-\w+$")
+            os.rmdir(raro)
+        finally:
+            os.rmdir(d)
+
+    def test_la_instruccion_pone_al_que_sabe_del_tema_antes_que_al_del_metodo(self):
+        self.pedir_y_esperar()
+        i = self.consultas()[0]["instruccion"]
+        self.assertIn("Si hay uno que sabe del tema, es ese", i)
+        self.assertLess(i.index('"tema"'), i.index('"ayudante":'), "primero dice de qué trata y después elige")
 
     def test_una_respuesta_corta_a_una_pregunta_se_vuelve_a_decidir(self):
         self.con_otra_ia()
@@ -397,13 +474,14 @@ class TestRadar(Base):
 
     def test_la_medida_usa_el_mismo_camino_que_una_sesion(self):
         f = self.tmp / "pedidos.json"
-        f.write_text(json.dumps([{"pedido": "armame la planilla de gastos", "ayudantes": ["analista"], "filas": ["implementar"]}]), encoding="utf-8")
+        f.write_text(json.dumps([{"pedido": "armame la planilla de gastos", "ayudantes": ["analista"], "filas": ["implementar"], "skills": ["xlsx"]}]), encoding="utf-8")
         for env, dijo in (({}, "contestó en 1 de 1 (1 antes"), ({"FALSO_TARDA": "5.5"}, "contestó en 1 de 1 (0 antes")):
             r = subprocess.run([sys.executable, str(FALSOS / "portero_control.py"), "medir", str(f)], capture_output=True, text=True, encoding="utf-8",
                                env=dict(self.env, FALSO_PIEZAS='["xlsx"]', **env), timeout=90)
             self.assertIn(dijo, r.stdout, r.stderr)
             self.assertIn("ayudante correcto 1 de 1 · clase de trabajo correcta 1 de 1", r.stdout)
             self.assertIn("skill: xlsx", r.stdout)
+            self.assertIn("skill correcta 1 de 1", r.stdout)
 
     def test_el_comando_que_cierra_el_archivo_sigue_siendo_un_envio(self):
         self.assertEqual(R._corre_delegar('chmod 600 "/tmp/p.txt" && ' + self.COMANDO), R._corre_delegar(self.COMANDO))

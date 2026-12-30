@@ -104,7 +104,7 @@ class TestControl(unittest.TestCase):
         ped.write_text(json.dumps([{"pedido": "armá el plan", "ayudantes": ["planner"], "filas": ["planear"]}, {"pedido": "muchas gracias", "ayudantes": [""], "filas": [""], "charla": True},
                                    {"pedido": "escribí el programa", "ayudantes": ["python-pro"], "filas": ["implementar"]}]), encoding="utf-8")
         out = self.correr("medir", str(ped))
-        self.assertIn("ayudante correcto 2 de 3 · clase de trabajo correcta 2 de 3 · la elección de la skill contestó en 3 de 3", out)
+        self.assertIn("ayudante correcto 2 de 3 · clase de trabajo correcta 2 de 3 · skill correcta no medida · la elección de la skill contestó en 3 de 3", out)
         self.assertFalse(list((self.estado / "pendientes").glob("medida-*")), "no deja nada atrás")
         self.assertIn("todavía no se corrió", self.correr("ver"))
 

@@ -1,5 +1,16 @@
 # metodo — qué cambia para vos
 
+## 0.99.3 — 2026-12-30
+**Se busca primero al ayudante que sabe del tema, y tus claves se cuidan en más casos.** Llega solo con el paquete.
+- **El especialista primero:** en 4 de los 40 pedidos de la medida anterior ganó uno que domina un método (buscar, revisar, redactar) sobre el que sabe del tema. Ahora se mira de qué trata el pedido antes de elegir. Todavía no se midió con pedidos nuevos si acierta más.
+- **Tus claves, si las diste sueltas:** cuando Claude te pregunta una contraseña y contestás solo el valor, cuenta como clave dicha aunque hayan pasado muchos mensajes. Vale también si la contestaste en una pregunta con opciones, si quedó al final de un texto larguísimo o si una herramienta mostró una llave con forma conocida.
+- **Con la duda, no sale:** si la charla no se puede leer, cuenta como que hay claves y datos de personas.
+- **El pedido para otra IA** se escribe en una carpeta que nace cerrada para las demás cuentas de la computadora.
+- **Si no se llega a decidir la IA**, se dice, con el comando para decidirla. Antes se nombraba al ayudante sin aclararlo.
+- **Con el servicio fallando** hay como mucho 6 consultas a la vez. La que no entra se ve en pantalla y se vuelve a intentar.
+- **El registro** ya no permite comprobar si alguien hizo un encargo determinado: cada sesión lo marca con un secreto al azar que vence.
+- **La medida completa** dice también si la skill elegida era la correcta.
+
 ## 0.99.2 — 2026-12-29
 **Si la elección de la skill o del ayudante tarda, ya no se pierde.** Llega solo con el paquete.
 - **Qué pasaba:** con la computadora muy cargada, la consulta que elige pasaba de 7 segundos y se cortaba. Tras dos cortes seguidos no se preguntaba por un minuto, y la del ayudante ni siquiera lo decía. En un día así, 1 de cada 4 consultas quedó sin respuesta.
