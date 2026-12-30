@@ -1,11 +1,10 @@
 # metodo — qué cambia para vos
 
 ## 0.99.11 — 2026-12-30
-**El primer paso para que otra IA compruebe los trabajos antes de darlos por listos.** Llega solo y **viene apagado**: no frena, no avisa y no gasta nada.
-- **Para qué va a servir:** cuando Claude termina algo mediano o delicado, lo revisa otra IA que no lo hizo: Gemini o ChatGPT, y Claude solo si ellas no pueden (por ejemplo, con datos de clientes, pantallas o Windows). Quién revisa lo decide el mismo reparto que ya elige quién hace cada trabajo.
-- **En esta versión solo puede mirar:** si se prende, anota en tu computadora cuántas veces habría pedido una revisión y por qué. No guarda lo que pediste ni nombres de archivos.
-- **Un ayudante nuevo, `comprobador`,** que se usa por dentro: lee y mira, sin poder ejecutar programas, cambiar, enviar ni publicar. No hace falta llamarlo.
-- **Sin comprobar todavía:** Windows y Linux en uso real. Por ahora no reconoce un trabajo delicado si es chico.
+**Primer paso para que otra IA compruebe los trabajos antes de darlos por listos.** Llega solo y **viene apagado**: no frena, no avisa, no llama a ninguna IA y no gasta cupo.
+- **Qué puede hacer hoy:** si se prende, mira cuándo habría hecho falta una comprobación (trabajos medianos o grandes que terminan sin prueba) y lo anota en tu computadora. Sirve para saber si se activaría bien antes de prenderlo de verdad.
+- **Qué guarda:** fecha, tipo de trabajo, motivo y cantidades. Nunca lo que pediste ni nombres de archivos.
+- **Qué falta:** la comprobación en sí, que se está probando aparte. Todavía no reconoce un trabajo delicado si es chico, y no se probó en uso real en Windows ni en Linux.
 
 ## 0.99.8 — 2026-12-30
 **Que el ayudante elegido pueda hacer el trabajo ya no depende de que Claude se acuerde de decir qué hace falta.** Llega solo con el paquete.
