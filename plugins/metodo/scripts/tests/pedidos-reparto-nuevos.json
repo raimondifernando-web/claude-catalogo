@@ -1,0 +1,559 @@
+[
+ {
+  "pedido": "las cuentas del cierre no dan igual en la planilla y en el sistema, fijate de dónde sale la diferencia",
+  "ayudantes": [
+   "data-analyst",
+   "analista-de-bi",
+   "data-scientist",
+   "scientist",
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "conciliador-de-cuentas",
+   "contador",
+   "business-analyst",
+   "analista-fpa-y-tesoreria"
+  ],
+  "filas": [
+   "revisar",
+   "calcular"
+  ]
+ },
+ {
+  "pedido": "averiguame por qué los mails que mandamos desde la tienda caen en spam",
+  "ayudantes": [
+   "email-deliverability-engineer"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "descubrí qué está comiendo la memoria del servidor cada noche",
+  "ayudantes": [
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "performance-engineer",
+   "sre-engineer",
+   "devops-incident-responder",
+   "devops-engineer"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "averiguá qué cobran otros talleres por un service completo de bicicleta",
+  "ayudantes": [
+   "market-researcher",
+   "research-analyst",
+   "competitive-analyst",
+   "trend-analyst",
+   "data-researcher",
+   "search-specialist",
+   "technology-scout"
+  ],
+  "filas": [
+   "investigar"
+  ]
+ },
+ {
+  "pedido": "buscá dónde se rompe el formulario de inscripción y dejalo funcionando",
+  "ayudantes": [
+   "frontend-developer",
+   "designer",
+   "ui-designer",
+   "javascript-pro",
+   "debugger",
+   "tracer",
+   "error-detective"
+  ],
+  "filas": [
+   "implementar"
+  ]
+ },
+ {
+  "pedido": "encontrame proveedores de cajas de cartón reciclado que entreguen en todo el país",
+  "ayudantes": [
+   "market-researcher",
+   "research-analyst",
+   "competitive-analyst",
+   "trend-analyst",
+   "data-researcher",
+   "search-specialist",
+   "technology-scout",
+   "sourcing",
+   "comprador"
+  ],
+  "filas": [
+   "investigar"
+  ]
+ },
+ {
+  "pedido": "encontrá en qué archivos se nombra la versión vieja del logo",
+  "ayudantes": [
+   "",
+   "Explore",
+   "explore"
+  ],
+  "filas": [
+   "explorar"
+  ]
+ },
+ {
+  "pedido": "las ventas online bajaron a la mitad desde que cambiamos el checkout, quiero saber qué pasó",
+  "ayudantes": [
+   "data-analyst",
+   "analista-de-bi",
+   "data-scientist",
+   "scientist",
+   "ux-researcher",
+   "cohort-analysis",
+   "debugger",
+   "business-analyst"
+  ],
+  "filas": [
+   "revisar",
+   "calcular"
+  ]
+ },
+ {
+  "pedido": "fijate qué dicen los estudios sobre trabajar cuatro días por semana",
+  "ayudantes": [
+   "scientific-literature-researcher",
+   "research-analyst"
+  ],
+  "filas": [
+   "investigar"
+  ]
+ },
+ {
+  "pedido": "la app anda bien en mi teléfono y en el de mi socio se ve cortada, qué puede ser",
+  "ayudantes": [
+   "frontend-developer",
+   "designer",
+   "ui-designer",
+   "javascript-pro",
+   "debugger",
+   "mobile-developer",
+   "mobile-app-developer",
+   "ui-ux-tester"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "cada tanto el aviso automático sale dos veces, encontrá el motivo y corregilo",
+  "ayudantes": [
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "automation-architect",
+   "webhook-engineer",
+   "workflow-orchestrator"
+  ],
+  "filas": [
+   "implementar"
+  ]
+ },
+ {
+  "pedido": "buscá qué programa de turnos usan las peluquerías grandes y cuánto sale",
+  "ayudantes": [
+   "market-researcher",
+   "research-analyst",
+   "competitive-analyst",
+   "trend-analyst",
+   "data-researcher",
+   "search-specialist",
+   "technology-scout"
+  ],
+  "filas": [
+   "investigar"
+  ]
+ },
+ {
+  "pedido": "por qué la factura de la nube se duplicó este mes",
+  "ayudantes": [
+   "cloud-architect",
+   "devops-engineer",
+   "sre-engineer",
+   "data-analyst",
+   "platform-engineer"
+  ],
+  "filas": [
+   "revisar",
+   "calcular"
+  ]
+ },
+ {
+  "pedido": "listame qué carpetas del proyecto no se tocaron en el último año",
+  "ayudantes": [
+   "",
+   "Explore",
+   "explore"
+  ],
+  "filas": [
+   "explorar"
+  ]
+ },
+ {
+  "pedido": "mirá si hay alguna clave escrita en el código antes de que lo comparta",
+  "ayudantes": [
+   "security-reviewer",
+   "security-auditor",
+   "launch-readiness-auditor"
+  ],
+  "filas": [
+   "seguridad",
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "averiguá si nos conviene más alquilar o comprar la camioneta de reparto con estos números",
+  "ayudantes": [
+   "analista-fpa-y-tesoreria",
+   "business-analyst",
+   "data-analyst",
+   "contador",
+   "analista-financiero"
+  ],
+  "filas": [
+   "calcular",
+   "planear"
+  ]
+ },
+ {
+  "pedido": "probá si siguen pasando todas las pruebas después del cambio de ayer",
+  "ayudantes": [
+   "",
+   "test-engineer",
+   "qa-expert",
+   "verifier",
+   "test-automator",
+   "qa-tester"
+  ],
+  "filas": [
+   "probar"
+  ]
+ },
+ {
+  "pedido": "resumime el reglamento de ochenta páginas que está en la carpeta",
+  "ayudantes": [
+   "",
+   "document-analysis",
+   "research-analyst",
+   "knowledge-synthesizer"
+  ],
+  "filas": [
+   "leer"
+  ]
+ },
+ {
+  "pedido": "redactá la respuesta a un cliente enojado porque el pedido llegó roto",
+  "ayudantes": [
+   "",
+   "customer-success-manager",
+   "redactor-comercial",
+   "content-marketer",
+   "atencion-al-cliente",
+   "responsable-de-atencion-al-cliente"
+  ],
+  "filas": [
+   "documentar"
+  ]
+ },
+ {
+  "pedido": "armame un programita que renombre las fotos con la fecha en que se sacaron",
+  "ayudantes": [
+   "python-pro",
+   "executor",
+   "cli-developer",
+   "tooling-engineer"
+  ],
+  "filas": [
+   "implementar"
+  ]
+ },
+ {
+  "pedido": "sumá por mes las horas de esta planilla y decime el promedio",
+  "ayudantes": [
+   "data-analyst",
+   "analista-de-bi",
+   "data-scientist",
+   "scientist",
+   ""
+  ],
+  "filas": [
+   "calcular"
+  ]
+ },
+ {
+  "pedido": "pensá en qué orden conviene pasar el sistema viejo al nuevo sin cortar la atención",
+  "ayudantes": [
+   "legacy-modernizer",
+   "jefe-de-ingenieria",
+   "planner",
+   "architect",
+   "jefe-de-proyectos",
+   "project-manager",
+   "Plan"
+  ],
+  "filas": [
+   "planear"
+  ]
+ },
+ {
+  "pedido": "el listado de clientes a veces trae repetidos y a veces no, averiguá a qué se debe",
+  "ayudantes": [
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "sql-pro",
+   "data-engineer",
+   "data-analyst"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "averiguá qué permisos hacen falta para vender comida en ferias",
+  "ayudantes": [
+   "legal-advisor",
+   "asesor-legal-comercial-ar",
+   "research-analyst",
+   "compliance-auditor"
+  ],
+  "filas": [
+   "investigar"
+  ]
+ },
+ {
+  "pedido": "el botón de pagar no hace nada en safari, solucionalo",
+  "ayudantes": [
+   "frontend-developer",
+   "designer",
+   "ui-designer",
+   "javascript-pro",
+   "debugger",
+   "payment-integration"
+  ],
+  "filas": [
+   "implementar"
+  ]
+ },
+ {
+  "pedido": "revisá si la traducción al inglés del catálogo quedó natural",
+  "ayudantes": [
+   "",
+   "content-quality-editor",
+   "critic",
+   "technical-writer",
+   "ai-writing-auditor",
+   "ux-microcopy-reviewer",
+   "traductor"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "desde que actualicé, la página carga las letras cambiadas, por qué pasa",
+  "ayudantes": [
+   "frontend-developer",
+   "designer",
+   "ui-designer",
+   "javascript-pro",
+   "debugger",
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "web-performance-auditor"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "buscame tres nombres de dominio libres para una marca de mates",
+  "ayudantes": [
+   "",
+   "brand-strategist",
+   "research-analyst",
+   "search-specialist",
+   "estratega-de-marca",
+   "market-researcher"
+  ],
+  "filas": [
+   "investigar",
+   "explorar"
+  ]
+ },
+ {
+  "pedido": "escribí una guía corta para que los vendedores carguen bien los pedidos",
+  "ayudantes": [
+   "redactor-de-sop",
+   "technical-writer",
+   "documentation-engineer",
+   "writer"
+  ],
+  "filas": [
+   "documentar"
+  ]
+ },
+ {
+  "pedido": "decidí qué conviene medir para saber si la campaña funcionó",
+  "ayudantes": [
+   "data-analyst",
+   "analista-de-bi",
+   "data-scientist",
+   "scientist",
+   "business-analyst",
+   "product-manager",
+   "growth-loops",
+   "analista-de-pipeline",
+   "jefe-de-marketing",
+   "estratega-de-marketing"
+  ],
+  "filas": [
+   "planear"
+  ]
+ },
+ {
+  "pedido": "encontrá qué cambio de la semana pasada hizo que dejaran de llegar los avisos",
+  "ayudantes": [
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "git-master",
+   "session-historian"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "en qué se diferencian los seguros de flota que ofrecen hoy las aseguradoras",
+  "ayudantes": [
+   "market-researcher",
+   "research-analyst",
+   "competitive-analyst",
+   "trend-analyst",
+   "data-researcher",
+   "search-specialist",
+   "technology-scout"
+  ],
+  "filas": [
+   "investigar"
+  ]
+ },
+ {
+  "pedido": "poné el botón de contacto en verde",
+  "ayudantes": [
+   "",
+   "frontend-developer",
+   "designer",
+   "ui-designer"
+  ],
+  "filas": [
+   "implementar"
+  ]
+ },
+ {
+  "pedido": "hola, cómo venimos con eso?",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   ""
+  ],
+  "charla": true
+ },
+ {
+  "pedido": "genial, me sirve, gracias por la ayuda de hoy",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   ""
+  ],
+  "charla": true
+ },
+ {
+  "pedido": "la copia de seguridad nocturna hace tres días que no aparece, mirá qué le pasa",
+  "ayudantes": [
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "sre-engineer",
+   "devops-engineer",
+   "database-administrator",
+   "devops-incident-responder"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ },
+ {
+  "pedido": "buscá en internet cómo hacen otras tiendas para reducir devoluciones",
+  "ayudantes": [
+   "market-researcher",
+   "research-analyst",
+   "competitive-analyst",
+   "trend-analyst",
+   "data-researcher",
+   "search-specialist",
+   "technology-scout"
+  ],
+  "filas": [
+   "investigar"
+  ]
+ },
+ {
+  "pedido": "cuántas líneas de código tiene cada módulo, ordenalo de mayor a menor",
+  "ayudantes": [
+   "",
+   "Explore",
+   "explore"
+  ],
+  "filas": [
+   "explorar",
+   "calcular"
+  ]
+ },
+ {
+  "pedido": "hacé que el informe semanal se mande solo los lunes a la mañana",
+  "ayudantes": [
+   "automation-architect",
+   "workflow-orchestrator",
+   "devops-engineer"
+  ],
+  "filas": [
+   "implementar"
+  ]
+ },
+ {
+  "pedido": "el buscador de la tienda no encuentra productos que sí existen, investigá qué pasa",
+  "ayudantes": [
+   "debugger",
+   "tracer",
+   "error-detective",
+   "production-debugger",
+   "search-specialist",
+   "backend-developer",
+   "fullstack-developer"
+  ],
+  "filas": [
+   "revisar"
+  ]
+ }
+]

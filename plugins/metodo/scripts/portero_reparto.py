@@ -7,7 +7,7 @@ Dos pasos, y ninguno le toca nada a la elección de la skill (portero_elegir):
   2. Con esa respuesta, `radar.py ruteo` decide IA, modelo y esfuerzo con el cupo de hoy y las reglas de privacidad.
 Corre suelto, al mismo tiempo que la elección de la skill: el mensaje no lo espera más que GRACIA segundos. Si llega después, se dice antes de la primera
 acción de trabajo. Esa acción se frena UNA vez por pedido si no se delegó; después se sigue. Un cambio chico o una charla no se frenan nunca.
-Si falla o tarda, todo sigue como si no existiera y la persona lo ve una vez por sesión.
+Si falla se pregunta otra vez; si tarda, se usa apenas llegue. La persona siempre lo ve.
 Qué se guarda: qué se eligió y qué pasó (elegidor.jsonl). El texto del pedido viaja por la entrada del proceso: nunca se escribe en disco.
 
 Disparador: encadenado (portero_freno.py lo lanza y lo lee; portero_control.py lo mide).
@@ -48,6 +48,8 @@ CLAVE_DICHA = re.compile(r"(?i)(?:contrase[nñ]a|\bpass|password|clave|token|api
 TOCA_PERSONAS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.\w|(?<!\d)\d{2}[-.]?\d{3}[-.]?\d{3}(?:[-.]?\d)?(?!\d)|(?<!\d)\d{2}-\d{8}-\d(?!\d)|\+\d[\d ()-]{8,20}\d|(?<!\d)\d{2,4}[ -]\d{3,4}-\d{4}(?!\d)|"
                            r"(?i:\b(?:dni|cuit|cuil|domicilios?|tel[eé]fonos?|legajos?|historias? cl[ií]nicas?|sueldos?|datos (?:personales|de (?:los |las |mis )?(?:client|emplead|pacient|person|soci))\w*)\b)")
 
+MUY_LARGA = 8_000_000        # bytes de charla que se leen enteros buscando una clave dicha
+
 INSTRUCCION = (
     "Repartís trabajo. Te llega un pedido y decís qué ayudante especialista lo haría mejor y cómo es ese trabajo. Lista completa de ayudantes:\n\n%s\n\n"
     "Contestá estos campos:\n"
@@ -56,10 +58,13 @@ INSTRUCCION = (
     "- ayudante: el nombre exacto del que está hecho para ese oficio. Mirá toda la lista; muchas explicaciones están en inglés. Elegí el más justo para el "
     "resultado que se pide, no uno más general ni uno que solo reparte a otros. Nunca uno cuya explicación diga que es interno o que no se llama directo. "
     "Si ninguno es del oficio, \"\". Si el pedido tiene varias partes, el de la parte principal.\n"
-    "- fila: qué clase de trabajo es, una de estas: explorar (buscar, listar, contar o mover, sin opinar) · investigar (juntar y contrastar información de "
-    "afuera, en la web) · planear (decidir qué hacer y en qué orden, comparar opciones, arquitectura) · implementar (escribir o arreglar código, armar una "
+    "- fila: qué clase de trabajo es. Mirá dónde está la respuesta y qué se entrega, no el verbo: buscar, encontrar, averiguar o ver por qué se dicen para "
+    "cosas distintas. Si la respuesta está afuera (mercados, precios, productos, estudios, qué hacen otros) es investigar. Si está en algo propio de la persona "
+    "que anda mal, lento, raro o distinto de lo esperado, encontrar la causa es revisar; y si además hay que dejarlo arreglado, implementar. Si lo que preocupa son claves, permisos o que alguien entre, es "
+    "seguridad; si es hacer una cuenta, calcular. Una de estas: "
+    "explorar (ubicar, listar, contar o mover cosas propias, sin opinar) · investigar (juntar y contrastar información de afuera, en la web) · planear (decidir qué hacer y en qué orden, comparar opciones, arquitectura) · implementar (escribir o arreglar código, armar una "
     "pantalla, un archivo o una automatización) · probar (correr pruebas que ya existen y mirar el resultado) · leer (leer y resumir documentos largos que ya "
-    "se tienen) · calcular (cuentas, planillas, datos) · revisar (controlar algo ya hecho y dar un veredicto) · seguridad (claves, permisos, agujeros) · "
+    "se tienen) · calcular (cuentas, planillas, datos) · revisar (controlar o diagnosticar algo que ya existe y dar un veredicto o la causa) · seguridad (claves, permisos, agujeros) · "
     "documentar (escribir texto: mails, propuestas, posteos, guías) · cierre (cerrar la sesión, conteos y traspaso).\n"
     "- veredicto: true si lo que se entrega es una elección, un plan, una crítica o una revisión con conclusión.\n"
     "- grave: true si un error causaría pérdida de plata o de datos, una obligación legal o daño a otro, o si nadie lo notaría.\n"
@@ -108,6 +113,23 @@ def dicha(texto):
     """¿Hay una clave escrita, y no solo nombrada?"""
     from guias import CONTENIDO_SECRETO
     return bool(CLAVE_DICHA.search(texto) or CONTENIDO_SECRETO.search(texto.encode("utf-8", "replace")))
+
+
+def _en_el_medio(ruta):
+    """(claves, personas) en toda la charla: de una larga se habían leído el principio y el final. Si es enorme, cuenta como que hay."""
+    if not ruta:
+        return False, False
+    try:
+        with open(ruta, "rb") as f:
+            largo = f.seek(0, 2)
+    except FileNotFoundError:            # sesión recién abierta: todavía no hay charla
+        return False, False
+    except OSError:                      # hay algo y no se puede leer: con la duda, sí
+        return True, True
+    if not E.COLA_CHARLA < largo <= MUY_LARGA:
+        return (largo > MUY_LARGA,) * 2
+    toda = E.leer_charla(ruta, ventana=largo, entera=True)[0]
+    return dicha("\n".join(t for _, t in toda)), bool(TOCA_PERSONAS.search("\n".join(t for q, t in toda if q == "Persona")))
 
 
 def entender(texto):
@@ -169,6 +191,10 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
         todo = "\n".join([pedido] + [t for q, t in entera if q == "Persona"] + [t for _, t in entera[-E.MAX_CHARLA:]])
         d["claves"] = d["claves"] or privado[0] or con_claves("\n".join([pedido] + [t for _, t in entera[-E.MAX_CHARLA:]])) or dicha("\n".join(t for _, t in entera))
         d["personas"] = out["personas"] = d["personas"] or privado[1] or bool(TOCA_PERSONAS.search(todo))
+        if not (d["claves"] and d["personas"]):          # siempre: también se le puede recomendar un buscador, que es mandarle algo a otro
+            claves, personas = _en_el_medio(transcript)
+            d["claves"], d["personas"] = d["claves"] or claves, d["personas"] or personas
+            out["personas"] = d["personas"]
         out["ruteo"] = radar(d, cwd, min(fin - time.time(), TOPE_RADAR))
     return out
 
@@ -281,14 +307,12 @@ def anotar(datos, sesion, evento, d=None, motivo="", **mas):
              ruteo="%s/%s/%s" % (r["ia"], r["modelo"], r["esfuerzo"]) if r else "", **mas)
 
 
-def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frenado=0, con_candado=False):
+def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frenado=0, con_candado=False, vuelta=0):
     """Sale suelto y contesta en el archivo de la sesión. Devuelve la marca del pedido, para no confundirlo con otro."""
-    if E._salud()["hasta"] > time.time():
-        return sacar(sesion)             # el servicio viene fallando: no se insiste
     F.limpiar()
     marca = "%d-%d" % (os.getpid(), time.time_ns())
     with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
-        _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time()}, **({"frenado": frenado} if frenado else {})))
+        _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time()}, **({"frenado": frenado} if frenado else {}), **({"vuelta": vuelta} if vuelta else {})))
     aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
     entrada = json.dumps({"pedido": pedido[:E.MAX_PEDIDO], "cwd": str(datos.get("cwd") or ""), "transcript": str(datos.get("transcript_path") or ""),
                           "sesion": sesion, "marca": marca, "con_ruteo": con_ruteo, "privado": privado})
@@ -300,7 +324,8 @@ def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frena
         p.returncode = 0                 # queda suelto a propósito
     except OSError as e:
         P.log_error("reparto: %s" % P.donde(e))
-        return sacar(sesion)
+        with contextlib.suppress(OSError):          # no salió: queda como una caída más, que se ve y se vuelve a intentar
+            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo})
     return marca
 
 
@@ -316,7 +341,8 @@ def suelto():
     with F.candado("reparto-" + d["sesion"], espera=5.0) as mio:
         antes = leer(d["sesion"]) if mio else None
         if antes and antes.get("marca") == d["marca"]:
-            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0))
+            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0, vuelta=antes.get("vuelta") or 0,
+                                       pregunto=antes.get("pregunto") or 0))
 
 
 def esperar(sesion, hasta):
@@ -354,7 +380,7 @@ def linea(d, skills, cwd):
         if r.get("fuente"):
             como += " Para buscar, el radar recomienda: %s." % r["fuente"].replace("Ruteo: ", "", 1)
     else:
-        como = ("Lo hace otra IA, %s: se escribe el pedido en un archivo temporal fuera del repo que se borra al terminar, con esta línea, «%s», y se corre, solo y sin nada detrás, python3 \"%s\" %s \"<carpeta del repo>\" \"<archivo del pedido>\" --archivo%s%s."
+        como = ("Lo hace otra IA, %s: se escribe el pedido en un archivo temporal fuera del repo, que solo lea esta cuenta (chmod 600) y que se borra al terminar, con esta línea, «%s», y se corre, en un solo comando y sin nada detrás, chmod 600 \"<archivo del pedido>\" && python3 \"%s\" %s \"<carpeta del repo>\" \"<archivo del pedido>\" --archivo%s%s."
                 % (r["ia"], r["linea"], os.path.join(os.path.dirname(os.path.abspath(__file__)), "delegar.py"), CATEGORIA.get(d["fila"], "desarrollo"),
                    " --ruteo %s/%s/%s%s%s" % (r["ia"], r["modelo"], r["esfuerzo"], "" if d.get("edita") else " --revisar", " --sensible" if d.get("personas") else ""), " --skills " + ",".join(skills) if skills else ""))
         guia = ""
@@ -403,8 +429,11 @@ def con_la_skill(datos, sesion, elegida, inicio):
             d.update(skills=skills, otro=otro["n"] if otro else "")
             if d["estado"] == "en-curso":
                 return _anexar_skills(sesion, d)
-        if d["estado"] == "caido" and elegida["ok"]:        # si cayeron las dos alcanza con un aviso
-            aviso_caido(sesion, d.get("motivo") or "error")
+        if d["estado"] == "caido":           # queda anotado: antes de la primera acción se pregunta otra vez
+            anotar(datos, sesion, "reparto-caido", d, d.get("motivo") or "")
+            if elegida["ok"]:                # si cayeron las dos alcanza con un aviso
+                aviso_caido(d.get("motivo") or "error", "Se vuelve a preguntar antes de que Claude se ponga a trabajar.")
+            return
         texto = _presentar(datos, sesion, d)
         if texto:
             F.salida("UserPromptSubmit", texto)
@@ -456,7 +485,8 @@ def tras_confirmar(sesion, texto=""):
     """Un «dale»: si lo anterior era un plan o una búsqueda, lo que viene es otro trabajo y se reparte de nuevo cuando empiece.
     Un mensaje corto que agrega algo («clave: …», «el de enero») cambia el pedido: lo que estaba decidido se vuelve a decidir con la charla."""
     d = leer(sesion)
-    if d and texto and not P.es_confirmacion(texto) and (not P.es_charla(texto) or con_claves(texto) or TOCA_PERSONAS.search(texto)):
+    # después de una pregunta de Claude («¿cuál es la contraseña?») hasta un «listo, es …» trae algo nuevo
+    if d and texto and not P.es_confirmacion(texto) and (d.get("pregunto") or not P.es_charla(texto) or con_claves(texto) or TOCA_PERSONAS.search(texto)):
         with F.candado("reparto-" + sesion):
             return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or 0})
     if not d and P.leer_estado(sesion)["fila"] in ("",) + PREVIAS:
@@ -566,8 +596,19 @@ def antes(datos, sesion, nombre, ti):
         with F.candado("reparto-" + sesion) as mio:
             if mio and (leer(sesion) or {}).get("estado") == "por-elegir":
                 lanzar(datos, sesion, "(La persona confirmó o mandó un mensaje corto y Claude se está poniendo a trabajar: repartí el trabajo que surge de la charla.)",
-                       frenado=d.get("frenado") or 0, con_candado=True)
+                       frenado=d.get("frenado") or 0, con_candado=True, vuelta=1)
+    elif d["estado"] == "caido" and not d.get("vuelta"):
+        _otra_vez(datos, sesion, d)
     return True
+
+
+def _otra_vez(datos, sesion, d):
+    """La consulta falló: se pregunta una vez más, con el pedido tomado de la charla (en el estado no se guarda)."""
+    ruta = str(datos.get("transcript_path") or "")
+    dichos = [t for q, t in E.leer_charla(ruta, False, True, E.VENTANA_JUEZ)[0] if q == "Persona"] if ruta else []
+    with F.candado("reparto-" + sesion) as mio:
+        if dichos and mio and (leer(sesion) or {}).get("estado") == "caido":
+            lanzar(datos, sesion, dichos[-1], bool(d.get("con_ruteo")), (True, True), d.get("frenado") or 0, True, 1)      # sin el mensaje entero a la vista, cuenta como privado
 
 
 def despues(datos, sesion, nombre, ti, inicio, frenada):
@@ -577,16 +618,22 @@ def despues(datos, sesion, nombre, ti, inicio, frenada):
         return frenada
     como, tipo = delega(nombre, ti), str(ti.get("subagent_type") or "general-purpose")
     if d["estado"] == "en-curso":
-        d = esperar(sesion, inicio + E.ESPERA - E.MARGEN)
+        d = esperar(sesion, 0 if d.get("sigue") else inicio + E.ESPERA - E.MARGEN)       # se espera en una sola acción por pedido
         if d and d["estado"] == "en-curso":
-            d = dict(d, estado="caido", motivo="tardo")
+            if not d.get("sigue"):       # no se pierde: esta acción pasa y la respuesta se usa en la que sigue
+                with F.candado("reparto-" + sesion) as mio:
+                    actual = leer(sesion) if mio else None
+                    if actual and actual["estado"] == "en-curso" and actual.get("marca") == d.get("marca"):       # si entró otro pedido, ese manda
+                        _guardar(sesion, dict(actual, sigue=1))
+                F.salida("PreToolUse", aviso="La elección de ayudante e IA para este pedido todavía no contestó: se sigue, y se usa apenas llegue.")
+            return frenada
     if not d:
         return frenada
     if d["estado"] == "caido":
         with F.candado("reparto-" + sesion) as mio:
             if mio and leer(sesion):
                 _presentar(datos, sesion, d)
-                aviso_caido(sesion, d.get("motivo") or "error")
+                aviso_caido(d.get("motivo") or "error")
         return frenada
     with F.candado("reparto-" + sesion) as mio:
         d = leer(sesion) if mio else None
@@ -679,13 +726,9 @@ def _comparar(d, tipo, ti, como):
         " y esfuerzo " + esfuerzo if re.fullmatch(r"[a-z]{1,10}", esfuerzo) else ""))
 
 
-def aviso_caido(sesion, motivo):
-    marca = "reparto-" + motivo
-    if marca in P.leer_estado(sesion)["caidas"]:
-        return
-    F.recordar(sesion, caidas=marca)
-    F.salida("PreToolUse", aviso="No se pudo elegir qué ayudante y qué IA convienen para este pedido (%s): Claude sigue sin esa ayuda." % (
-        "tardó demasiado" if motivo == "tardo" else F.FALLA_EN_CRIOLLO.get(motivo, "dio un error")))
+def aviso_caido(motivo, sigue="Claude sigue sin esa ayuda."):
+    F.salida("PreToolUse", aviso="No se pudo elegir qué ayudante y qué IA convienen para este pedido (%s). %s" % (
+        "tardó demasiado" if motivo == "tardo" else F.FALLA_EN_CRIOLLO.get(motivo, "dio un error"), sigue))
 
 
 def al_cerrar(datos, sesion):
@@ -694,7 +737,7 @@ def al_cerrar(datos, sesion):
     if d and F.es_pregunta(str(datos.get("last_assistant_message") or "").strip()):
         with F.candado("reparto-" + sesion) as mio:
             d = leer(sesion) if mio else None
-            if d and d["estado"] == "listo":
+            if d and d["estado"] in ("listo", "en-curso"):
                 _guardar(sesion, dict(d, pregunto=1))
     elif d:
         sacar(sesion)

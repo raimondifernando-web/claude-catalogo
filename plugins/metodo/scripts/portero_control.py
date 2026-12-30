@@ -35,6 +35,7 @@ import portero as P                 # noqa: E402
 import portero_cobertura as C       # noqa: E402
 import portero_elegir as E          # noqa: E402
 import portero_reparto as R         # noqa: E402
+import portero_suelta as S          # noqa: E402
 
 PISO = 0.80
 PISO_SEGUIDO = 0.50      # cuánto de lo elegido se usa de verdad: a veces conviene que lo haga la sesión. Provisorio: se ajusta con las primeras semanas
@@ -96,6 +97,34 @@ def trabajos_reales(desde):
     return d
 
 
+def sin_respuesta(desde):
+    """De los pedidos consultados desde esa fecha: a tiempo, resueltos en la segunda oportunidad, o nunca (ahí eligió la sesión)."""
+    como, abiertos = [], {}              # el segundo intento lleva la marca del primero y contesta a uno que había quedado sin respuesta
+    with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, "elegidor.jsonl"), encoding="utf-8", errors="replace") as f:
+        for r in f:
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                x = json.loads(r)
+                if x["fecha"] < desde or x["evento"] not in ("elegida", "ninguna", "caido"):
+                    continue
+                esperan = abiertos.setdefault((x["sesion"], x.get("id") or ""), [])
+                segundo, cayo = x.get("intento") == 2, x["evento"] == "caido"
+                if segundo and esperan:
+                    if not cayo:
+                        como[esperan.pop(0)] = "despues"
+                    continue
+                como.append("nunca" if cayo else "despues" if segundo else "a_tiempo")
+                if cayo:
+                    esperan.append(len(como) - 1)
+    return {"pedidos": len(como), "a_tiempo": como.count("a_tiempo"), "despues": como.count("despues"), "nunca": como.count("nunca")}
+
+
+def _sin_respuesta_en_criollo(t):
+    if not t or not t.get("pedidos"):
+        return ""
+    return " De %d pedidos consultados, %d tuvieron respuesta a tiempo, %d en la segunda oportunidad y %d no la tuvieron%s." % (
+        t["pedidos"], t["a_tiempo"], t["despues"], t["nunca"], " (contestados sin trabajar, o eligió la sesión)" if t["nunca"] else "")
+
+
 def acierto(p, r):
     """(ayudante bien, fila bien) de una respuesta del reparto."""
     if p.get("charla"):
@@ -136,11 +165,13 @@ def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
     with open(archivo, encoding="utf-8") as f:
         pedidos = json.load(f)
     pedidos = medibles_reparto(pedidos, E.piezas_instaladas())[:cuantos or None]
-    bien, tardes, mal, skill_ok = [0, 0], [], [], 0
+    bien, tardes, mal, skill_ok, a_tiempo = [0, 0], [], [], 0, 0
     for i, p in enumerate(pedidos):
         sesion, t0 = "medida-%d-%d" % (os.getpid(), i), time.time()
         R.lanzar({"cwd": ""}, sesion, p["pedido"])
-        s = E.elegir(p["pedido"], inicio=t0)
+        s = S.esperar(R.F.adelantar({"cwd": ""}, sesion, p["pedido"]), t0 + S.TOPE + 5)
+        s = s if s and "ok" in s else {"ok": False, "piezas": [], "motivo": "tardo", "ms": int((time.time() - t0) * 1000)}
+        a_tiempo += s["ok"] and s["ms"] <= (E.ESPERA - E.MARGEN) * 1000
         r = R.esperar(sesion, t0 + R.TOPE + R.TOPE_RADAR)
         R.sacar(sesion)
         skill_ok += s["ok"]
@@ -155,9 +186,9 @@ def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
         print("%d/%d · skill: %s (%d ms) · reparto: %s" % (i + 1, len(pedidos), ", ".join(x["n"] for x in s["piezas"]) or s["motivo"] or "ninguna", s["ms"],
               "%s · %s (%d ms)" % (r["ayudante"] or "—", r["fila"], r["ms"]) if listo else "no contestó"), flush=True)
     n, tardes = len(pedidos), sorted(tardes) or [0]
-    return ("Medida del reparto: ayudante correcto %d de %d · clase de trabajo correcta %d de %d · la elección de la skill contestó en %d de %d · demora del reparto: "
+    return ("Medida del reparto: ayudante correcto %d de %d · clase de trabajo correcta %d de %d · la elección de la skill contestó en %d de %d (%d antes de los 8 segundos) · demora del reparto: "
             "la mitad en menos de %.1f s, 9 de cada 10 en menos de %.1f s.\nNo acertó: %s" % (
-                bien[0], n, bien[1], n, skill_ok, n, tardes[len(tardes) // 2] / 1000, tardes[int(len(tardes) * .9)] / 1000,
+                bien[0], n, bien[1], n, skill_ok, n, a_tiempo, tardes[len(tardes) // 2] / 1000, tardes[int(len(tardes) * .9)] / 1000,
                 json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
 
 
@@ -193,7 +224,7 @@ def correr():
         si, no = uso_real(desde)
         d = {"fecha": ahora.isoformat(timespec="seconds"), "ts": time.time(), "bien": bien, "medidos": medidos, "sin_respuesta": sin,
              "alcanza": medidos >= MINIMO, "pedidos": len(cuales), "mal": mal, "abiertas": si, "sin_abrir": no,
-             "reparto": medir_reparto() if medidos or not cuales else {}, "trabajos": trabajos_reales(desde)}
+             "reparto": medir_reparto() if medidos or not cuales else {}, "trabajos": trabajos_reales(desde), "consultas": sin_respuesta(desde)}
         if d["alcanza"] or not cuales:
             P.escribir_atomico(RESULTADO, json.dumps(d, ensure_ascii=False))      # si faltaron respuestas queda el anterior y se reintenta
         return d
@@ -242,12 +273,14 @@ def _del_reparto(d):
         texto += " De %d trabajos de esa semana, %d se delegaron. Se trabajó con lo elegido: %s%s." % (t["trabajos"], t["delegados"], ", ".join(
             "%s %s" % (k, "%d de %d" % tuple(t[k]) if t[k][1] else "no medido") for k in ("ayudante", "modelo", "esfuerzo")),
             "; %s por debajo del %d %%" % (" y ".join(bajo), 100 * PISO_SEGUIDO) if bajo else "")
+    elif not R.apagado():
+        texto += " Si se trabaja con el ayudante, la IA y el esfuerzo elegidos: no medido, todavía no hubo trabajos repartidos."
     return texto
 
 
 def contar(d):
     mal = nuevas_flojas()
-    return _medido(d) + (_del_reparto(d) if d else "") + (" Instaladas hace poco que no aparecen cuando hacen falta: %s. Pedile a Claude que lo arregle." % (
+    return _medido(d) + (_sin_respuesta_en_criollo(d.get("consultas")) + _del_reparto(d) if d else "") + (" Instaladas hace poco que no aparecen cuando hacen falta: %s. Pedile a Claude que lo arregle." % (
         ", ".join(mal[:8]) + (" y %d más" % (len(mal) - 8) if len(mal) > 8 else "")) if mal else "")
 
 

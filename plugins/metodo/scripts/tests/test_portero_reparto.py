@@ -26,7 +26,7 @@ FALSOS = None            # copia de los programas con un radar de mentira: el de
 def setUpModule():
     global FALSOS
     FALSOS = Path(tempfile.mkdtemp(prefix="reparto-")) / "metodo" / "scripts"
-    shutil.copytree(T.SCRIPTS, FALSOS, ignore=shutil.ignore_patterns("tests", "__pycache__", "node_modules"))
+    T.copia_con_reloj_corto(FALSOS)
     (FALSOS / "radar_falso.py").write_text(RADAR, encoding="utf-8")
     # delegar.py importa radar: al importarlo es el de verdad; al correrlo, el de mentira
     (FALSOS / "radar.py").rename(FALSOS / "radar_verdadero.py")
@@ -81,10 +81,14 @@ class Base(T.Base):
 
     def leer(self, sesion="s1"):
         f = self.estado / "pendientes" / (sesion + "--reparto.json")
-        try:
-            return json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
+        for _ in range(40):              # Windows niega la lectura por un instante mientras otro proceso lo cambia: eso no es «no hay nada»
+            try:
+                return json.loads(f.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return None
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        return None
 
     def quieto(self, sesion="s1"):
         fin = time.time() + 25
@@ -348,6 +352,63 @@ class TestRadar(Base):
         self.pedir_y_esperar(sesion="s2", env={"FALSO_RADAR": GEMINI}, transcript_path=str(t))
         self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False], "lejos cuenta la clave dicha, no cualquier mención")
 
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
+    def test_una_clave_en_el_medio_de_una_charla_larguisima_tambien_cuenta(self):
+        self.con_otra_ia()
+        t = self.tmp / "t.jsonl"
+        relleno = json.dumps({"type": "progress", "x": "a" * 1000}) + "\n"
+        veces = R.E.COLA_CHARLA // 1000 + 50
+        for n, dicho in enumerate(("la contraseña del panel es abcd1", "seguí con la planilla", "el dni del cliente va en la primera columna")):
+            t.write_text(relleno * veces + json.dumps({"type": "user", "message": {"content": dicho}}) + "\n" + relleno * veces, encoding="utf-8")
+            self.pedir_y_esperar(sesion="m%d" % n, env={"FALSO_RADAR": GEMINI}, transcript_path=str(t))
+        self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, False, False])
+        self.assertEqual(["--personas" in x for x in self.consultas("radar")][1:], [False, True])
+
+    def test_con_una_clave_en_el_medio_tampoco_se_recomienda_un_buscador(self):
+        t = self.tmp / "t.jsonl"                 # sin haber aceptado otra IA: el buscador se recomienda igual, y le llegaría lo que se busque
+        relleno = json.dumps({"type": "progress", "x": "a" * 1000}) + "\n"
+        veces = R.E.COLA_CHARLA // 1000 + 50
+        dijo = []
+        for n, dicho in enumerate(("la contraseña del panel es abcd1", "seguí con la planilla")):
+            t.write_text(relleno * veces + json.dumps({"type": "user", "message": {"content": dicho}}) + "\n" + relleno * veces, encoding="utf-8")
+            self.pedir_y_esperar(sesion="b%d" % n, env={"FALSO_RADAR": PERPLEXITY, "FALSO_REPARTO": dice(fila="investigar")}, transcript_path=str(t))
+            dijo.append("Para buscar" in self.accion(sesion="b%d" % n))
+        self.assertEqual(dijo, [False, True])
+
+    def test_una_charla_que_no_se_puede_leer_cuenta_como_que_hay_clave(self):
+        carpeta = self.tmp / "no-es-un-archivo"
+        carpeta.mkdir()                          # existe y pesa algo, pero no se abre: igual en Windows
+        self.assertEqual(R._en_el_medio(str(carpeta)), (True, True))
+        self.assertEqual(R._en_el_medio(str(self.tmp / "sesion-recien-abierta.jsonl")), (False, False), "todavía no hay charla")
+
+    def test_una_respuesta_corta_a_una_pregunta_se_vuelve_a_decidir(self):
+        self.con_otra_ia()
+        self.pedir_y_esperar(env={"FALSO_RADAR": GEMINI})
+        with mock.patch.object(R.P, "ESTADO", str(self.estado)):
+            R._guardar("s1", dict(R.leer("s1"), pregunto=1))
+            R.tras_confirmar("s1", "dale")
+            self.assertEqual(R.leer("s1")["estado"], "listo", "un sí a secas no cambia nada")
+            R.tras_confirmar("s1", "listo, es abcd1")
+            self.assertEqual(R.leer("s1")["estado"], "por-elegir")
+            R._guardar("s1", {"estado": "en-curso", "marca": "m", "ts": time.time()})
+            R.al_cerrar({"last_assistant_message": "¿Cuál es la contraseña del panel?"}, "s1")
+            R.tras_confirmar("s1", "listo, es abcd1")
+            self.assertEqual(R.leer("s1")["estado"], "por-elegir", "también si la respuesta venía en camino")
+
+    def test_la_medida_usa_el_mismo_camino_que_una_sesion(self):
+        f = self.tmp / "pedidos.json"
+        f.write_text(json.dumps([{"pedido": "armame la planilla de gastos", "ayudantes": ["analista"], "filas": ["implementar"]}]), encoding="utf-8")
+        for env, dijo in (({}, "contestó en 1 de 1 (1 antes"), ({"FALSO_TARDA": "5.5"}, "contestó en 1 de 1 (0 antes")):
+            r = subprocess.run([sys.executable, str(FALSOS / "portero_control.py"), "medir", str(f)], capture_output=True, text=True, encoding="utf-8",
+                               env=dict(self.env, FALSO_PIEZAS='["xlsx"]', **env), timeout=90)
+            self.assertIn(dijo, r.stdout, r.stderr)
+            self.assertIn("ayudante correcto 1 de 1 · clase de trabajo correcta 1 de 1", r.stdout)
+            self.assertIn("skill: xlsx", r.stdout)
+
+    def test_el_comando_que_cierra_el_archivo_sigue_siendo_un_envio(self):
+        self.assertEqual(R._corre_delegar('chmod 600 "/tmp/p.txt" && ' + self.COMANDO), R._corre_delegar(self.COMANDO))
+        self.assertTrue(R._corre_delegar(self.COMANDO))
+
     def test_un_pegado_enorme_no_cuelga_nada(self):
         for t in ("a" * 500_000, "\n" * 500_000, "1" * 500_000, "+1 " * 160_000, "clave " * 80_000, "a.b-" * 125_000, "<<a\n" * 30_000):
             t0 = time.process_time()
@@ -460,8 +521,8 @@ class TestConLaSkill(Base):
 
     def test_el_reparto_lento_no_demora_el_mensaje_y_llega_despues(self):
         t = time.time()
-        self.pedir(env={"FALSO_R_TARDA": "14", "FALSO_PIEZAS": '["xlsx"]'})
-        self.assertLess(time.time() - t, 12, "el mensaje no espera al reparto")
+        self.pedir(env={"FALSO_R_TARDA": "9", "FALSO_PIEZAS": '["xlsx"]'})
+        self.assertLess(time.time() - t, 7, "el mensaje no espera al reparto")
         self.assertEqual(self.leer()["estado"], "en-curso")
         self.quieto()
         self.assertIn("subagent_type analista", self.accion())
@@ -480,34 +541,34 @@ class TestConLaSkill(Base):
 
 
 class TestCaidas(Base):
-    def test_si_falla_se_ve_una_vez_y_nadie_queda_trabado(self):
+    def test_si_falla_se_ve_cada_vez_y_nadie_queda_trabado(self):
         self.pedir_y_esperar(env={"FALSO_R_MODO": "roto", "FALSO_R_TARDA": "2"})
         r = self.crudo()
         self.assertIn("No se pudo elegir qué ayudante", r["systemMessage"])
         self.assertNotIn("permissionDecision", r.get("hookSpecificOutput", {}))
         self.assertEqual(self.crudo(), "")
         self.pedir_y_esperar(env={"FALSO_R_MODO": "roto", "FALSO_R_TARDA": "2"})
-        self.assertEqual(self.crudo(), "", "una vez por sesión y motivo")
+        self.assertIn("No se pudo elegir qué ayudante", self.crudo()["systemMessage"], "ningún pedido queda en silencio")
         self.assertEqual(self.eventos().count("reparto-caido"), 2)
 
     def test_si_falla_rapido_se_ve_en_el_mensaje(self):
-        r = self.pedir(env={"FALSO_REPARTO": "cualquier cosa", "FALSO_PIEZAS": '["xlsx"]', "FALSO_TARDA": "2"})
+        r = self.pedir(env={"FALSO_REPARTO": "cualquier cosa", "FALSO_PIEZAS": '["xlsx"]', "FALSO_TARDA": "1"})
         self.assertIn("No se pudo elegir qué ayudante", r["systemMessage"])
         self.assertIn("corresponde: skill xlsx", self.contexto(r))
 
-    def test_no_pasa_de_ocho_segundos_en_total(self):
-        self.pedir(env={"FALSO_R_TARDA": "18"})
+    def test_no_pasa_del_tope_en_total(self):
+        self.pedir(env={"FALSO_R_TARDA": "12"})
         t = time.time()
         r = self.crudo()
-        self.assertLess(time.time() - t, 12)        # 7,4 de espera más el arranque de Python en una máquina lenta
-        self.assertIn("tardó", r["systemMessage"])
+        self.assertLess(time.time() - t, 8)         # 4,4 de espera (reloj corto) más el arranque de Python en una máquina lenta
+        self.assertIn("todavía no contestó", r["systemMessage"])
+        self.assertEqual(self.crudo(), "", "se espera en una sola acción")
 
-    def test_si_viene_fallando_el_servicio_no_se_insiste(self):
+    def test_si_viene_fallando_el_servicio_se_consulta_igual(self):
         (self.estado / "elegidor").mkdir(parents=True)
         (self.estado / "elegidor" / "salud.json").write_text(json.dumps({"fallas": 2, "hasta": time.time() + 60}), encoding="utf-8")
         self.pedir()
-        self.assertEqual(self.consultas(), [])
-        self.assertIsNone(self.leer())
+        self.assertIsNotNone(self.leer())
 
     def test_su_falla_no_le_cuenta_a_la_eleccion_de_la_skill(self):
         for _ in range(3):
@@ -680,6 +741,10 @@ class TestPedidos(Base):
                            env=dict(self.env, PORTERO_ESTADO=ruta_bash(self.estado)), timeout=60)
         self.assertIn("deny", r.stdout)
 
+
+from _aparte import aparte  # noqa: E402
+
+load_tests = aparte(__file__)   # archivo pesado (casi todo es esperar): en el paquete entero corre en su propio proceso, a la par del resto
 
 if __name__ == "__main__":
     unittest.main()
