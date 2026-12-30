@@ -395,20 +395,26 @@ class TestRadar(Base):
 
     def test_una_clave_dada_como_respuesta_suelta_cuenta_por_mas_lejos_que_este(self):
         for pregunta, valor in (("Me falta un dato. ¿Cuál es la contraseña del panel?", "perro azul"), ("Pasame la clave del wifi y sigo.", "abcd1"),
-                                ("¿Qué PIN tiene la caja?", "4821"), ("Please paste the API key here.", "zz-top"), ("Necesito el código de verificación.", "ahí va 99 12")):
+                                ("¿Qué PIN tiene la caja?", "4821"), ("Please paste the API key here.", "zz-top"), ("Necesito el código de verificación.", "ahí va 99 12"),
+                                ("Dame la contraseña del panel.", "abcd1"), ("¿Me das la clave?", "perro"), ("bla " * 700 + "¿cuál es la clave", "perro")):
             self.assertTrue(self.charla(("P", "conectá el panel"), ("C", pregunta), ("P", valor), *self.LEJOS), pregunta)
-        for pregunta, valor in (("¿Cuál es la contraseña del panel?", "dale"), ("¿De qué color va el encabezado?", "verde"), ("Listo, el token venció ayer.", "ah, y sumá los totales")):
+        self.assertTrue(self.charla(("C", "¿Cuál es la contraseña?"), ("P", "dale"), ("C", "La espero."), ("P", "abcd1"), *self.LEJOS), "un «dale» en el medio no la contesta")
+        for pregunta, valor in (("¿De qué color va el encabezado?", "verde"), ("Listo, el token venció ayer.", "ah, y sumá los totales")):
             self.assertFalse(self.charla(("P", "conectá el panel"), ("C", pregunta), ("P", valor), *self.LEJOS), pregunta)
 
     def test_lo_contestado_en_una_pregunta_con_opciones_tambien_cuenta(self):
         forma = lambda q, a: ("P", {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}, "toolUseResult": {"answers": {q: a}}})
         self.assertTrue(self.charla(forma("¿Cuál es la clave del panel?", "abcd1"), *self.LEJOS))
+        self.assertTrue(self.charla(forma("¿Qué PIN tiene la caja?", "4821"), *self.LEJOS))
         self.assertFalse(self.charla(forma("¿Qué color?", "verde"), *self.LEJOS))
+        otra = ("P", {"type": "user", "message": {"content": "x"}, "toolUseResult": {"data": {"answers": []}}})
+        self.assertFalse(self.charla(otra, *self.LEJOS), "otra herramienta con la misma palabra adentro no rompe nada")
 
     def test_una_llave_en_lo_que_devolvio_una_herramienta_cuenta(self):
         llave = "gh" + "p_" + "a1" * 18
         sale = lambda t: ("P", {"type": "user", "message": {"content": [{"type": "tool_result", "content": t}]}})
         self.assertTrue(self.charla(sale("config:\n" + llave + "\nfin"), *self.LEJOS), "pegada a un salto de renglón")
+        self.assertTrue(self.charla(sale("\x1b[32m" + llave + "\x1b[0m\r"), *self.LEJOS), "pintada de un color")
         self.assertFalse(self.charla(sale("password = leer_del_llavero()\ntoken: str = ''"), *self.LEJOS), "un código cualquiera no es una clave")
 
     def test_una_clave_al_final_de_un_mensaje_enorme_tambien_cuenta(self):
@@ -435,12 +441,18 @@ class TestRadar(Base):
             r = R.repartir("armá la planilla", tope=1.0)
         self.assertEqual((r["ayudante"], r["ruteo"], r["sin_ia"]), ("analista", None, "tiempo"))
         self.assertIn("no alcanzó el tiempo", R.linea(r, [], ""))
+        t = R.linea(dict(r, claves=True), [], "")
+        self.assertIn("nada de esto va a un buscador", t)
+        self.assertNotIn("radar.py", t, "con una clave en la charla el comando podría contestar un buscador")
 
     @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda")
     def test_el_pedido_para_otra_ia_va_a_una_carpeta_que_nace_cerrada(self):
         d = R.carpeta_encargo()
         try:
             self.assertEqual(os.stat(d).st_mode & 0o077, 0)
+            import delegar as D
+            with mock.patch.object(tempfile, "gettempdir", return_value="/otra/temporal"):
+                self.assertTrue(any((d + "/pedido.txt").startswith(b) for b in D.bases_permitidas(str(self.cwd))), "aunque la terminal use otra carpeta temporal")
             self.assertEqual(R.carpeta_encargo(d), d, "la misma para todo el pedido")
             os.chmod(d, 0o755)
             otra = R.carpeta_encargo(d)

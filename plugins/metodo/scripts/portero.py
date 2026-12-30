@@ -271,7 +271,7 @@ def anexar(ruta, texto):
 
 def huella_secreta(sesion, texto):
     """La marca de un texto, mezclada con un secreto al azar de esta sesión: con el registro en la mano no se puede comprobar si alguien pidió tal cosa.
-    El secreto vence solo (portero_suelta.limpiar). Si no se puede guardar, cada marca es única: se consulta de más, nunca se cruza."""
+    El secreto vence una hora después del último uso (portero_suelta.limpiar). Si no se puede guardar, cada marca es única: se consulta de más, nunca se cruza."""
     ruta, sal = os.path.join(ESTADO, "elecciones", sesion + ".sal"), b""
     try:
         asegurar_dir(os.path.dirname(ruta))
@@ -284,8 +284,13 @@ def huella_secreta(sesion, texto):
                 pass
             with open(ruta, "rb") as f:
                 sal = f.read()
+            edad = time.time() - os.path.getmtime(ruta)
             if len(sal) == 32:
+                if edad > 600:
+                    os.utime(ruta)       # en uso: que no venza a mitad de la sesión
                 break
+            if edad > 5:
+                os.unlink(ruta)          # la dejó a medias uno que murió
             time.sleep(0.01)             # otro proceso la está escribiendo
     except OSError as e:
         log_error("sal: %s" % donde(e))

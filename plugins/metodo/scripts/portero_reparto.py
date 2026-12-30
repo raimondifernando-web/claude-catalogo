@@ -50,7 +50,7 @@ TOCA_CLAVES = re.compile(r"(?i)(?<![a-zñáéíóú])(?:contrase[nñ]as?|pass(?:
 # Más atrás en la charla alcanza con que se haya dicho una: «token» suelto, en una sesión de programación, aparece siempre.
 CLAVE_DICHA = re.compile(r"(?i)(?:contrase[nñ]a|\bpass|password|clave|token|api[ _-]?key|secret|credencial)\w{0,12}[^\w\n]{0,4}(?:\w{1,20} ){0,4}(?:es|son|is|:|=)[\s\"'`*]{0,4}\S{4}")
 # Claude pidiéndola: la respuesta trae el valor sin decir qué es.
-PIDE_CLAVE = re.compile(r"(?i)(?:\b(?:cu[aá]l(?:es)?|qu[eé]|ten[eé]s|tienes|pas[aá]\w*|dec[ií]\w*|dime|mand[aá]\w*|envi[aá]\w*|peg[aá]\w*|escrib[ií]\w*|ingres[aá]\w*|compart\w*|pon[eé]\w*|carg[aá]\w*|necesito|falta|"
+PIDE_CLAVE = re.compile(r"(?i)(?:\b(?:cu[aá]l(?:es)?|qu[eé]|ten[eé]s|tienes|pas[aá]\w*|dec[ií]\w*|dime|dame|das|dar|d[aá]nos|tipe[aá]\w*|mand[aá]\w*|envi[aá]\w*|peg[aá]\w*|escrib[ií]\w*|ingres[aá]\w*|compart\w*|pon[eé]\w*|carg[aá]\w*|necesito|falta|"
                         r"what|which|send|paste|enter|provide|give|share|need|type)\b.{0,200}?(?:%s|(?<!\w)pin(?!\w)|c[oó]digo de (?:acceso|seguridad|verificaci[oó]n)))" % TOCA_CLAVES.pattern.replace("(?i)", ""))
 TOCA_PERSONAS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.\w|(?<!\d)\d{2}[-.]?\d{3}[-.]?\d{3}(?:[-.]?\d)?(?!\d)|(?<!\d)\d{2}-\d{8}-\d(?!\d)|\+\d[\d ()-]{8,20}\d|(?<!\d)\d{2,4}[ -]\d{3,4}-\d{4}(?!\d)|"
                            r"(?i:\b(?:dni|cuit|cuil|domicilios?|tel[eé]fonos?|legajos?|historias? cl[ií]nicas?|sueldos?|datos (?:personales|de (?:los |las |mis )?(?:client|emplead|pacient|person|soci))\w*)\b)")
@@ -131,11 +131,9 @@ def _le_dieron_una(charla):
     pidio = False
     for quien, texto in charla:
         if quien == "Claude":
-            pidio = pidio or any(PIDE_CLAVE.search(f) for f in re.split(r"(?<=[.?!:])\s+", texto) if len(f) < 2000)
-        else:
-            if pidio and not P.es_confirmacion(texto):
-                return True
-            pidio = False
+            pidio = pidio or any(PIDE_CLAVE.search(f) for f in re.split(r"(?<=[.?!:])\s+", texto))
+        elif pidio and not P.es_confirmacion(texto):         # un «dale» no la contesta: el valor puede venir después
+            return True
     return False
 
 
@@ -158,7 +156,7 @@ def _en_la_charla(ruta):
     toda = E.leer_charla(crudo, ventana=max(largo, 1), entera=True)[0]
     textos, ultimos = "\n".join(t for _, t in toda), "\n".join(t for _, t in toda[-E.MAX_CHARLA:])
     from guias import CONTENIDO_SECRETO
-    limpio = crudo.replace(b'\\"', b'"').replace(b"\\n", b"  ").replace(b"\\t", b"  ")
+    limpio = re.sub(rb"\\(?:u001b\[[0-9;]*[A-Za-z]|u[0-9a-fA-F]{4}|[nrtbf])", b" ", crudo.replace(b'\\"', b'"'))       # saltos y colores pegados a la llave
     claves = dicha(textos) or con_claves(ultimos) or _le_dieron_una(toda) or bool(CONTENIDO_SECRETO.search(limpio)) or _en_un_formulario(crudo)
     return claves, bool(TOCA_PERSONAS.search(ultimos + "\n" + "\n".join(t for q, t in toda if q == "Persona")))
 
@@ -178,7 +176,8 @@ def _en_un_formulario(crudo):
         if b'"answers"' in renglon:
             with contextlib.suppress(ValueError, AttributeError, TypeError):
                 r = json.loads(renglon.decode("utf-8", "replace")).get("toolUseResult")
-                if isinstance(r, dict) and any(a and TOCA_CLAVES.search(str(q)) and not P.es_confirmacion(str(a)) for q, a in r["answers"].items()):
+                r = r.get("answers") if isinstance(r, dict) else None
+                if isinstance(r, dict) and any(a and (TOCA_CLAVES.search(str(q)) or PIDE_CLAVE.search(str(q))) and not P.es_confirmacion(str(a)) for q, a in r.items()):
                     return True
     return False
 
@@ -247,7 +246,7 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
         out["personas"], queda = d["personas"], min(fin - time.time(), TOPE_RADAR)
         out["ruteo"] = radar(d, cwd, queda)
         if not out["ruteo"]:             # se dice: un ayudante sin modelo no puede parecer una decisión
-            out.update(sin_ia="tiempo" if queda < 0.5 or time.time() >= fin else "radar", si=d["si"])
+            out.update(sin_ia="tiempo" if queda < 0.5 or time.time() >= fin else "radar", si=d["si"], claves=bool(d["claves"]))
     return out
 
 
@@ -368,8 +367,12 @@ def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frena
         with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
             _guardar(sesion, {"estado": "caido", "motivo": "cola", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo})
         return marca
-    with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
-        _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time()}, **({"frenado": frenado} if frenado else {}), **({"vuelta": vuelta} if vuelta else {})))
+    try:
+        with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
+            _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time()}, **({"frenado": frenado} if frenado else {}), **({"vuelta": vuelta} if vuelta else {})))
+    except OSError:
+        S.dejar_turno(turno)
+        raise
     aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
     entrada = json.dumps({"pedido": pedido[:E.MAX_PEDIDO], "cwd": str(datos.get("cwd") or ""), "transcript": str(datos.get("transcript_path") or ""),
                           "sesion": sesion, "marca": marca, "turno": turno, "con_ruteo": con_ruteo, "privado": privado})
@@ -417,7 +420,7 @@ def esperar(sesion, hasta):
 
 def carpeta_encargo(ya=""):
     """Una carpeta que nace cerrada para el pedido a otra IA: así el archivo no es legible para otras cuentas ni un instante. La misma para todo el pedido."""
-    base = os.path.realpath(tempfile.gettempdir())
+    base = os.path.realpath("/tmp" if os.path.isdir("/tmp") and os.name != "nt" else tempfile.gettempdir())       # la que delegar.py acepta siempre, use la terminal la que use
 
     def mia(d):
         s = os.lstat(d)
@@ -455,8 +458,9 @@ def linea(d, skills, cwd):
     if not r:
         como = "Lo hace %s: %s." % (el, abrir)
         if d.get("sin_ia") and d.get("fila"):
-            como += " Con qué modelo y esfuerzo no se pudo decidir (%s): antes de abrirlo se corre python3 \"%s\" ruteo %s --si %d%s%s --sin %s, y no se le manda nada a otra IA." % (
-                "no alcanzó el tiempo" if d["sin_ia"] == "tiempo" else "el radar no contestó", os.path.join(os.path.dirname(os.path.abspath(__file__)), "radar.py"), d["fila"],
+            como += " Con qué modelo y esfuerzo no se pudo decidir (%s): " % ("no alcanzó el tiempo" if d["sin_ia"] == "tiempo" else "el radar no contestó")
+            como += "va con el modelo de su ficha. En la charla puede haber una clave: nada de esto va a un buscador ni a otra IA." if d.get("claves") is not False else (
+                "antes de abrirlo se corre python3 \"%s\" ruteo %s --si %d%s%s --sin %s, y no se le manda nada a otra IA.") % (os.path.join(os.path.dirname(os.path.abspath(__file__)), "radar.py"), d["fila"],
                 d.get("si") or 0, " --personas" if d.get("personas") else "", " --edita" if d.get("edita") else "", ",".join(OTRAS))
     elif r["ia"] == "Claude Code":
         como = "Lo hace %s: %s, model %s, effort %s (si la herramienta lo acepta) y esta línea copiada en el encargo: «%s»." % (el, abrir, r["modelo"], r["esfuerzo"], r["linea"])

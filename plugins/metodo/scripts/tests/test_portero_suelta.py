@@ -302,9 +302,25 @@ class TestMarca(unittest.TestCase):
             sal = Path(d) / "elecciones" / "s1.sal"
             if os.name != "nt":
                 self.assertEqual(sal.stat().st_mode & 0o077, 0)
+            os.utime(sal, (time.time() - 3000,) * 2)
+            self.assertEqual(S.llave("s1", "encargo x"), a)
+            self.assertLess(time.time() - sal.stat().st_mtime, 60, "en uso no vence")
             os.utime(sal, (time.time() - 7200,) * 2)
             S.limpiar()
             self.assertFalse(sal.exists(), "el secreto vence: lo anotado en el registro ya no se puede comprobar")
+
+
+class TestMarcaALaVez(unittest.TestCase):
+    def test_dos_a_la_vez_sacan_la_misma_y_una_a_medias_se_rehace(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import portero as P
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(P, "ESTADO", d), ThreadPoolExecutor(8) as varios:
+            for i in range(20):
+                self.assertEqual(len(set(varios.map(lambda _: P.huella_secreta("s%d" % i, "x"), range(8)))), 1)
+            sal = Path(d) / "elecciones" / "s0.sal"
+            sal.write_bytes(b"")
+            os.utime(sal, (time.time() - 60,) * 2)
+            self.assertEqual(P.huella_secreta("s0", "x"), P.huella_secreta("s0", "x"), "la dejó vacía uno que murió")
 
 
 class TestPedidosNuevos(unittest.TestCase):
