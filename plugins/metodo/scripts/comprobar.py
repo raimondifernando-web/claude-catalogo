@@ -55,7 +55,7 @@ def leer_sesion(sesion):
     try:
         with open(os.path.join(carpeta_estado(), "sesiones", sesion + ".json"), encoding="utf-8") as f:
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
+        return {k: v for k, v in d.items() if isinstance(v, (int, float))} if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -65,11 +65,13 @@ def guardar_sesion(sesion, **cambios):
         return
     import portero as P
     d = os.path.join(carpeta_estado(), "sesiones")
+    if os.path.islink(d):                     # lleva a otra carpeta: ahí no se escribe ni se borra
+        return
     P.asegurar_dir(carpeta_estado())
     P.asegurar_dir(d)
     for n in os.listdir(d):
         try:
-            if time.time() - os.path.getmtime(os.path.join(d, n)) > 14 * 86400:
+            if n.endswith(".json") and time.time() - os.path.getmtime(os.path.join(d, n)) > 14 * 86400:
                 os.unlink(os.path.join(d, n))
         except OSError:
             pass

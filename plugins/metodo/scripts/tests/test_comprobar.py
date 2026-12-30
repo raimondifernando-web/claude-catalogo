@@ -258,6 +258,40 @@ class Cierre(Base):
         self.assertEqual(self.correr(["cierre"], "esto no es json"), (0, "", ""))
         self.assertEqual(self.registro()[-1]["evento"], "error")
 
+    # La limpieza de lo viejo solo toca lo propio, y un archivo de sesión dañado no deja a la sesión sin medir.
+    def viejo(self, ruta):
+        ruta.write_text("{}", encoding="utf-8")
+        os.utime(str(ruta), (time.time() - 30 * 86400,) * 2)
+        return ruta
+
+    def test_borra_solo_sus_archivos_viejos(self):
+        self.prender()
+        self.trabajo(9)
+        d = self.estado / "sesiones"
+        d.mkdir()
+        propio, ajeno = self.viejo(d / "otra.json"), self.viejo(d / "notas.txt")
+        self.assertTrue(self.cerrar()["activa"])
+        self.assertEqual((propio.exists(), ajeno.exists()), (False, True))
+
+    @unittest.skipIf(NT, "enlaces simbólicos")
+    def test_no_sigue_un_enlace(self):
+        self.prender()
+        self.trabajo(9)
+        otra = self.d / "otra-carpeta"
+        otra.mkdir()
+        ajeno = self.viejo(otra / "ajeno.json")
+        os.symlink(str(otra), str(self.estado / "sesiones"))
+        self.cerrar()
+        self.assertEqual([x.name for x in otra.iterdir()], [ajeno.name])
+
+    def test_sesion_danada_se_mide_igual(self):
+        self.prender()
+        self.trabajo(9)
+        d = self.estado / "sesiones"
+        d.mkdir()
+        (d / (SID + ".json")).write_text('{"contado_ts": "x", "veredicto_ts": []}', encoding="utf-8")
+        self.assertTrue(self.cerrar()["activa"])
+
 
 class Piezas(unittest.TestCase):
     def test_es_revision(self):
