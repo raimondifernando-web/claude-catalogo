@@ -615,7 +615,8 @@ def correr_pruebas_aisladas(copia, cmd, tope):
     except BaseException:   # el tope, Ctrl+C o que corten el programa: las pruebas no quedan sueltas
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, 9)
-        proc.communicate()
+        with contextlib.suppress(subprocess.TimeoutExpired):   # un proceso que se fue a otra sesión puede retener la salida:
+            proc.communicate(timeout=10)                       # esperarlo sin tope trabaría el turno de toda la computadora
         raise
     finally:
         try:
@@ -649,7 +650,7 @@ def turno_de_pruebas(clave):
         return
     try:
         TURNO.mkdir(parents=True, exist_ok=True)
-        cerrojo = open(TURNO / "cerrojo", "w")
+        cerrojo = os.fdopen(os.open(TURNO / "cerrojo", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+")
     except OSError:
         yield
         return
@@ -668,6 +669,8 @@ def turno_de_pruebas(clave):
                 if time.monotonic() - inicio >= ESPERA_MAX:
                     raise Frena("las pruebas que van antes llevan más de 4 horas: ¿quedaron colgadas? Volvé a lanzarlo más tarde")
                 time.sleep(2)
+            except OSError:   # un disco que no admite cerrojos: se prueba igual, sin turno
+                break
         if avisado:
             print(f"Me tocó el turno después de {(time.monotonic() - inicio) / 60:.0f} min.", flush=True)
         yield

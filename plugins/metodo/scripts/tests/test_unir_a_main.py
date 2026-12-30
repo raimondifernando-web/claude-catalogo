@@ -927,6 +927,28 @@ class UnirAMain(unittest.TestCase):
         self.m.TURNO = self.config / "archivo" / "turno"
         self.assertEqual(self.unir(probar=True), 0, self.salida)
 
+    def test_turno_no_sigue_un_enlace_puesto_en_el_cerrojo(self):
+        self.escribir("a.py", "x = 1\n")
+        self.commit("cambio")
+        self.m.TURNO.mkdir(parents=True)
+        ajeno = self.config / "ajeno.txt"
+        ajeno.write_text("no me vacíes")
+        (self.m.TURNO / "cerrojo").symlink_to(ajeno)
+        self.assertEqual(self.unir(probar=True), 0, self.salida)
+        self.assertEqual(ajeno.read_text(), "no me vacíes")
+
+    def test_un_proceso_que_retiene_la_salida_no_cuelga_el_programa(self):
+        import time
+        copia = Path(self.tmp.name) / "suelto" / "copia"
+        copia.mkdir(parents=True)
+        self.m.detectar_aislamiento = lambda: (None, "completo")
+        inicio = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.m.correr_pruebas_aisladas(copia, [sys.executable, "-c",
+                "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','import time; time.sleep(40)'],"
+                "start_new_session=True); time.sleep(40)"], 2)
+        self.assertLess(time.monotonic() - inicio, 30)
+
     def test_cortar_el_programa_corta_tambien_sus_pruebas(self):
         copia = Path(self.tmp.name) / "corte" / "copia"
         copia.mkdir(parents=True)
