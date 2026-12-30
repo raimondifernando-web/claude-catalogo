@@ -60,6 +60,7 @@ class UnirAMain(unittest.TestCase):
         self.config.mkdir()
         (self.config / "unir-a-main.txt").write_text("cerebro\n")
         self.m.PERMITIDOS = self.config / "unir-a-main.txt"
+        self.m.TURNO = self.config / "turno"   # nunca el turno real de esta computadora
         self.remoto = t / "raimondifernando-web" / "cerebro.git"
         self.remoto.parent.mkdir()
         sh("git", "init", "-q", "--bare", "-b", "main", str(self.remoto))
@@ -876,6 +877,72 @@ class UnirAMain(unittest.TestCase):
             "            subprocess.run(['./mio.sh'], check=False)\n"))
         self.commit("intento de escape copiando el binario")
         self.assertEqual(self.unir(), 0, self.salida)
+
+
+    # ---- un solo turno para las pruebas pesadas de todos los repos ----
+    def otro_proceso_con_el_turno(self, segundos):
+        """Otro proceso toma el cerrojo de verdad y lo suelta al terminar."""
+        self.m.TURNO.mkdir(parents=True, exist_ok=True)
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import fcntl,sys,time\nf=open(sys.argv[1],'w'); fcntl.flock(f,fcntl.LOCK_EX)\n"
+                              "print('listo',flush=True); time.sleep(float(sys.argv[2]))",
+                              str(self.m.TURNO / "cerrojo"), str(segundos)], stdout=subprocess.PIPE, text=True)
+        self.assertEqual(p.stdout.readline().strip(), "listo")
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p
+
+    def test_turno_la_pesada_espera_y_despues_une(self):
+        self.escribir("a.py", "x = 1\n")
+        self.commit("cambio")
+        self.otro_proceso_con_el_turno(3)
+        self.assertEqual(self.unir(), 0, self.salida)
+        self.assertIn("espero mi turno (la espera no cuenta", self.salida)
+        self.assertIn("Me tocó el turno", self.salida)
+
+    def test_turno_la_liviana_conocida_no_hace_cola(self):
+        self.escribir("a.py", "x = 1\n")
+        self.commit("cambio")
+        self.assertEqual(self.unir(probar=True), 0, self.salida)   # la primera vez se mide
+        self.otro_proceso_con_el_turno(60)
+        self.assertEqual(self.unir(probar=True), 0, self.salida)
+        self.assertNotIn("espero mi turno", self.salida)
+
+    def test_turno_se_suelta_si_la_de_adelante_muere(self):
+        self.escribir("a.py", "x = 1\n")
+        self.commit("cambio")
+        otra = self.otro_proceso_con_el_turno(60)
+        otra.kill()
+        otra.wait()
+        self.assertEqual(self.unir(), 0, self.salida)
+
+    def test_turno_roto_o_imposible_de_crear_no_frena(self):
+        self.escribir("a.py", "x = 1\n")
+        self.commit("cambio")
+        self.m.TURNO.mkdir(parents=True)
+        (self.m.TURNO / "duraciones.json").write_text("{roto")
+        self.assertEqual(self.unir(probar=True), 0, self.salida)
+        (self.config / "archivo").write_text("no soy una carpeta")
+        self.m.TURNO = self.config / "archivo" / "turno"
+        self.assertEqual(self.unir(probar=True), 0, self.salida)
+
+    def test_cortar_el_programa_corta_tambien_sus_pruebas(self):
+        copia = Path(self.tmp.name) / "corte" / "copia"
+        copia.mkdir(parents=True)
+        self.m.detectar_aislamiento = lambda: (None, "completo")
+        import signal
+        import threading
+        antes = signal.signal(signal.SIGTERM, self.m._cortar)
+        self.addCleanup(signal.signal, signal.SIGTERM, antes)
+        reloj = threading.Timer(1, os.kill, (os.getpid(), signal.SIGTERM))
+        reloj.start()
+        self.addCleanup(reloj.cancel)
+        with self.assertRaises(SystemExit):
+            self.m.correr_pruebas_aisladas(copia, ["bash", "-c", "( sleep 4; echo sigo > vivo ) & wait"], 60)
+        import time
+        time.sleep(4)
+        self.assertFalse((copia / "vivo").exists(), "las pruebas siguieron corriendo después del corte")
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

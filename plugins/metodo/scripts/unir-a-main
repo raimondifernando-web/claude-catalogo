@@ -64,6 +64,7 @@ if sys.platform in ("win32", "cygwin", "msys"):   # también el Python que traen
     sys.exit(2)
 
 import argparse
+import contextlib
 import fcntl
 import fnmatch
 import hashlib
@@ -72,6 +73,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -610,8 +612,9 @@ def correr_pruebas_aisladas(copia, cmd, tope):
                             text=True, errors="replace", start_new_session=True)
     try:
         salida, _ = proc.communicate(timeout=tope)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, 9)
+    except BaseException:   # el tope, Ctrl+C o que corten el programa: las pruebas no quedan sueltas
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, 9)
         proc.communicate()
         raise
     finally:
@@ -620,6 +623,65 @@ def correr_pruebas_aisladas(copia, cmd, tope):
         except (ProcessLookupError, PermissionError):
             pass
     return proc.returncode, salida, aislamiento
+
+
+TURNO = CASA / ".claude" / "cache" / "unir-a-main"   # un solo turno para las pruebas pesadas de TODOS los repos
+ESPERA_MAX = 4 * 3600
+LIVIANA = 120   # segundos: lo que la última vez tardó menos no hace cola
+
+
+def _duraciones():
+    try:
+        d = json.loads((TURNO / "duraciones.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+@contextlib.contextmanager
+def turno_de_pruebas(clave):
+    """Dos baterías pesadas a la vez se frenan entre ellas y pasan el tope sin que nada esté roto. El cerrojo lo suelta el
+    sistema si el proceso muere. La espera no cuenta para el tope de las pruebas. Una batería sin medir se trata como
+    pesada. Solo ordena: si el cerrojo no se puede crear, las pruebas corren igual (ordenar nunca es motivo para no probar)."""
+    antes = _duraciones().get(clave)
+    if isinstance(antes, (int, float)) and antes < LIVIANA:
+        yield
+        return
+    try:
+        TURNO.mkdir(parents=True, exist_ok=True)
+        cerrojo = open(TURNO / "cerrojo", "w")
+    except OSError:
+        yield
+        return
+    with cerrojo:
+        inicio = time.monotonic()
+        avisado = False
+        while True:
+            try:
+                fcntl.flock(cerrojo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not avisado:
+                    print("Hay otras pruebas pesadas corriendo en esta computadora: espero mi turno (la espera no cuenta "
+                          "para el tope)…", flush=True)
+                    avisado = True
+                if time.monotonic() - inicio >= ESPERA_MAX:
+                    raise Frena("las pruebas que van antes llevan más de 4 horas: ¿quedaron colgadas? Volvé a lanzarlo más tarde")
+                time.sleep(2)
+        if avisado:
+            print(f"Me tocó el turno después de {(time.monotonic() - inicio) / 60:.0f} min.", flush=True)
+        yield
+
+
+def anotar_duracion(clave, segundos):
+    """Solo orienta quién hace cola: si no se puede escribir, no frena nada."""
+    with contextlib.suppress(OSError):
+        TURNO.mkdir(parents=True, exist_ok=True)
+        d = _duraciones()
+        d[clave] = round(segundos, 1)
+        nuevo = TURNO / f"duraciones.{os.getpid()}.tmp"
+        nuevo.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(nuevo, TURNO / "duraciones.json")
 
 
 def buscar_claude():
@@ -703,8 +765,8 @@ def principal(a, revisor=None, aprobador=None):
             except BlockingIOError:
                 if espera == 0:
                     print("Hay otra unión en curso en este repo: espero mi turno (después pruebo mi rama sobre el main nuevo)…")
-                if espera >= 3600:
-                    raise Frena("la unión que va antes lleva más de 1 hora: ¿quedó colgada? Volvé a lanzarlo más tarde")
+                if espera >= 2 * ESPERA_MAX:   # la de adelante puede estar esperando además el turno de pruebas
+                    raise Frena("la unión que va antes lleva más de 8 horas: ¿quedó colgada? Volvé a lanzarlo más tarde")
                 time.sleep(5)
                 espera += 5
         return _principal(a, revisor, aprobador)
@@ -852,7 +914,15 @@ def _principal(a, revisor=None, aprobador=None):
         resultado["sin_pruebas"] = sin
         if cmd:   # recién ahora corre código de la rama, aislado y con el OK que hiciera falta
             try:
-                rc, salida, aislamiento = correr_pruebas_aisladas(limpia, cmd, a.tope)
+                clave = f"{completo}: {desc}"
+                with turno_de_pruebas(clave):
+                    t0, rc = time.monotonic(), None
+                    try:
+                        rc, salida, aislamiento = correr_pruebas_aisladas(limpia, cmd, a.tope)
+                    finally:   # una que falló al toque no dice cuánto tarda; una que falló o se pasó tarde, sí: es pesada
+                        tardo = time.monotonic() - t0
+                        if tardo >= LIVIANA or rc == 0:
+                            anotar_duracion(clave, tardo)
             except subprocess.TimeoutExpired:
                 raise Frena(f"las pruebas ({desc}) tardaron más de {a.tope} s: no se une")
             resultado = {"descripcion": desc, "ok": rc == 0, "aislamiento": aislamiento, "sin_pruebas": sin,
@@ -935,7 +1005,14 @@ def _principal(a, revisor=None, aprobador=None):
     return 0
 
 
+def _cortar(senal, _marco):
+    sys.exit(128 + senal)   # como excepción: así corre la limpieza y no quedan pruebas sueltas
+
+
 def main(argv=None):
+    for senal in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(senal) != signal.SIG_IGN:   # con `nohup` sigue al cerrar la terminal
+            signal.signal(senal, _cortar)
     argv = sys.argv[1:] if argv is None else argv
     if any(x.split("=")[0] in OPCIONES_VIEJAS for x in argv):
         print("No se unió ✗ las opciones --ok-fernando, --revisado-por y --sin-pruebas ya no existen: el programa "
