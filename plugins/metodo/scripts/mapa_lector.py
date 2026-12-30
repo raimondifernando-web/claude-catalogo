@@ -284,7 +284,7 @@ def ficha_md(io: IO, ruta: Path, nombre_defecto: str, capado: bool = False) -> D
     ficha: Dict[str, Any] = {
         "nombre": nombre_defecto, "descripcion": "", "descripcion_bytes": 0,
         "tamano_bytes": 0, "fecha_modificacion": "", "modelo": "",
-        "herramientas": [], "skills_precargadas": [], "frontmatter_ok": False,
+        "herramientas": [], "herramientas_negadas": None, "skills_precargadas": [], "frontmatter_ok": False,
     }
     try:
         t_bytes = io.tamano(ruta)
@@ -305,6 +305,8 @@ def ficha_md(io: IO, ruta: Path, nombre_defecto: str, capado: bool = False) -> D
             ficha["descripcion_bytes"] = len((desc_completa or str(fm.get("description") or "")).encode("utf-8"))
             ficha["modelo"] = str(fm.get("model") or "")
             ficha["herramientas"] = parse_tools(fm.get("tools"))
+            # None = no se pudo leer la ficha; [] = se leyó y no tiene ninguna negada
+            ficha["herramientas_negadas"] = parse_tools(fm.get("disallowedTools")) if fm else None
             ficha["skills_precargadas"] = parse_tools(fm.get("skills"))
     except Exception:
         pass
@@ -477,6 +479,7 @@ def _cuerpo_agente(io: IO, items: List[Dict[str, Any]], agente_file, raiz: str) 
         "descripcion_bytes": f["descripcion_bytes"],
         "modelo": f["modelo"],
         "herramientas": f["herramientas"],
+        "herramientas_negadas": f["herramientas_negadas"],
         "skills_precargadas": f["skills_precargadas"],
         "es_pm": f["nombre"].startswith("pm-") or agente_file.stem.startswith("pm-"),
         "tamano_bytes": f["tamano_bytes"],
@@ -1132,7 +1135,7 @@ def componentes_de_plugin(io: IO, ruta: Path, nombre_plugin: str, cargado: bool,
             "plugin": nombre_plugin, "fuente": fuente, "cargado": cargado,
             "nombre": f["nombre"], "archivo": a.name, "invocacion": f"{nombre_plugin}:{f['nombre']}",
             "descripcion": f["descripcion"], "descripcion_bytes": f["descripcion_bytes"],
-            "modelo": f["modelo"], "herramientas": f["herramientas"],
+            "modelo": f["modelo"], "herramientas": f["herramientas"], "herramientas_negadas": f["herramientas_negadas"],
             "skills_precargadas": f["skills_precargadas"],
             "tamano_bytes": f["tamano_bytes"], "declarado": True,
         }

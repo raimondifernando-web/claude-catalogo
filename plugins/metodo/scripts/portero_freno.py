@@ -614,6 +614,10 @@ def reelegir(datos, sesion, quien, pend):
         return False
     r = elegir_para(datos, sesion, dichos[-1], time.time(), solo_skills=bool(quien), otra=True)
     piezas = [p for p in separar_abiertas("" if quien else sesion, r["piezas"])[1] if not p.get("ajena")]
+    nombres = [p["n"] for p in piezas if p["t"] == "ayudante"]
+    if nombres and not quien:            # acá puede haber un candado tomado: se mira lo que ya se sabe, sin esperar
+        malos = reparto(lambda R: R.quienes_no_van(datos, sesion, nombres)[0], set())
+        piezas = [p for p in piezas if p["t"] != "ayudante" or (malos is not None and p["n"] not in malos)]
     anotar(sesion, datos, "elegida-otra" if piezas else "sin-otra", piezas, motivo=r["motivo"], ms=r["ms"])
     actual = leer_pendiente(sesion, quien)
     if actual and actual["ts"] != pend["ts"]:
@@ -809,18 +813,27 @@ def _antes_de_actuar(datos, sesion, inicio, quien, nombre, ti):
         pend = _elegir_ahora(datos, sesion, inicio)
         if not isinstance(pend, dict):
             return bool(pend) and negar(pend)
+    no_se_sabe = not quien and not abriendo and _no_se_sabe(datos, sesion, pend, inicio)
     with candado("pendiente-%s-%s" % (sesion, quien)) as mio:
         pend = leer_pendiente(sesion, quien) if mio else None       # se relee adentro: otra llamada pudo resolverla recién
-        return bool(pend and pend["piezas"]) and _frenar(datos, sesion, quien, pend, nombre, ti, abriendo)
+        return bool(pend and pend["piezas"]) and _frenar(datos, sesion, quien, pend, nombre, ti, abriendo, no_se_sabe)
 
 
-def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
+def _no_se_sabe(datos, sesion, pend, inicio):
+    """Antes de exigir un ayudante, por donde haya llegado su elección: el reparto puede decir que no va, y se lo saca. True si todavía no contestó."""
+    return any(p["t"] == "ayudante" for p in pend["piezas"]) and reparto(lambda R: R.los_que_no_van(datos, sesion, inicio), False)
+
+
+def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo, no_se_sabe):
+    """`no_se_sabe`: el reparto todavía no contestó; los ayudantes no se nombran y esperan a la próxima acción."""
     if abriendo:
         # Si la persona o un permiso la rechaza no llega ningún aviso de «se abrió»: con el intento anotado no se exige de nuevo.
         pend["intentos"][abriendo["n"]] = time.time()
         guardar(sesion, quien, pend)
         return False
-    if not faltantes(datos, sesion, quien, pend, "PreToolUse")[0]:
+    faltan = faltantes(datos, sesion, quien, pend, "PreToolUse")[0]
+    exigir = [p for p in pend["piezas"] if not (no_se_sabe and p["t"] == "ayudante")]
+    if not any(p in exigir for p in faltan):
         return False
     if nombre in ("Agent", "Task"):
         if delegadas(ti, pend["piezas"], str(datos.get("cwd") or "")):
@@ -836,7 +849,7 @@ def _frenar(datos, sesion, quien, pend, nombre, ti, abriendo):
         P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))   # si no se puede anotar, no se frena
         anotar(sesion, datos, "freno", pend["piezas"])
     return negar("Antes de esta acción falta abrir la pieza que corresponde a este pedido: %s. Cómo: %s. Después se repite esta misma acción. %s"
-                 % (_decir(pend["piezas"]), _como(pend["piezas"]), SALIDA))
+                 % (_decir(exigir), _como(exigir), SALIDA))
 
 
 # ---------------------------------------------------------------- después de una skill o de un encargo
@@ -980,6 +993,17 @@ def al_cerrar(datos, sesion, inicio):
         if isinstance(pend, str):
             return decir({"decision": "block", "reason": pend})
         if not pend:
+            return
+    if not quien:
+        no_se_sabe = _no_se_sabe(datos, sesion, pend, inicio)
+        pend = leer_pendiente(sesion)
+        if pend and no_se_sabe:          # termina el turno: lo que no se supo a tiempo ya no se exige
+            van = [p for p in pend["piezas"] if p["t"] == "ayudante" and p["n"] not in pend["intentos"]]
+            if van:
+                pend["piezas"] = [p for p in pend["piezas"] if p not in van]
+                guardar(sesion, quien, pend) if pend["piezas"] else sacar_pendiente(sesion)
+                anotar(sesion, datos, "ayudante-no-va", van, motivo="no-contesto")
+        if not pend or not pend["piezas"]:
             return
     if not faltantes(datos, sesion, quien, pend, evento, cerrando=True)[0]:
         return

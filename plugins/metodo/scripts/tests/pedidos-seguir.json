@@ -1,0 +1,500 @@
+[
+ {
+  "previa": [
+   [
+    "Persona",
+    "Entrá conmigo a la web del municipio para renovar la habilitación."
+   ],
+   [
+    "Claude",
+    "Ya estoy en el formulario, completé rubro y dirección. Falta la superficie."
+   ]
+  ],
+  "pedido": "Son 84 metros, cargalos y pasá a la siguiente pantalla.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "navegador"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Los precios de la planilla están desactualizados."
+   ],
+   [
+    "Claude",
+    "Actualicé la lista mayorista. ¿Sigo con la minorista?"
+   ]
+  ],
+  "pedido": "Sí, dale.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "¿Cuánto tarda en abrir nuestra página?"
+   ],
+   [
+    "Claude",
+    "La medí recién: 6,2 segundos en celular."
+   ]
+  ],
+  "pedido": "Anotalo en el documento de pendientes así no se pierde.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "El formulario de contacto no manda nada."
+   ],
+   [
+    "Claude",
+    "Corregí el destinatario. Falta probar el envío."
+   ],
+   [
+    "Persona",
+    "Ok."
+   ],
+   [
+    "Claude",
+    "¿Querés que mande una prueba?"
+   ]
+  ],
+  "pedido": "Mandala.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Armame el presupuesto para el salón de fiestas."
+   ],
+   [
+    "Claude",
+    "Acá está el borrador con tres opciones."
+   ]
+  ],
+  "pedido": "Sacá la tercera y ponele validez de 15 días.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Pasá los gastos de noviembre a una tabla."
+   ],
+   [
+    "Claude",
+    "Estoy terminando, voy por la semana tres."
+   ]
+  ],
+  "pedido": "Acordate de separar el flete en otra columna.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Hay que confirmarle al contador la reunión."
+   ],
+   [
+    "Claude",
+    "Dejé el borrador del mail en tu cuenta. ¿Cambio el horario a las 10?"
+   ]
+  ],
+  "pedido": "Sí, a las 10.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "conectores"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "¿Está andando el otro ayudante con las fotos del catálogo?"
+   ],
+   [
+    "Claude",
+    "Sí, el ayudante va achicando las imágenes, lleva la mitad."
+   ]
+  ],
+  "pedido": "Decile que además las deje todas cuadradas.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "La tienda muestra mal el stock."
+   ],
+   [
+    "Claude",
+    "Arreglé el cálculo para remeras, pero en buzos sigue fallando."
+   ]
+  ],
+  "pedido": "Terminá con los buzos.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar",
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Cargá los feriados en la agenda del equipo."
+   ],
+   [
+    "Claude",
+    "Cargué hasta julio y ahí me detuve para preguntarte si va el puente."
+   ]
+  ],
+  "pedido": "El puente no, seguí con el resto del año.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "conectores"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Instalá lo que haga falta para que corra el programita de etiquetas."
+   ],
+   [
+    "Claude",
+    "Ya instalé lo necesario. Queda ejecutarlo una vez para ver."
+   ]
+  ],
+  "pedido": "Probalo entonces.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Subí el menú nuevo a la web."
+   ],
+   [
+    "Claude",
+    "Estoy en el editor de la página, ya pegué las entradas y los platos."
+   ]
+  ],
+  "pedido": "Faltan los postres, te los paso: flan y budín.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "navegador"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "¿Qué hago para que la planta de la oficina no se seque?"
+   ],
+   [
+    "Claude",
+    "Riego una vez por semana y luz indirecta."
+   ]
+  ],
+  "pedido": "Cambiando de tema: revisame el contrato de alquiler del local y decime qué cláusulas me perjudican.",
+  "sigue": false,
+  "ayudantes": [
+   "legal-advisor",
+   "business-analyst"
+  ],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Traducime este saludo al portugués."
+   ],
+   [
+    "Claude",
+    "Listo: «Boas festas a todos»."
+   ]
+  ],
+  "pedido": "Ahora necesito un tablero con las ventas por vendedor del año, los datos están en la carpeta de ventas.",
+  "sigue": false,
+  "ayudantes": [
+   "data-analyst",
+   "python-pro",
+   "data-engineer"
+  ],
+  "necesita": [
+   "editar",
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "¿Cuál es la diferencia entre IVA e ingresos brutos?"
+   ],
+   [
+    "Claude",
+    "El IVA es nacional y el otro es provincial."
+   ]
+  ],
+  "pedido": "Investigá quiénes venden viandas en mi ciudad y a cuánto.",
+  "sigue": false,
+  "ayudantes": [
+   "market-researcher",
+   "business-analyst"
+  ],
+  "necesita": [
+   "internet"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Ayudame a elegir un regalo para un proveedor."
+   ],
+   [
+    "Claude",
+    "Una caja de productos regionales suele caer bien."
+   ]
+  ],
+  "pedido": "Che, la app de turnos se cierra sola cuando cargo un cliente, encontrá por qué.",
+  "sigue": false,
+  "ayudantes": [
+   "debugger",
+   "python-pro",
+   "executor",
+   "test-engineer"
+  ],
+  "necesita": [
+   "editar",
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Escribime los textos de la página de inicio."
+   ],
+   [
+    "Claude",
+    "Listos los textos y ya quedaron cargados."
+   ]
+  ],
+  "pedido": "Ahora hacé una auditoría de por qué la web no aparece en los buscadores.",
+  "sigue": false,
+  "ayudantes": [
+   "seo-specialist",
+   "market-researcher"
+  ],
+  "necesita": [
+   "internet"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Sumá el botón de reservas al sitio."
+   ],
+   [
+    "Claude",
+    "Agregado y probado."
+   ]
+  ],
+  "pedido": "Quiero que revises si el sitio tiene agujeros de seguridad.",
+  "sigue": false,
+  "ayudantes": [
+   "security-reviewer",
+   "code-reviewer"
+  ],
+  "necesita": [
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Ordená la lista de clientes, hay repetidos."
+   ],
+   [
+    "Claude",
+    "Saqué 37 repetidos y guardé la lista limpia."
+   ]
+  ],
+  "pedido": "Con esa lista armá la secuencia de tres correos para los que no compran hace seis meses.",
+  "sigue": false,
+  "ayudantes": [
+   "content-marketer",
+   "customer-success-manager",
+   "email-deliverability-engineer"
+  ],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Hacé el programa que junta las facturas en una sola planilla."
+   ],
+   [
+    "Claude",
+    "Funciona con las de este mes."
+   ]
+  ],
+  "pedido": "Escribí el instructivo para que lo use alguien que no sabe nada de computadoras.",
+  "sigue": false,
+  "ayudantes": [
+   "technical-writer",
+   "documentation-engineer"
+  ],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "¿Se podrá avisar automáticamente a los clientes cuando el pedido está listo?"
+   ],
+   [
+    "Claude",
+    "Sí, se puede con un flujo que mire la planilla y mande el mensaje."
+   ],
+   [
+    "Persona",
+    "¿Y es caro?"
+   ],
+   [
+    "Claude",
+    "Para tu volumen, poco."
+   ]
+  ],
+  "pedido": "Bueno, armalo.",
+  "sigue": false,
+  "ayudantes": [
+   "automation-architect",
+   "python-pro",
+   "executor"
+  ],
+  "necesita": [
+   "editar",
+   "correr",
+   "conectores"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Pensemos cómo sería una página para mostrar los alquileres."
+   ],
+   [
+    "Claude",
+    "Propongo portada, galería por departamento y un formulario."
+   ]
+  ],
+  "pedido": "Me cierra, construila.",
+  "sigue": false,
+  "ayudantes": [
+   "frontend-developer",
+   "ui-designer",
+   "wordpress-master"
+  ],
+  "necesita": [
+   "editar",
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Buscame opciones de sistemas para cotizar."
+   ],
+   [
+    "Claude",
+    "Encontré tres; la primera se adapta mejor."
+   ]
+  ],
+  "pedido": "Andá con la primera: prepará una presentación comercial para ofrecer nuestro servicio usando ese esquema.",
+  "sigue": false,
+  "ayudantes": [
+   "sales-engineer",
+   "content-marketer",
+   "business-analyst"
+  ],
+  "necesita": [
+   "editar",
+   "internet"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Se nos viene la mudanza del depósito y no sé por dónde empezar."
+   ],
+   [
+    "Claude",
+    "Conviene definir etapas, responsables y fechas."
+   ]
+  ],
+  "pedido": "Dale, hacé el plan completo con cronograma.",
+  "sigue": false,
+  "ayudantes": [
+   "project-manager",
+   "business-analyst"
+  ],
+  "necesita": [
+   "editar"
+  ]
+ }
+]

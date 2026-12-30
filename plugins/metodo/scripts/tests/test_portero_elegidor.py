@@ -110,7 +110,7 @@ class Base(unittest.TestCase):
         m = {"skills_personales": [{"nombre": "xlsx", "descripcion": "armar planilla excel con formulas y totales"},
                                    {"nombre": "humanizalo", "descripcion": "sacar las marcas de IA de un texto"},
                                    {"nombre": "arrancar", "descripcion": "arrancar la sesión"}],
-             "agentes": [{"nombre": "analista", "descripcion": "tableros y métricas", "herramientas": ["Read", "Skill"]},
+             "agentes": [{"nombre": "analista", "descripcion": "tableros y métricas", "herramientas": ["Read", "Skill", "Write", "Edit", "Bash", "WebSearch"]},
                          {"nombre": "lector", "descripcion": "lee y resume", "herramientas": ["Read"]},
                          {"nombre": "de-otro-proyecto", "descripcion": "x", "raiz": "proyecto:Otro"},
                          {"nombre": "pm-ventas", "descripcion": "jefe de ventas", "es_pm": True}],

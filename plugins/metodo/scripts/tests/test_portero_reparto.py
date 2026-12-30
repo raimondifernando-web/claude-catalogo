@@ -174,6 +174,175 @@ class TestElige(Base):
             self.assertEqual(bool(motivo), frena, r)
         self.assertIn("general-purpose", motivo)
 
+    def en_curso(self, *mensajes):
+        """Una charla con algo ya empezado."""
+        t = self.tmp / "charla.jsonl"
+        t.write_text("".join(json.dumps({"type": "user" if q == "P" else "assistant", "message": {"content": x}}) + "\n" for q, x in mensajes or (("P", "cargá los gastos"), ("C", "Cargué hasta julio."))), encoding="utf-8")
+        return str(t)
+
+    def test_seguir_algo_a_medias_no_se_frena_ni_nombra_a_nadie(self):
+        t, sigue = self.en_curso(), {"FALSO_REPARTO": dice(sigue=True)}
+        r = self.pedir_y_esperar("seguí con el resto del año", env=sigue, transcript_path=t)
+        self.assertEqual(self.accion(transcript_path=t), "")
+        self.assertNotIn("analista", json.dumps(r, ensure_ascii=False))
+        self.assertIsNone(self.leer())
+        self.assertEqual([x["motivo"] for x in self.registro() if x["evento"] == "reparto"], ["sigue-a-medias"])
+        self.assertEqual(self.consultas("radar"), [], "no hay nada que decidir")
+        self.pedir_y_esperar(sesion="s2", env=sigue)
+        self.assertIn("analista", self.accion(sesion="s2"), "sin charla previa no hay qué seguir")
+        t = self.en_curso(("P", "hola, necesito una web"), ("P", "¿estás?"))
+        self.pedir_y_esperar(sesion="s3", env=sigue, transcript_path=t)
+        self.assertIn("analista", self.accion(sesion="s3"), "Claude todavía no hizo nada")
+
+    def test_si_sigue_algo_a_medias_tampoco_se_exige_el_ayudante_que_nombro_la_skill(self):
+        t, e = self.en_curso(), {"FALSO_REPARTO": dice(sigue=True), "FALSO_PIEZAS": '["analista"]'}
+        self.pedir_y_esperar("seguí con el resto del año", env=e, transcript_path=t)
+        self.assertEqual(self.accion(env=e, transcript_path=t), "")
+        self.assertIn("ayudante-no-va", self.eventos())
+        e["FALSO_PIEZAS"] = '["analista", "xlsx"]'
+        self.pedir_y_esperar("seguí con el resto del año", sesion="s2", env=e, transcript_path=t)
+        motivo = self.accion(sesion="s2", env=e, transcript_path=t)
+        self.assertIn("xlsx", motivo, "la skill se sigue pidiendo")
+        self.assertNotIn("analista", motivo)
+
+    def test_en_el_orden_que_lleguen_las_dos_elecciones(self):
+        """El freno de la skill corre antes que el del reparto: si no espera, exige a quien no va."""
+        t, seguir = self.en_curso(), dict(FALSO_PIEZAS='["analista"]', FALSO_REPARTO=dice(sigue=True))
+        lee = dict(FALSO_PIEZAS='["lector"]', FALSO_REPARTO=dice())
+        casos = (("el reparto tarda un poco", dict(seguir, FALSO_R_TARDA="3"), "seguí con el resto del año"), ("tarda demasiado", dict(seguir, FALSO_R_TARDA="12"), "seguí con el resto del año"),
+                 ("un dale", seguir, "dale"), ("la skill llega última", dict(seguir, FALSO_TARDA="10"), "seguí con el resto del año"))
+        for i, (que, env, pedido) in enumerate(casos):
+            s = "o%d" % i
+            self.pedir(pedido, sesion=s, env=env, transcript_path=t)
+            for _ in range(3):
+                self.assertNotIn("analista", self.accion(sesion=s, env=env, transcript_path=t), que)
+            self.quieto(s)
+            self.assertNotIn("analista", self.accion(sesion=s, env=env, transcript_path=t), que)
+        self.pedir(sesion="h", env=dict(lee, FALSO_R_TARDA="3"))
+        motivo = self.accion(sesion="h", env=lee)
+        self.assertIn("subagent_type analista", motivo)
+        self.assertNotIn("lector", motivo)
+
+    def test_si_falta_una_skill_y_el_reparto_tarda_se_nombra_solo_la_skill(self):
+        env = dict(FALSO_PIEZAS='["analista", "xlsx"]', FALSO_R_TARDA="12")
+        self.pedir(env=env)
+        motivo = self.accion(env=env)
+        self.assertIn("skill xlsx", motivo)
+        self.assertNotIn("analista", motivo)
+        self.quieto()
+        self.assertIn("analista", self.accion(env=env), "cuando se sabe que va, se dice")
+
+    def test_con_la_skill_ya_intentada_tampoco_se_exige_un_ayudante_del_que_no_se_sabe(self):
+        env = dict(FALSO_PIEZAS='["analista", "xlsx"]', FALSO_R_TARDA="12")
+        self.pedir(env=env)
+        self.assertNotIn("analista", self.accion(env=env))
+        f = self.estado / "pendientes" / "s1.json"
+        d = json.loads(f.read_text(encoding="utf-8"))
+        f.write_text(json.dumps(dict(d, ult=0, intentos={"xlsx": time.time() - 3600})), encoding="utf-8")       # un permiso la rechazó: nadie avisó que se abrió
+        self.assertNotIn("analista", self.accion(env=env))
+        self.assertIn("no-se-pudo", self.eventos())
+
+    def test_la_que_reemplaza_a_una_que_no_abrio_tambien_pasa_por_el_reparto(self):
+        t = self.en_curso()
+        env = dict(FALSO_PIEZAS='["xlsx"]', FALSO_REPARTO=dice(sigue=True))
+        self.pedir_y_esperar("seguí con el resto del año", env=env, transcript_path=t)
+        env["FALSO_PIEZAS"] = '["analista"]'
+        r = self.skill("xlsx", fallo=True, env=env, transcript_path=t, error="no se encontró")
+        self.assertIn("no-se-pudo", self.eventos())
+        self.assertNotIn("analista", json.dumps(r, ensure_ascii=False))
+        self.assertNotIn("analista", self.accion(env=env, transcript_path=t))
+
+    def test_lo_que_pedia_el_pedido_anterior_no_pasa_al_siguiente(self):
+        t, env = self.en_curso(), {"FALSO_REPARTO": dice(sigue=True)}
+        f = self.estado / "pendientes" / "s1--reparto.pide"
+        self.pedir_y_esperar("seguí con el resto del año", env=env, transcript_path=t)
+        self.accion(transcript_path=t)
+        self.assertTrue(f.exists())
+        self.pedir("dale", transcript_path=t)
+        self.assertTrue(f.exists(), "un «dale» sigue con lo mismo")
+        self.pedir("y el flete?", transcript_path=t)
+        self.assertFalse(f.exists())
+
+    def test_al_cerrar_tampoco_exige_a_quien_no_va(self):
+        t, env = self.en_curso(), dict(FALSO_PIEZAS='["analista"]', FALSO_REPARTO=dice(sigue=True), FALSO_R_TARDA="2.5")
+        for i, esperar in enumerate((True, False)):
+            s = "f%d" % i
+            self.pedir("seguí con el resto del año", sesion=s, env=env, transcript_path=t)
+            if esperar:
+                self.quieto(s)
+            self.assertNotIn("block", json.dumps(self.hook("Stop", sesion=s, env=env, transcript_path=t, last_assistant_message="Listo, cargué todo.")))
+
+    def test_si_no_contesto_al_cerrar_queda_anotado_y_sin_aviso(self):
+        env = dict(FALSO_PIEZAS='["analista"]', FALSO_R_TARDA="12")
+        self.pedir(env=env)
+        self.assertFalse(self.hook("Stop", env=env, last_assistant_message="Listo, cargué todo."))
+        x = [json.loads(r) for r in (self.estado / "elegidor.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([r["motivo"] for r in x if r["evento"] == "ayudante-no-va"], ["no-contesto"])
+
+    def test_si_es_nuevo_el_ayudante_que_nombro_la_skill_se_exige_igual(self):
+        env = dict(FALSO_PIEZAS='["analista"]')
+        self.pedir_y_esperar(env=env)
+        self.assertIn("delegar con Agent a: analista", self.accion(env=env))
+
+    def test_uno_sin_las_herramientas_no_se_elige_y_se_dice(self):
+        self.pedir_y_esperar(env={"FALSO_REPARTO": dice(ayudante="lector", necesita=["correr"])})
+        motivo = self.accion()
+        self.assertIn("subagent_type general-purpose", motivo)
+        self.assertIn("Del tema sabe lector, pero no puede crear o cambiar archivos ni ejecutar programas", motivo)
+        self.assertEqual(next(x for x in self.registro() if x["evento"] == "reparto")["motivo"], "sin-herramientas")
+        lista = self.consultas()[0]["instruccion"]
+        self.assertIn("lector — lee y resume [no: editar, correr, internet, navegador, conectores]", lista)
+        self.assertIn("analista — tableros y métricas [no: navegador, conectores]", lista)
+        self.pedir_y_esperar(sesion="s2", env={"FALSO_REPARTO": dice(ayudante="lector", edita=False, fila="leer")})
+        self.assertIn("subagent_type lector", self.accion(sesion="s2"), "para leer sí sirve")
+
+    def test_si_no_se_sabe_que_herramientas_tiene_no_se_lo_descarta_y_se_dice(self):
+        self.mapa(agentes=[{"nombre": "analista", "descripcion": "tableros", "herramientas": []}])
+        self.pedir_y_esperar()
+        self.assertIn("No se pudo saber qué herramientas tiene: si no puede crear o cambiar archivos, va general-purpose", self.accion())
+        self.mapa(agentes=[{"nombre": "analista", "descripcion": "tableros", "herramientas": [], "herramientas_negadas": []}])
+        self.pedir_y_esperar(sesion="s2")
+        self.assertNotIn("No se pudo saber", self.accion(sesion="s2"), "las hereda todas")
+
+    def test_que_le_falta_a_cada_uno(self):
+        todo = list(R.NECESITA)
+        for ficha, falta in (((["Read", "Bash(git:*)"], []), ["editar", "internet", "navegador", "conectores"]), (([], []), []), ((["*"], None), []), (([], None), None), (None, None),
+                             (([], ["Write", "Edit"]), ["editar"]), (([], ["Write"]), []), (([], ["WebSearch", "WebFetch"]), ["internet"]), (([], ["mcp__claude-in-chrome"]), ["navegador"]), (([], ["mcp__*"]), ["navegador", "conectores"]), ((["Read", "Write", "Bash", "mcp__correo__search"], []), ["internet", "navegador"]), ((["Read", "Edit"], ["Edit"]), todo),
+                             ((["mcp__claude-in-chrome__computer", "Write"], []), ["correr"])):
+            self.assertEqual(R.le_falta(ficha, todo), falta, ficha)
+        self.assertEqual(R.le_falta(None, []), [])
+
+    def test_uno_de_otro_proyecto_con_el_mismo_nombre_no_cuenta(self):
+        self.mapa(agentes=[{"nombre": "analista", "herramientas": ["Read", "Write"], "raiz": "personal"}, {"nombre": "analista", "herramientas": ["Read"], "raiz": "proyecto:Otro"}])
+        with mock.patch.object(R.P, "MAPA_JSON", str(self.cfg / "mapa" / "mapa.json")):
+            self.assertEqual(R.herramientas()["analista"][0], ["Read", "Write"])
+
+    def test_las_herramientas_de_uno_propio_de_la_carpeta_salen_de_su_ficha(self):
+        d = self.cwd / ".claude" / "agents"
+        d.mkdir(parents=True)
+        (d / "a.md").write_text("---\nname: propio\ntools: Read, Grep\n---\nx", encoding="utf-8")
+        (d / "b.md").write_text("---\nname: lista\ntools:\n  - Read\n  - Write\n---\nx", encoding="utf-8")
+        (d / "c.md").write_text("---\nname: negado\ndisallowedTools: [Write, Edit]\n---\nx", encoding="utf-8")
+        with mock.patch.object(R.E, "es_de_confianza", return_value=True), mock.patch.object(R.P, "MAPA_JSON", "no-hay"):
+            self.assertEqual(R.herramientas(str(self.cwd)), {"propio": (["Read", "Grep"], []), "lista": (["Read", "Write"], []), "negado": ([], ["Write", "Edit"])})
+
+    def test_por_que_lo_hizo_la_sesion_queda_con_una_clase_y_nunca_el_texto(self):
+        casos = (("Lo hago acá: sigue algo a medias, privadisimo.", "sigue-a-medias"), ("Es chico, lo hago yo.", "chico"), ("Ese ayudante no tiene las herramientas.", "sin-herramientas"),
+                 ("Ahora edito el archivo.", "sin-motivo"), ("", "sin-motivo"))
+        clase_de = lambda t: next((n for n, p in R.CLASES if p.search(t)), "sin-motivo")
+        for t in ("No es chico.", "Agregué una línea de productos", "es un cortafuegos", "El archivo ya estaba roto", "No dejo nada a medias", "El programa solo lee el archivo", "El logo es chico", "no sigue algo a medias"):
+            self.assertEqual(clase_de(t), "sin-motivo", t)
+        for i, (dijo, clase) in enumerate(casos):
+            s, t = "m%d" % i, self.en_curso(("C", "Es chico."), ("P", "armame el tablero"), ("C", dijo))
+            self.pedir_y_esperar(sesion=s, transcript_path=t)
+            self.assertIn("«sigue algo a medias», «es chico» o «no tiene las herramientas»", self.accion(sesion=s, transcript_path=t))
+            f = self.estado / "pendientes" / (s + "--reparto.json")
+            d = json.loads(f.read_text(encoding="utf-8"))
+            f.write_text(json.dumps(dict(d, frenado=d["frenado"] - 10)), encoding="utf-8")
+            self.assertEqual(self.accion(sesion=s, transcript_path=t), "")
+            self.assertEqual((self.registro()[-1]["evento"], self.registro()[-1]["motivo"]), ("reparto-en-sesion", clase), dijo)
+        self.assertNotIn("privadisimo", (self.estado / "elegidor.jsonl").read_text(encoding="utf-8"))
+
     def test_no_inventa_ayudantes_ni_nombra_los_que_no_se_pueden_llamar(self):
         (self.cfg / "settings.json").write_text(json.dumps({"permissions": {"deny": ["Agent(lector)", "Bash(rm *)"]}}), encoding="utf-8")
         for i, n in enumerate(("borrar-todo", "lector", "pm-ventas", "de-otro-proyecto", "xlsx")):
@@ -409,6 +578,33 @@ class TestRadar(Base):
             for dijo, contesto in grupos[grupo]:
                 self.assertEqual(self.charla(("C", dijo), ("P", contesto), *self.LEJOS), espera, (dijo, contesto))
 
+    def test_postergar_no_borra_la_espera_y_una_palabra_sola_es_el_dato(self):
+        for valor in ("canela", "caramelo", "Manuela", "cero cero nueve dos", "66 04 19", "ponele ciruela"):
+            self.assertTrue(self.charla(("C", "¿Cuál es la contraseña?"), ("P", valor), *self.LEJOS), valor)
+        for espera in ("dejame que la busque", "ya te la paso", "un minuto"):
+            self.assertTrue(self.charla(("C", "¿Cuál es la contraseña?"), ("P", espera), ("C", "Dale."), ("P", "girasol"), *self.LEJOS), espera)
+        self.assertFalse(self.charla(("C", "¿Cuál es la contraseña?"), ("P", "dejame que la busque"), *self.LEJOS))
+        self.assertTrue(self.charla(("C", "1. Usuario\n2. Contraseña del panel de administración"), ("P", "girasol"), *self.LEJOS))
+
+    def test_nunca_reconoce_menos_que_la_0_99_3(self):
+        """Postergar no tapa el dato que viene en el mismo mensaje. «ya_reconocia» son los números de los pares que la 0.99.3 daba por clave."""
+        for valor in ("no la recuerdo bien, creo que era girasol", "ya te la paso: girasol", "un segundo: mandarina", "one second, purple tiger"):
+            self.assertTrue(self.charla(("C", "¿Cuál es la contraseña?"), ("P", valor), *self.LEJOS), valor)
+        ex = json.loads((Path(__file__).resolve().parent / "claves-examen.json").read_text(encoding="utf-8"))
+        for cual, grupos in ex["ya_reconocia"].items():
+            for grupo, cuales in grupos.items():
+                for i in cuales:
+                    a, b = ex[cual][grupo][i]
+                    self.assertTrue(R._le_dieron_una([("Claude", " ".join(a.split())), ("Persona", " ".join(b.split()))]), (cual, a, b))
+
+    def test_los_examenes_no_empeoran(self):
+        """La cifra del CHANGELOG se puede repetir desde acá."""
+        ex = json.loads((Path(__file__).resolve().parent / "claves-examen.json").read_text(encoding="utf-8"))
+        for cual, piden, alarmas in (("segundo", 34, 1), ("tercero", 34, 0)):
+            si = lambda grupo: sum(R._le_dieron_una([("Claude", " ".join(a.split())), ("Persona", " ".join(b.split()))]) for a, b in ex[cual][grupo])
+            self.assertGreaterEqual(si("piden"), piden, cual)
+            self.assertLessEqual(si("no_piden"), alarmas, cual)
+
     def test_la_clave_en_el_mismo_mensaje_que_el_pedido(self):
         t = self.tmp / "t.jsonl"
         t.write_text(json.dumps({"type": "assistant", "message": {"content": "¿Qué PIN tiene la caja?"}}) + "\n", encoding="utf-8")
@@ -481,6 +677,9 @@ class TestRadar(Base):
             (Path(d) / "pedido.txt").write_text("x", encoding="utf-8")
             R._borrar_encargo(d)
             self.assertFalse(os.path.exists(d))
+            cuantas = len([x for x in os.listdir(os.path.dirname(d)) if x.startswith("metodo-encargo-")])
+            R._borrar_encargo(d)
+            self.assertEqual(len([x for x in os.listdir(os.path.dirname(d)) if x.startswith("metodo-encargo-")]), cuantas, "borrar una que ya no está no crea otra")
             d = R.carpeta_encargo()
             os.chmod(d, 0o755)
             otra = R.carpeta_encargo(d)
@@ -630,14 +829,21 @@ class TestConLaSkill(Base):
         d = self.cfg / "skills" / "xlsx"
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text("---\nname: xlsx\ndescription: x\n---\n", encoding="utf-8")
-        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["xlsx"]', "FALSO_REPARTO": dice(ayudante="lector")})
+        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["xlsx"]', "FALSO_REPARTO": dice(ayudante="lector", edita=False)})
         motivo = self.accion()
         self.assertIn("lea con Read " + str(d / "SKILL.md"), motivo)
         self.assertEqual(self.accion("Agent", {"subagent_type": "lector", "model": "sonnet", "prompt": "Leé %s y armá la planilla" % (d / "SKILL.md")}), "")
 
     def test_si_a_la_skill_le_gano_un_ayudante_es_ese(self):
-        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["lector"]'})
+        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["lector"]', "FALSO_REPARTO": dice(edita=False)})
         self.assertIn("subagent_type lector", self.accion())
+
+    def test_si_el_que_gano_no_puede_con_el_trabajo_no_se_lo_exige(self):
+        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["lector"]'})
+        motivo = self.accion()
+        self.assertIn("subagent_type analista", motivo)
+        self.assertNotIn("lector", motivo)
+        self.assertIn("ayudante-no-va", self.eventos())
 
     def test_el_reparto_lento_no_demora_el_mensaje_y_llega_despues(self):
         t = time.time()
