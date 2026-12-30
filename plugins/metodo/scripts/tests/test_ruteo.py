@@ -839,6 +839,8 @@ class TestHooksJson(unittest.TestCase):
         previos = [g for g in datos["hooks"]["PreToolUse"]
                    if g.get("matcher") not in ("Bash|PowerShell|Read|Grep|Write|Edit|MultiEdit", "Write|Agent|Task|Workflow", "Bash|PowerShell",
                                                "SendMessage|mcp__ccd_session_mgmt__send_message", "Bash|PowerShell|Write|Edit|MultiEdit",
+                                               # freno-n8n (0.99.6): ejecuciones enteras de n8n; freno-ux comparte el matcher de freno-hija
+                                               "Bash|PowerShell|mcp__.*(n8n_executions|get_workflow_execution)",
                                                "Agent|Task", "Write|Edit|MultiEdit",       # freno de reglas repetidas (reglas-unicas, regla «un solo hogar»)
                                                "Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|Skill|Workflow|mcp__.*",  # reglas al actuar (0.71.0): frena UNA vez con la regla
                                                # portero (0.98.0): frena el trabajo si no se abrió la pieza elegida, con tope de tres
