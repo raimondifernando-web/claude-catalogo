@@ -1055,12 +1055,14 @@ PORQUE = {"sigue-a-medias": "sigue algo que ya estaba empezado", "chico": "es ch
           "ya-es-el-elegido": "ya trabaja con lo que corresponde", "ya-encargada": "otra sesión se lo encargó"}
 VALIDOS = tuple(PORQUE)
 # La persona pide que lo haga esta misma sesión. Solo formas claras: con la duda no se lo da por pedido, y la sesión puede decir «lo pidió la persona».
-_VERBO_ACA = r"(?:h[aá]c|haz|resolv|resu[eé]lv|encarg|ocup|escrib|arregl|arm|cambi|corr[eé]|termin|prob|edit|cre[aá])\w{0,8}"
-PIDE_ACA = re.compile(r"(?i)\b%s (?:vos|t[uú] mism[oa]|en esta (?:misma )?sesi[oó]n|(?<=(?:lo|la|os|as|te) )ac[aá](?: mismo)?(?=\s*(?:[.,;:!?)]|$|y\b)))(?!\w)|"
+# Tiene que ser la orden entera («hacelo vos», «resolvelo acá»): «el informe que armaste vos» o «hacé los cambios acá» hablan de otra cosa.
+_HACELO = (r"(?:(?:h[aá]c|h[aá]z|resolv|resu[eé]lv|escr[ií]b|arr[eé]gl|[aá]rm|c[aá]mbi|corr[eéií]|t[eé]rmin|ed[ií]t|cre)[a-záéíóú]{0,5}l[oa]s?|(?:enc[aá]rg|oc[uú]p)[aá]te)")
+PIDE_ACA = re.compile(r"(?i)\b(?:%s (?:vos|t[uú] mism[oa]|en esta (?:misma )?sesi[oó]n|ac[aá](?: mismo)?(?=\s*(?:[.,;:!?)]|$|y\b)))|"
+                      r"(?:hac[eé]|arm[aá]|escrib[ií]|arregl[aá]|resolv[eé]|termin[aá]|correg[ií]) vos|(?:quiero|prefiero|necesito) que (?:lo|la|los|las) \w{3,12}s vos)(?!\w)|"
                       r"\bno (?:se )?(?:lo |la )?(?:delegues|derives)\b|\bsin (?:delegar|(?:abrir|usar|llamar a) (?:ayudantes|agentes|subagentes))\b|"
-                      r"\bno (?:uses|abras|llames) (?:a )?(?:ning[uú]n |otr[oa] )?(?:ayudante|agente|subagente)s?\b|\bdo it yourself\b|\bdon'?t delegate\b|\bwithout using (?:sub)?agents\b" % _VERBO_ACA)
-_NEGADO = re.compile(r"(?i)\b(?:no|ni|nunca|not|don'?t|never)\b[^.,;:\n]{0,20}$")
-_CITADO = re.compile(r"```.*?(?:```|\Z)|«[^»]{0,2000}»|“[^”]{0,2000}”|\"[^\"\n]{0,2000}\"|^[ \t]*>[^\n]*", re.S | re.M)
+                      r"\bno (?:uses|abras|llames) (?:a )?(?:ning[uú]n |otr[oa] )?(?:ayudante|agente|subagente)s?\b|\bdo it yourself\b|\bdon'?t delegate\b|\bwithout using (?:sub)?agents\b" % _HACELO)
+_NEGADO = re.compile(r"(?i)\b(?:no|ni|nunca|not|don'?t|never)\b[^.,;:\n]{0,45}$")
+_CITADO = re.compile(r"```.*?(?:```|\Z)|«[^«»]{0,2000}»|“[^“”]{0,2000}”|\"[^\"\n]{0,2000}\"|^[ \t]*>[^\n]*", re.S | re.M)
 
 
 def pide_aca(texto):
@@ -1068,7 +1070,7 @@ def pide_aca(texto):
     t = _CITADO.sub(" ", texto)
     if len(t) > 1500:
         t = t[:400] + "\n" + t[-400:]
-    return any(not _NEGADO.search(t[max(0, m.start() - 40):m.start()]) for m in PIDE_ACA.finditer(t))
+    return any(not _NEGADO.search(t[max(0, m.start() - 60):m.start()]) for m in PIDE_ACA.finditer(t))
 
 
 def de_la_sesion(datos):
@@ -1162,7 +1164,7 @@ def _primero_y_ultimo(ruta):
                         c = x["message"]["content"] if x.get("type") == "user" and not x.get("isMeta") and not x.get("isSidechain") and not x.get("isCompactSummary") else ""
                     t = c if isinstance(c, str) else "\n".join(b.get("text") or "" for b in c if isinstance(b, dict) and b.get("type") == "text")
                     limpio = P.quitar_etiquetas(t, None).strip()        # un aviso del sistema queda vacío: no es la persona
-                    if "<cross-session-message" in t or (limpio and not P.es_confirmacion(limpio)):
+                    if "<cross-session-message" in t or "<command-" in t or (limpio and not P.es_confirmacion(limpio)):
                         yield t
     try:
         with open(ruta, "rb") as f:
@@ -1181,7 +1183,7 @@ def _es_cierto(dijo, d, nombre, ti, cwd=""):
     """Lo que la sesión dio como razón, ¿se sostiene con lo que se ve? True, False, o None si no se puede saber."""
     if dijo == "sin-herramientas":
         if not d.get("ayudante"):
-            return False                 # va uno general, que las tiene todas
+            return None if (d.get("ruteo") or {}).get("ia") in OTRAS else False        # uno general de Claude las tiene todas; de otra IA no se sabe
         return None if d.get("duda") or d.get("sin_ficha") or le_falta(herramientas(cwd).get(d["ayudante"]), NECESITA) != [] else False
     if dijo == "chico":
         partes = [str(ti.get(k) or "") for k in ("old_string", "new_string", "content", "new_source")]

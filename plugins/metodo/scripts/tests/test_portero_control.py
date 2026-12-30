@@ -277,7 +277,7 @@ class TestUso(unittest.TestCase):
             semana = C.trabajos_reales("2026-01-01")
         self.assertNotIn("texto raro", out)
         self.assertEqual(semana["modelo"], [3, 4], "una excepción válida no cuenta en contra; lo no medido, tampoco")
-        for si in ("De 11 trabajos", "- 4 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 es chico, 1 lo pidió la persona",
+        for si in ("De 11 trabajos", "- 4 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 es chico, 1 así lo dice el pedido",
                    "- 2 los hizo la sesión sin una razón válida", "- 1 los hizo la sesión y no se pudo comprobar si correspondía", "- 1 salieron con otro", "- 1 salieron, pero no se sabe", "charla-muy-larga 1", "Aparte, 2 trabajos"):
             self.assertIn(si, out)
 

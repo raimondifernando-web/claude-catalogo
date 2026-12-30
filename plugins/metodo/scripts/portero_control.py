@@ -163,7 +163,7 @@ def uso(dias=7):
                 d["otra"] += 1
             else:
                 d["bien" if x.get("con_modelo") == "si" else "nose"] += 1
-    validas, criollo = sum(porque.values()), dict(R.PORQUE, **{"lo-pidio": "lo pidió la persona"})
+    validas, criollo = sum(porque.values()), R.PORQUE
     orden = lambda c: sorted(c.items(), key=lambda x: (-x[1], x[0]))
     total = sum(d.values()) + validas
     if not total:
@@ -441,7 +441,7 @@ def _no_se_sigue(d):
 
 
 MOTIVO_EN_CRIOLLO = {"sigue-a-medias": "porque seguía algo a medias", "chico": "porque era chico", "sin-herramientas": "porque el ayudante no tenía las herramientas",
-                     "lo-pidio": "porque lo pidió la persona", "ya-es-el-elegido": "porque ya trabajaba con lo elegido", "ya-encargada": "porque otra sesión se lo encargó"}
+                     "lo-pidio": "porque así lo decía el pedido", "ya-es-el-elegido": "porque ya trabajaba con lo elegido", "ya-encargada": "porque otra sesión se lo encargó"}
 
 
 def _del_reparto(d):

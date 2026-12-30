@@ -467,10 +467,12 @@ class TestElige(Base):
                 self.assertEqual(self.registro()[-1]["motivo"], "no-comprobado", dijo)
 
     def test_se_reconoce_a_la_persona_que_pide_que_lo_haga_la_sesion(self):
-        for t in ("hacelo vos", "hazlo vos", "hazlo tú mismo", "arreglalo vos", "escribilo vos", "hacelo acá", "resolvelo en esta sesión", "dale, no delegues", "no hace falta, hacelo vos", "No abras agentes", "do it yourself"):
+        for t in ("hacelo vos", "hazlo vos", "hazlo tú mismo", "arreglalo vos", "escribilo vos", "hacelo acá", "resolvelo en esta sesión", "dale, no delegues", "no hace falta, hacelo vos", "No abras agentes", "do it yourself", "esto resolvelo vos",
+                  "el informe que armaste está mal, corregilo vos", "encargate vos", "quiero que lo hagas vos", "armá vos la tabla", "terminalo acá y avisame"):
             self.assertTrue(R.pide_aca(t), t)
         for t in ("no te encargues vos", "no te ocupes vos", "no lo hagas vos", "nunca lo hagas vos", "ni lo hagas vos", "no quiero que lo hagas vos", "la lista de equipos sin agentes", "armá el tablero sin ayudantes",
-                  "El aviso dice «hacelo vos» y está mal", "> hacelo vos\nesto lo dijo él", "```\nhacelo vos\n```", "x " * 900 + "hacelo vos" + " x" * 900, "cambialo acá abajo", "ajustá la correa acá", "don't do it yourself"):
+                  "El aviso dice «hacelo vos» y está mal", "> hacelo vos\nesto lo dijo él", "```\nhacelo vos\n```", "x " * 900 + "hacelo vos" + " x" * 900, "cambialo acá abajo", "ajustá la correa acá", "don't do it yourself", "tengo un problema en esta sesión", "guardá los cambios en esta sesión", "lo editado en esta sesión",
+                  "hacé los cambios acá", "el informe que armaste vos", "lo que escribiste vos", "no es necesario que lo arregles vos", "de lo que te encargaste vos", "no me parece bien que siempre lo hagas vos", "¿lo hiciste vos?"):
             self.assertFalse(R.pide_aca(t), t)
 
     def test_lo_escrito_mientras_se_trabaja_cuenta_y_un_aviso_del_sistema_no_lo_tapa(self):
@@ -479,9 +481,19 @@ class TestElige(Base):
         aviso = fila("<system-reminder>terminó una tarea de fondo</system-reminder>")
         t = self.tmp / "cola.jsonl"
         for filas, esperado in (([fila("armá el tablero"), cola("hacelo vos")], "hacelo vos"), ([fila("hacelo vos"), aviso], "hacelo vos"), ([fila("hacelo vos"), cola("ahora otra cosa")], "ahora otra cosa"),
-                                ([fila("hacelo vos"), cola("terminó", commandMode="task-notification")], "hacelo vos"), ([fila("hacelo vos"), fila("dale")], "hacelo vos")):
+                                ([fila("hacelo vos"), cola("terminó", commandMode="task-notification")], "hacelo vos"), ([fila("hacelo vos"), fila("dale")], "hacelo vos"),
+                                ([fila("hacelo vos"), fila("<command-name>/revisar</command-name>")], "<command-name>/revisar</command-name>")):
             t.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in filas), encoding="utf-8")
             self.assertEqual(R._primero_y_ultimo(str(t))[1], esperado)
+
+    def test_sin_ayudante_y_con_otra_ia_no_se_sabe_si_tiene_las_herramientas(self):
+        self.assertIsNone(R._es_cierto("sin-herramientas", {"ruteo": {"ia": "Antigravity"}}, "Write", {}))
+        self.assertIs(R._es_cierto("sin-herramientas", {"ruteo": {"ia": "Claude Code"}}, "Write", {}), False)
+
+    def test_las_comillas_sin_cerrar_no_demoran(self):
+        t0 = time.time()
+        R.pide_aca("«" * 200_000 + "“" * 200_000)
+        self.assertLess(time.time() - t0, 3)
 
     def test_el_modelo_de_la_sesion_sale_de_su_ultima_respuesta(self):
         t = self.tmp / "m.jsonl"
