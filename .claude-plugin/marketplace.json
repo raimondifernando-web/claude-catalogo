@@ -9,7 +9,7 @@
       "name": "base-segura",
       "source": "./plugins/base-segura",
       "description": "Base segura (L1): skills transversales (incluye humanizalo: que tus textos no suenen a IA, y modo-directo: respuestas del largo que corresponde) + auditor de skills externas + academy-guide (te sugiere cursos oficiales cuando aprendés a usar Claude) + agentes básicos + plantillas de CLAUDE.md. Día 1 para cualquier empresa.",
-      "version": "0.14.15",
+      "version": "0.15.0",
       "category": "productivity",
       "tags": [
         "l1",
@@ -48,8 +48,8 @@
     {
       "name": "escala-desarrollo",
       "source": "./plugins/escala-desarrollo",
-      "description": "Capa L4 para desarrollar tus propias herramientas con Claude (vibe coding): 1 skill (research-deep-dive) y 17 agentes. Revisores de solo lectura (code-reviewer, security-reviewer) explican en castellano qué arreglar primero. Construir: python-pro, javascript-pro, sql-pro, data-analyst, prompt-engineer, documentation-engineer. Decidir y gestionar: product-manager, technology-scout, jefe-de-ingenieria, jefe-de-proyectos, analista-de-bi. Investigación: research-analyst y afines.",
-      "version": "0.16.2",
+      "description": "Capa L4 para desarrollar tus propias herramientas con Claude (vibe coding): 1 skill (research-deep-dive) y 18 agentes. Revisores de solo lectura (code-reviewer, security-reviewer) explican en castellano qué arreglar primero. Construir: frontend-developer (páginas y tableros web), python-pro, javascript-pro, sql-pro, data-analyst, prompt-engineer, documentation-engineer. Decidir y gestionar: product-manager, technology-scout, jefe-de-ingenieria, jefe-de-proyectos, analista-de-bi. Investigación: research-analyst y afines.",
+      "version": "0.17.0",
       "category": "development",
       "tags": [
         "l4",
@@ -359,8 +359,8 @@
     {
       "name": "rubro-marketing",
       "source": "./plugins/rubro-marketing",
-      "description": "Pack de rubro (L2): marketing y ventas — copy, emails, anuncios, SEO, CRO, lanzamientos, referidos, pricing, revops y análisis de campañas y nombre de marca tomado (41 skills) + 23 agentes: jefe general de pyme (pm-empresa), jefes de marketing y de ventas, estrategia de negocio y de contenido, SEO, anuncios pagos, conversión, redes, marca, prensa, tienda online argentina, prospección, discovery, propuestas, pipeline, cuentas, WhatsApp B2B, soporte y customer success. Requiere base-segura.",
-      "version": "0.5.4",
+      "description": "Pack de rubro (L2): marketing y ventas — copy, emails, anuncios, SEO, CRO, lanzamientos, referidos, pricing, revops y análisis de campañas de Meta y Google, contenido para varias redes a la vez y nombre de marca tomado (45 skills) + 23 agentes: jefe general de pyme (pm-empresa), jefes de marketing y de ventas, estrategia de negocio y de contenido, SEO, anuncios pagos, conversión, redes, marca, prensa, tienda online argentina, prospección, discovery, propuestas, pipeline, cuentas, WhatsApp B2B, soporte y customer success. Requiere base-segura.",
+      "version": "0.6.0",
       "category": "productivity",
       "tags": [
         "l2",
