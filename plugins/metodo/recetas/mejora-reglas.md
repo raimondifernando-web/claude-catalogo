@@ -1,3 +1,7 @@
+---
+name: mejora-reglas
+triggers: reglas regla instrucciones ficha claude.md contradiccion contradicciones hallazgo hallazgos revision limpieza mejora-reglas
+---
 # Receta · Mejora de las reglas (el circuito que se ocupa solo)
 
 Disparador: automático — el circuito de los vigías (`scripts/circuito.py`, familia de fábrica `reglas`) corre `scripts/mejora-reglas.py ciclo` una vez por día, sin IA; el aviso al abrir sesión (`scripts/vigia/aviso.py`) muestra «Reglas · N para arreglar» en la sesión que cuida el ecosistema. Encadenado: esta receta la sigue esa sesión cuando ve el aviso. Prueba de disparo: `python3 scripts/mejora-reglas.py ciclo` imprime «Reglas · …» y la sesión elegida.
@@ -27,6 +31,10 @@ Después de ese sí, nadie de afuera interviene: detecta el programa, arregla es
 **Tope:** dos rechazos = «trabado»: se trabaja con calma, no se reintenta solo. Sin bucle infinito.
 
 **Tu ficha global la aceptás vos.** En `~/.claude/CLAUDE.md` y en `~/.claude/rules/` la sesión propone el cambio, muestra el texto exacto y espera tu sí; el revisor es un control más, no reemplaza tu sí.
+
+**Lo que te llega a vos, en una línea.** Si el arreglo toca algo que solo vos podés cambiar (tus ajustes, `settings.json`, hooks), la sesión deja UN comando probado: «Pegá este comando». Si es una decisión de tu negocio, deja su recomendación: «Decidí: … Recomendado: …». El resto lo resuelve sola.
+
+**Por qué no es un bucle que escriba solo.** Un bucle sirve cuando hay una prueba que dice sí o no. Acá hay que leer una regla y juzgar si el conflicto se resolvió, y un error se carga en todas las sesiones. Solo corre solo lo barato: medir, ordenar y avisar.
 
 ## Cuando una regla tuya contradice una del método
 

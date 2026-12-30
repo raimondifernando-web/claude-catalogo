@@ -4,7 +4,7 @@ patron: gh\s+pr\s+merge|\bunir-a-main\b|git\s+push\s+\S+\s+(HEAD:)?(main|master)
 lecturas: pasan
 ---
 Vas a unir trabajo a `main` (regla 3 y regla 13 del método).
-1. Antes: las pruebas de CADA proyecto que el cambio toca. Si fallan, arreglá el código (nunca la prueba) y reintentá; si faltan, escribilas. Hasta 3 vueltas, sin preguntarle nada técnico a la persona; después, una frase con qué prueba falla.
+1. Antes: las pruebas de CADA proyecto que el cambio toca. Si fallan, arreglá el código (nunca la prueba) y reintentá; si faltan, escribilas y declaralas en `<carpeta>/.claude/pruebas.sh` (o `.claude/pruebas.d/<carpeta>.sh` en la raíz). Hasta 3 vueltas, sin preguntarle nada técnico a la persona; después, una frase con qué prueba falla.
 2. Lo revisa alguien distinto del autor (otro agente o el revisor que lanza `unir-a-main`).
 3. Con controles en GitHub: PR + `gh pr merge --squash --auto`; nunca push directo ni `--force`.
 4. Lo que corre solo en la computadora de la persona (hooks, ajustes, instaladores) lleva además su OK para ESE cambio.

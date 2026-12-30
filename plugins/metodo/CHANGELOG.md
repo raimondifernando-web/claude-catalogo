@@ -1,5 +1,13 @@
 # metodo — qué cambia para vos
 
+## 0.99.5 — 2026-12-30
+**Un protocolo para arreglar errores y seis recetas nuevas.** Llega solo con el paquete; no hay nada que correr.
+- **`/metodo:arreglar`:** cuando algo «no funciona» o te dicen «ya está» y sigue roto. Primero reproduce la falla, después busca la causa, cambia lo mínimo y prueba el mismo caso. Al tercer intento fallido deja de emparchar y vuelve a buscar la causa.
+- **Recetas nuevas** (Claude las lee solo antes de construir): automatizaciones, estrategia y calendario de email, orden y mudanza de carpetas, imagen animada para un mail, ingreso con huella o Google, y servidor chico propio.
+- **Recetas al día:** pantallas web (referencia, maqueta y tu sí antes de cambiar cómo se ve algo), hooks y permisos, y cómo limpiar tus instrucciones.
+- **Búsquedas web:** para datos de hoy o sitios que bloquean, Claude te propone Firecrawl y avisa que gasta créditos.
+- **Lo que no se probó:** las indicaciones de ingreso y servidor vienen de documentación, no de un caso probado para esta versión. Siguen pidiendo una revisión de seguridad antes de cargar datos reales.
+
 ## 0.99.4 — 2026-12-30
 **Seguir algo empezado ya no se frena, y no se elige un ayudante que no puede hacer el trabajo.** Llega solo con el paquete.
 - **Seguir o empezar:** si tu pedido corrige, termina o da el paso que falta de algo que Claude ya empezó en la charla, sigue él: no se lo frena ni se nombra un ayudante. Los trabajos nuevos se reparten como antes. Con la duda, cuenta como nuevo.
