@@ -12,6 +12,7 @@ Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_p
 import contextlib
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -270,11 +271,12 @@ def puede_abrir_skills(cwd, tipo):
 def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0, entera=False):
     """(últimos mensajes [(quién, texto)], lo que esta sesión puede abrir {"skill": nombres, "ayudante": nombres}, {nombre: explicación} del listado).
     Lee solo el principio (ahí está el listado) y la cola del archivo. `de_ayudante`: es su propia conversación, donde todo viene marcado como
-    aparte. `hasta_el_pedido`: el recorte conserva el último mensaje de la persona, por más que Claude haya escrito después. `entera`: todo lo leído y sin recortar, para mirarlo acá y no para mandarlo."""
+    aparte. `hasta_el_pedido`: el recorte conserva el último mensaje de la persona, por más que Claude haya escrito después. `entera`: todo lo leído y sin recortar, para mirarlo acá y no para mandarlo.
+    `ruta` puede ser el contenido ya leído (bytes)."""
     ventana = ventana or COLA_CHARLA
     charla, nombres, listado = [], {"skill": set(), "ayudante": set()}, {}
     try:
-        with open(ruta, "rb") as f:
+        with io.BytesIO(ruta) if isinstance(ruta, bytes) else open(ruta, "rb") as f:
             f.seek(0, 2)
             largo = f.tell()
             f.seek(max(0, largo - ventana))
@@ -309,7 +311,7 @@ def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0, enter
             c = " ".join(b.get("text") or "" for b in c if isinstance(b, dict) and b.get("type") == "text")
         if hasta_el_pedido and (i < principio or d.get("isCompactSummary")):
             continue                 # el principio del archivo y el resumen de una charla larga no son el pedido de ahora
-        texto = re.sub(r"\s+", " ", P.quitar_etiquetas(c if isinstance(c, str) else "")).strip()
+        texto = re.sub(r"\s+", " ", P.quitar_etiquetas(c if isinstance(c, str) else "", None if entera else P.MAX_LECTURA)).strip()
         if texto and not texto.startswith("[Request interrupted"):
             charla.append(("Persona" if d["type"] == "user" else "Claude", texto))
     if hasta_el_pedido:

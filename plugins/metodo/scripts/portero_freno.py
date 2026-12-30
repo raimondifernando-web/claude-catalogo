@@ -32,7 +32,8 @@ ABRIENDO = 5.0           # lo que puede tardar en llegar el aviso de que la skil
 VENCE = 86400
 MOTIVOS = ("otro-oficio", "ya-resuelto", "lo-pidio-asi", "otra-mejor", "no-abre")
 FALLA_EN_CRIOLLO = {"tardo": "tardó más de 8 segundos", "sin-programa": "no encontré el programa de Claude", "sin-sesion": "no hay sesión de Claude iniciada",
-                    "sin-mapa": "todavía no está armada la lista de lo instalado", "sin-tiempo": "no alcanzó el tiempo", "sin-pedido": "no pude releer el pedido", "tope-del-dia": "ya se hicieron 1.500 consultas hoy", "descansa": "falló dos veces seguidas hace menos de un minuto"}
+                    "sin-mapa": "todavía no está armada la lista de lo instalado", "sin-tiempo": "no alcanzó el tiempo", "sin-pedido": "no pude releer el pedido", "tope-del-dia": "ya se hicieron 1.500 consultas hoy", "descansa": "falló dos veces seguidas hace menos de un minuto",
+                    "cola": "el servicio viene fallando y ya hay varias consultas esperando"}
 
 
 # ---------------------------------------------------------------- pendientes

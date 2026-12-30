@@ -245,14 +245,99 @@ class TestReparto(Base):
         self.assertEqual(len(self.consultas()), 1)
 
 
+class TestTurnos(Base):
+    """Con el servicio fallando, las consultas sueltas quedan colgadas hasta su tope: que no se junten decenas."""
+    def con_fallas(self, fallas, vivos, hace=0):
+        (self.estado / "elegidor").mkdir(parents=True, exist_ok=True)
+        (self.estado / "elegidor" / "salud.json").write_text(json.dumps({"fallas": fallas, "hasta": 0}), encoding="utf-8")
+        (self.estado / "en-vuelo").mkdir(parents=True, exist_ok=True)
+        for i in range(vivos):
+            f = self.estado / "en-vuelo" / ("%d-%012x" % (i + 1, i))
+            f.write_text("", encoding="utf-8")
+            os.utime(f, (time.time() - hace,) * 2)
+
+    def test_sin_lugar_se_dice_y_el_pedido_no_se_pierde(self):
+        self.con_fallas(2, 6)
+        r = self.pedir()
+        self.assertIn("varias consultas esperando", r["systemMessage"])
+        self.assertEqual(self.llamadas(), [], "no se sumó otra")
+        self.assertEqual((self.registro()[0]["evento"], self.registro()[0]["motivo"]), ("caido", "cola"))
+        shutil.rmtree(self.estado / "en-vuelo")
+        t = self.tmp / "t.jsonl"
+        t.write_text(json.dumps({"type": "user", "message": {"content": "armame la planilla de gastos"}}) + "\n", encoding="utf-8")
+        self.assertIn("corresponde a este pedido: skill xlsx", self.accion(transcript_path=str(t)), "la segunda oportunidad")
+
+    def test_con_el_servicio_andando_no_hay_tope(self):
+        self.con_fallas(0, 30)
+        self.pedir()
+        self.assertEqual(self.eventos()[0], "elegida")
+
+    def test_los_que_murieron_no_ocupan_lugar(self):
+        self.con_fallas(2, 6, hace=120)
+        self.pedir()
+        self.assertEqual(self.eventos()[0], "elegida")
+
+    def test_si_el_reloj_retrocede_no_quedan_ocupados_para_siempre(self):
+        self.con_fallas(2, 6, hace=-3600)
+        self.pedir()
+        self.assertEqual(self.eventos()[0], "elegida")
+
+    def test_el_lugar_se_devuelve(self):
+        self.pedir()
+        self.pedir(env={"FALSO_MODO": "sin-sesion"})
+        self.esperar_respuestas()
+        fin = time.time() + 10
+        while os.listdir(self.estado / "en-vuelo") and time.time() < fin:
+            time.sleep(0.1)
+        self.assertEqual(os.listdir(self.estado / "en-vuelo"), [])
+
+    esperar_respuestas = TestSuelta.esperar_respuestas
+
+
+class TestMarca(unittest.TestCase):
+    def test_la_marca_no_se_puede_comprobar_sin_el_secreto_y_en_la_sesion_es_la_misma(self):
+        import hashlib
+        import portero_suelta as S
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(S.P, "ESTADO", d):
+            a, b, otra = S.llave("s1", "encargo x"), S.llave("s1", "encargo x"), S.llave("s2", "encargo x")
+            self.assertTrue(S.vale(a))
+            self.assertEqual(a, b, "el mismo encargo comparte la respuesta")
+            self.assertNotEqual(a[-12:], otra[-12:], "cada sesión, su secreto")
+            self.assertNotIn(a[-12:], (hashlib.sha1(b"encargo x").hexdigest()[:12], hashlib.sha256(b"encargo x").hexdigest()[:12]))
+            sal = Path(d) / "elecciones" / "s1.sal"
+            if os.name != "nt":
+                self.assertEqual(sal.stat().st_mode & 0o077, 0)
+            os.utime(sal, (time.time() - 3000,) * 2)
+            self.assertEqual(S.llave("s1", "encargo x"), a)
+            self.assertLess(time.time() - sal.stat().st_mtime, 60, "en uso no vence")
+            os.utime(sal, (time.time() - 7200,) * 2)
+            S.limpiar()
+            self.assertFalse(sal.exists(), "el secreto vence: lo anotado en el registro ya no se puede comprobar")
+
+
+class TestMarcaALaVez(unittest.TestCase):
+    def test_dos_a_la_vez_sacan_la_misma_y_una_a_medias_se_rehace(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import portero as P
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(P, "ESTADO", d), ThreadPoolExecutor(8) as varios:
+            for i in range(20):
+                self.assertEqual(len(set(varios.map(lambda _: P.huella_secreta("s%d" % i, "x"), range(8)))), 1)
+            sal = Path(d) / "elecciones" / "s0.sal"
+            sal.write_bytes(b"")
+            os.utime(sal, (time.time() - 60,) * 2)
+            self.assertEqual(P.huella_secreta("s0", "x"), P.huella_secreta("s0", "x"), "la dejó vacía uno que murió")
+
+
 class TestPedidosNuevos(unittest.TestCase):
     def test_los_de_medir_no_son_los_que_se_usaron_para_corregir(self):
         """Se miden con: python3 portero_control.py medir <este archivo> (gasta cupo: nunca solo)."""
         import portero_control as C, portero_reparto as R
         aca = Path(__file__).resolve().parent
-        nuevos, viejos = (json.loads(Path(f).read_text(encoding="utf-8")) for f in (aca / "pedidos-reparto-nuevos.json", C.PEDIDOS_REPARTO))
+        nuevos, usados, viejos = (json.loads(Path(f).read_text(encoding="utf-8")) for f in (
+            aca / "pedidos-elegir-nuevos.json", aca / "pedidos-reparto-nuevos.json", C.PEDIDOS_REPARTO))
         self.assertGreaterEqual(len(nuevos), 40)
-        self.assertFalse({p["pedido"] for p in nuevos} & {p["pedido"] for p in viejos})
+        self.assertFalse({p["pedido"] for p in nuevos} & {p["pedido"] for p in viejos + usados})
+        self.assertTrue(all(p["skills"] for p in nuevos))
         for p in nuevos:
             self.assertTrue(p["ayudantes"] and set(p["filas"]) <= set(R.FILAS) | {""}, p)
 

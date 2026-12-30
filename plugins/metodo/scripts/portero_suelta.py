@@ -3,7 +3,6 @@
 la primera acción. Así una computadora cargada demora la elección, pero no la pierde ni se paga dos veces.
 Disparador: encadenado (lo llama portero_freno.py en cada pedido). El archivo guarda la respuesta, nunca el texto del pedido."""
 import contextlib
-import hashlib
 import json
 import os
 import re
@@ -19,10 +18,11 @@ import portero_elegir as E
 TOPE = 25.0              # lo que puede durar sola; la persona nunca espera más que E.ESPERA
 VIVE = TOPE + 10         # un «en curso» más viejo es de un proceso que murió
 CARPETA = "elecciones"
+A_LA_VEZ = 6             # con el servicio fallando, cuántas consultas sueltas puede haber juntas
 
 
 def llave(sesion, texto):
-    return "%s-%s" % (sesion, hashlib.sha1(texto.encode("utf-8", "replace")).hexdigest()[:12])
+    return "%s-%s" % (sesion, P.huella_secreta(sesion, texto)[:12])
 
 
 def _ruta(k):
@@ -65,21 +65,59 @@ def limpiar():
                     os.unlink(os.path.join(base, n))
 
 
+def tomar_turno():
+    """El nombre del turno, o None si no hay lugar. Con el servicio andando no hay tope. Si viene fallando, cada consulta queda colgada hasta su propio tope
+    y se juntan muchas: ahí entran A_LA_VEZ. La que no entra se dice y se vuelve a intentar; nunca se pierde callada."""
+    base = os.path.join(P.ESTADO, "en-vuelo")
+    try:
+        import portero_freno as F
+        P.asegurar_dir(base)
+        with F.candado("en-vuelo"):              # si no se consigue se cuenta igual: con varias a la vez puede entrar alguna de más
+            vivos = 0
+            for n in os.listdir(base):
+                r = os.path.join(base, n)
+                with contextlib.suppress(OSError):
+                    if abs(time.time() - os.path.getmtime(r)) < VIVE:        # también si el reloj de la computadora retrocedió
+                        vivos += 1
+                    else:
+                        os.unlink(r)             # el que se murió sin avisar
+            if vivos >= A_LA_VEZ and E._salud()["fallas"]:
+                return None
+            turno = "%d-%s" % (os.getpid(), os.urandom(6).hex())
+            P.escribir_privado(os.path.join(base, turno), "")
+            return turno
+    except OSError as e:
+        P.log_error("turno: %s" % P.donde(e))
+        return ""                                # sin poder contar, se consulta
+
+
+def dejar_turno(turno):
+    if isinstance(turno, str) and re.fullmatch(r"\d{1,10}-[0-9a-f]{12}", turno):
+        with contextlib.suppress(OSError):
+            P.insistir(lambda: os.unlink(os.path.join(P.ESTADO, "en-vuelo", turno)))
+
+
 def lanzar(k, pedido, **args):
     """True si salió."""
     limpiar()
+    turno = tomar_turno()
+    if turno is None:                    # queda contestada «no hubo lugar»: el que la espera lo dice y la vuelve a pedir
+        with contextlib.suppress(OSError):
+            P.escribir_atomico(_ruta(k), json.dumps({"ok": False, "motivo": "cola", "ms": 0, "piezas": [], "ts": time.time()}))
+        return False
     marca = "%d-%d" % (os.getpid(), time.time_ns())
     aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
     try:
         P.escribir_atomico(_ruta(k), json.dumps({"en_curso": 1, "marca": marca, "ts": time.time()}))
         p = subprocess.Popen([sys.executable, os.path.abspath(__file__)], cwd=os.path.dirname(os.path.abspath(__file__)), stdin=subprocess.PIPE,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **aparte)
-        p.stdin.write(json.dumps({"llave": k, "marca": marca, "pedido": pedido, "args": args}).encode("utf-8"))
+        p.stdin.write(json.dumps({"llave": k, "marca": marca, "turno": turno, "pedido": pedido, "args": args}).encode("utf-8"))
         p.stdin.close()
         p.returncode = 0                 # queda suelto a propósito
         return True
     except OSError as e:
         P.log_error("suelta: %s" % P.donde(e))
+        dejar_turno(turno)
         sacar(k)
         return False
 
@@ -99,7 +137,10 @@ def main():
     corte.start()
     d = json.loads(sys.stdin.buffer.read(400_000).decode("utf-8"))
     E.ESPERA = TOPE
-    r = E.elegir(d["pedido"], insistir=True, **d["args"])
+    try:
+        r = E.elegir(d["pedido"], insistir=True, **d["args"])
+    finally:
+        dejar_turno(d.get("turno"))
     try:
         mia = P.leer_json(_ruta(d["llave"])).get("marca") == d["marca"]
     except (OSError, ValueError, AttributeError):

@@ -1,5 +1,16 @@
 # metodo — qué cambia para vos
 
+## 0.99.3 — 2026-12-30
+**Se busca primero al ayudante que sabe del tema, y tus claves se cuidan en más casos.** Llega solo con el paquete.
+- **El especialista primero:** en 4 de los 40 pedidos de la medida anterior ganó uno que domina un método (buscar, revisar, redactar) sobre el que sabe del tema. Ahora se mira de qué trata el pedido antes de elegir. Todavía no se midió con pedidos nuevos si acierta más.
+- **Tus claves, si las diste sueltas:** cuando Claude te pide una contraseña y contestás solo el valor, casi siempre se reconoce como clave, aunque hayan pasado muchos mensajes. Se mira cómo está pedida (una pregunta, una lista, «me falta…») y si lo que contestaste parece un dato o una orden. **No es infalible:** en un examen de 80 charlas cortas escritas por otro ayudante reconoció 32 de 40 claves (la versión anterior de este arreglo, 13) y se equivocó en 1 de 40 que no lo eran. Se le escapan las que se piden sin nombrarlas («¿con qué lo protegiste?») o se dictan en palabras («cero cero nueve»). Vale también si la contestaste en una pregunta con opciones, si quedó al final de un texto larguísimo o si una herramienta mostró una llave con forma conocida.
+- **Con la duda, no sale:** si la charla pesa y no se puede leer, cuenta como que hay claves y datos de personas.
+- **El pedido para otra IA** se escribe en una carpeta que nace cerrada para las demás cuentas de la computadora, y se borra cuando el trabajo salió bien.
+- **Si no se llega a decidir la IA**, se dice, con el comando para decidirla (sin el comando, si puede haber una clave en la charla). Antes se nombraba al ayudante sin aclararlo.
+- **Con el servicio fallando** hay unas 6 consultas a la vez como mucho. La que no entra se ve en pantalla y se vuelve a intentar.
+- **El registro** ya no permite comprobar si alguien hizo un encargo determinado: cada sesión lo marca con un secreto al azar, que se borra en la primera limpieza después de una hora sin uso.
+- **La medida completa** dice también si la skill elegida era la correcta.
+
 ## 0.99.2 — 2026-12-29
 **Si la elección de la skill o del ayudante tarda, ya no se pierde.** Llega solo con el paquete.
 - **Qué pasaba:** con la computadora muy cargada, la consulta que elige pasaba de 7 segundos y se cortaba. Tras dos cortes seguidos no se preguntaba por un minuto, y la del ayudante ni siquiera lo decía. En un día así, 1 de cada 4 consultas quedó sin respuesta.

@@ -165,7 +165,8 @@ def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
     with open(archivo, encoding="utf-8") as f:
         pedidos = json.load(f)
     pedidos = medibles_reparto(pedidos, E.piezas_instaladas())[:cuantos or None]
-    bien, tardes, mal, skill_ok, a_tiempo = [0, 0], [], [], 0, 0
+    bien, tardes, mal, skill_ok, a_tiempo, skill_bien, con_skill = [0, 0], [], [], 0, 0, 0, 0
+    hay = {corto(n) for n, (t, _) in E.piezas_instaladas().items() if t == "skill"}
     for i, p in enumerate(pedidos):
         sesion, t0 = "medida-%d-%d" % (os.getpid(), i), time.time()
         R.lanzar({"cwd": ""}, sesion, p["pedido"])
@@ -175,6 +176,17 @@ def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
         r = R.esperar(sesion, t0 + R.TOPE + R.TOPE_RADAR)
         R.sacar(sesion)
         skill_ok += s["ok"]
+        otro = next((x["n"] for x in s["piezas"] if x["t"] == "ayudante"), "")
+        if r and otro and not p.get("charla"):
+            r = dict(r, ayudante=otro)           # igual que en una sesión: si la elección de la skill nombró un ayudante, es ese
+        sirven = set(p.get("skills") or ())
+        if s["ok"] and ("" in sirven or hay & sirven):               # como en el control semanal: solo si hay instalada una que sirva
+            con_skill += 1
+            elegidas = {corto(x["n"]) for x in s["piezas"] if x["t"] == "skill"}
+            acerto = bool(elegidas & sirven) or ("" in sirven and not elegidas)
+            skill_bien += acerto
+            if not acerto:
+                mal.append({"pedido": i + 1, "skill": sorted(elegidas)})
         listo = bool(r) and r["estado"] == "listo"
         if listo:
             a, fila = acierto(p, r)
@@ -186,9 +198,9 @@ def medir(archivo=PEDIDOS_REPARTO, cuantos=0):
         print("%d/%d · skill: %s (%d ms) · reparto: %s" % (i + 1, len(pedidos), ", ".join(x["n"] for x in s["piezas"]) or s["motivo"] or "ninguna", s["ms"],
               "%s · %s (%d ms)" % (r["ayudante"] or "—", r["fila"], r["ms"]) if listo else "no contestó"), flush=True)
     n, tardes = len(pedidos), sorted(tardes) or [0]
-    return ("Medida del reparto: ayudante correcto %d de %d · clase de trabajo correcta %d de %d · la elección de la skill contestó en %d de %d (%d antes de los 8 segundos) · demora del reparto: "
+    return ("Medida del reparto: ayudante correcto %d de %d · clase de trabajo correcta %d de %d · skill correcta %s · la elección de la skill contestó en %d de %d (%d antes de los 8 segundos) · demora del reparto: "
             "la mitad en menos de %.1f s, 9 de cada 10 en menos de %.1f s.\nNo acertó: %s" % (
-                bien[0], n, bien[1], n, skill_ok, n, a_tiempo, tardes[len(tardes) // 2] / 1000, tardes[int(len(tardes) * .9)] / 1000,
+                bien[0], n, bien[1], n, "%d de %d" % (skill_bien, con_skill) if con_skill else "no medida", skill_ok, n, a_tiempo, tardes[len(tardes) // 2] / 1000, tardes[int(len(tardes) * .9)] / 1000,
                 json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
 
 
@@ -329,6 +341,7 @@ if __name__ == "__main__":
     que = (sys.argv[1:] or ["ver"])[0]
     try:
         if que == "auto":
+            S.limpiar()                  # al abrir una sesión: lo vencido se va aunque no haya más consultas
             auto()
         elif que in ("ver", "correr"):
             print(contar(correr() if que == "correr" else leer()))

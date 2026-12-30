@@ -30,6 +30,7 @@ Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_p
 import contextlib
 import glob
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -71,9 +72,9 @@ _NOMBRES_ETIQUETA = "|".join(re.escape(e[1:]) for e in ETIQUETAS)
 _BLOQUE_ETIQUETA = re.compile(r"<(?:%s)[^<>]*>.*?(?:</(?:%s)[^<>]*>|\Z)" % (_NOMBRES_ETIQUETA, _NOMBRES_ETIQUETA), re.DOTALL)
 
 
-def quitar_etiquetas(prompt):
+def quitar_etiquetas(prompt, tope=MAX_LECTURA):
     """Saca los bloques de sistema (<system-reminder>…</system-reminder>, etc.; uno sin cerrar llega hasta el final)."""
-    return _BLOQUE_ETIQUETA.sub(" ", prompt[:MAX_LECTURA])
+    return _BLOQUE_ETIQUETA.sub(" ", prompt[:tope])
 CONFIRMA = {"si", "ok", "okay", "dale", "listo", "no", "gracias", "perfecto", "bueno", "genial", "adelante", "hecho",
             "vale", "claro", "seguime", "segui", "continua", "continuar", "buenisimo", "joya", "barbaro", "muchas",
             "por", "favor", "entendido", "exacto", "correcto", "bien", "todo", "eso", "esa", "ese", "yes", "thanks"}
@@ -266,6 +267,34 @@ def anexar(ruta, texto):
     cerrar_permisos(ruta)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(texto)
+
+
+def huella_secreta(sesion, texto):
+    """La marca de un texto, mezclada con un secreto al azar de esta sesión: con el registro en la mano no se puede comprobar si alguien pidió tal cosa.
+    El secreto se borra en la primera limpieza después de una hora sin uso (al abrir una sesión o en otra consulta). Si no se puede guardar, cada marca es única: se consulta de más, nunca se cruza."""
+    ruta, sal = os.path.join(ESTADO, "elecciones", sesion + ".sal"), b""
+    try:
+        asegurar_dir(os.path.dirname(ruta))
+        for _ in range(20):
+            try:
+                fd = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(os.urandom(32))
+            except (FileExistsError, PermissionError):
+                pass
+            with open(ruta, "rb") as f:
+                sal = f.read()
+            edad = time.time() - os.path.getmtime(ruta)
+            if len(sal) == 32:
+                if edad > 600:
+                    os.utime(ruta)       # en uso: que no venza a mitad de la sesión
+                break
+            if edad > 5:
+                os.unlink(ruta)          # la dejó a medias uno que murió
+            time.sleep(0.01)             # otro proceso la está escribiendo
+    except OSError as e:
+        log_error("sal: %s" % donde(e))
+    return hmac.new(sal if len(sal) == 32 else os.urandom(32), texto.encode("utf-8", "replace"), hashlib.sha256).hexdigest()
 
 
 def escribir_privado(ruta, texto):
@@ -822,7 +851,7 @@ def pedir_ayudante(datos, sesion, inicio):
         except OSError:
             pass               # otro ayudante lo limpió primero
     # También se anota «sin sugerencia»: si no, dos ayudantes iguales a la vez se cruzarían las líneas.
-    huella = hashlib.sha1(pedido.encode("utf-8", "replace")).hexdigest()[:10]
+    huella = huella_secreta(sesion, pedido)[:10]
     if not glob.glob(glob.escape(base) + "*-" + huella + ".json"):
         escribir_privado("%s%020d-%s.json" % (base, time.time_ns(), huella), json.dumps({"linea": linea, "piezas": exigidas, "suelta": suelta}, ensure_ascii=False))
     if res:
