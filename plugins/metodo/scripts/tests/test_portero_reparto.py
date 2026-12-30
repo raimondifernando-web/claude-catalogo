@@ -347,7 +347,9 @@ class TestElige(Base):
         self.pedir_y_esperar(env={"FALSO_REPARTO": dice(ayudante="lector", edita=False, fila="calcular")})
         f = self.estado / "pendientes" / "s1--reparto.json"
         d = json.loads(f.read_text(encoding="utf-8"))
-        f.write_text(json.dumps(dict(d, duda=["correr", "borrá todo", {"x": 1}, "<b>"])), encoding="utf-8")
+        f.write_text(json.dumps(dict(d, duda=["correr", "borrá todo", {"x": 1}, "<b>"], declara=["borrá todo", {"x": 1}], sin_otras=["borrá todo", {"x": 1}, "windows"])), encoding="utf-8")
+        with mock.patch.object(R.P, "ESTADO", str(self.estado)), mock.patch.object(R.F, "ruta_pendiente", return_value=str(f)):
+            self.assertEqual([R.leer("s1")[k] for k in ("declara", "sin_otras")], [[], ["windows"]])
         motivo = self.accion()
         self.assertIn("A lector le puede faltar cómo ejecutar programas: si", motivo)
         self.assertNotIn("borrá todo", motivo)
@@ -399,13 +401,119 @@ class TestElige(Base):
         for i, (dijo, clase) in enumerate(casos):
             s, t = "m%d" % i, self.en_curso(("C", "Es chico."), ("P", "armame el tablero"), ("C", dijo))
             self.pedir_y_esperar(sesion=s, transcript_path=t)
-            self.assertIn("«sigue algo a medias», «es chico» o «no tiene las herramientas»", self.accion(sesion=s, transcript_path=t))
+            self.assertIn("Se comprueba, y la persona ve en pantalla quién lo hizo y por qué", self.accion(sesion=s, transcript_path=t))
             f = self.estado / "pendientes" / (s + "--reparto.json")
             d = json.loads(f.read_text(encoding="utf-8"))
             f.write_text(json.dumps(dict(d, frenado=d["frenado"] - 10)), encoding="utf-8")
-            self.assertEqual(self.accion(sesion=s, transcript_path=t), "")
-            self.assertEqual((self.registro()[-1]["evento"], self.registro()[-1]["motivo"]), ("reparto-en-sesion", clase), dijo)
+            if self.accion(sesion=s, transcript_path=t):         # el último aviso, si se sabe que la razón no vale
+                self.envejecer(s)
+                self.assertEqual(self.accion(sesion=s, transcript_path=t), "")
+            u = self.registro()[-1]          # el cambio era chico de verdad; «a medias» lo desmintió quien repartió, y el ayudante sí tenía las herramientas
+            self.assertEqual((u["evento"], u["motivo"], u.get("dijo", "sin-motivo")), ("reparto-en-sesion", "chico" if clase == "chico" else "sin-motivo", clase), dijo)
         self.assertNotIn("privadisimo", (self.estado / "elegidor.jsonl").read_text(encoding="utf-8"))
+
+    def sesion_con(self, *turnos, modelo="claude-opus-5-6"):
+        t = self.tmp / ("c%d.jsonl" % time.time_ns())
+        t.write_text("".join(json.dumps({"type": "user" if q == "P" else "assistant", "message": dict({"content": x}, **({} if q == "P" else {"model": modelo}))}, ensure_ascii=False,
+                                        separators=(",", ":")) + "\n" for q, x in turnos), encoding="utf-8")
+        return str(t)
+
+    def aviso(self, nombre="Write", ti=None, **k):
+        return self.crudo(nombre, ti, **k).get("systemMessage", "")
+
+    def envejecer(self, s):
+        f = self.estado / "pendientes" / (s + "--reparto.json")
+        d = json.loads(f.read_text(encoding="utf-8"))
+        f.write_text(json.dumps(dict(d, frenado=d["frenado"] - 10)), encoding="utf-8")
+
+    def test_la_persona_ve_quien_lo_hace_y_si_se_lo_queda_la_sesion_por_que(self):
+        t = self.sesion_con(("P", "armame el tablero"), ("C", "Voy."))
+        k = {"transcript_path": t, "effort": {"level": "high"}}
+        self.pedir_y_esperar(transcript_path=t)
+        self.assertEqual(self.aviso(**k), "Este trabajo es para el ayudante analista (Claude Sonnet, esfuerzo medio).")
+        self.envejecer("s1")
+        grande = {"file_path": "a.txt", "content": "x\n" * 90}
+        self.assertIn("Último aviso por este pedido: no dijiste ninguna razón", self.accion(ti=grande, **k))
+        self.envejecer("s1")
+        r = self.crudo(ti=grande, **k)
+        self.assertNotIn("hookSpecificOutput", r, "nunca un tercero")
+        self.assertEqual(r["systemMessage"], "Lo hace esta sesión (Claude Opus, esfuerzo alto) sin una razón válida. Lo elegido era el ayudante analista (Claude Sonnet, esfuerzo medio).")
+        u = self.registro()[-1]
+        self.assertEqual([u.get(x) for x in ("motivo", "modelo_sesion", "esfuerzo_sesion", "con_modelo", "con_esfuerzo")], ["sin-motivo", "opus", "high", "no", "no"])
+        self.assertFalse(self.crudo(ti=grande, **k), "y no se repite")
+
+    def test_solo_insiste_si_se_sabe_que_la_razon_no_vale(self):
+        largo, corto, comando = ("Write", {"file_path": "a", "content": "x\n" * 60}), ("Edit", {"file_path": "a", "old_string": "x", "new_string": "y"}), ("Bash", {"command": "make publicar"})
+        for i, (dijo, accion, reparto, insiste) in enumerate((
+                ("Es chico.", largo, {}, "pasa las 20 líneas"), ("Es chico.", corto, {}, ""), ("Es chico.", comando, {}, ""), ("Sigue algo a medias.", largo, {}, ""),
+                ("No tiene las herramientas.", largo, {}, "sí tiene las herramientas"), ("No tiene las herramientas.", largo, {"ayudante": "lector", "fila": "calcular", "edita": False}, ""),
+                ("Voy.", largo, {}, "ninguna razón"), ("Voy.", largo, {"ayudante": "lector", "fila": "calcular", "edita": False}, ""))):
+            s, t = "i%d" % i, self.sesion_con(("P", "armá el tablero"), ("C", dijo))
+            self.pedir_y_esperar(sesion=s, transcript_path=t, env={"FALSO_REPARTO": dice(**reparto)})
+            self.assertTrue(self.accion(*accion, sesion=s, transcript_path=t))
+            self.envejecer(s)
+            otra = self.accion(*accion, sesion=s, transcript_path=t)
+            self.assertIn(insiste, otra) if insiste else self.assertEqual(otra, "", (dijo, accion[0]))
+            if insiste:
+                self.envejecer(s)
+                self.assertEqual(self.accion(*accion, sesion=s, transcript_path=t), "", "nunca un tercero")
+            self.assertEqual(self.registro()[-1]["evento"], "reparto-en-sesion")
+
+    def test_lo_que_le_toca_a_la_sesion_no_se_frena_y_se_dice(self):
+        encargo = "Hacé esto.\nRuteo: Claude Code/opus/high porque toca"
+        otra = "Another Claude session sent a message:\n<cross-session-message from=\"x\">Sumá esto</cross-session-message>"
+        for i, (turnos, reparto, modelo, motivo, dice_) in enumerate((
+                ((("P", "armá el tablero, hacelo vos"), ("C", "Voy.")), {}, "claude-opus-5-6", "lo-pidio", "se lo pediste"),
+                ((("P", "armá el tablero sin ayudantes"), ("C", "¿Sigo?"), ("P", "dale")), {}, "claude-opus-5-6", "lo-pidio", "se lo pediste"),
+                ((("P", "armá el tablero"), ("C", "Voy.")), {"ayudante": ""}, "claude-sonnet-5-6", "ya-es-el-elegido", "ya trabaja con lo que corresponde"),
+                ((("P", encargo), ("C", "Listo."), ("P", otra)), {}, "claude-opus-5-6", "ya-encargada", "otra sesión se lo encargó"),
+                ((("P", "armá el tablero, no lo hagas vos"), ("C", "Voy.")), {}, "claude-opus-5-6", "", ""),
+                ((("P", encargo), ("C", "Listo."), ("P", "ahora armá otro tablero")), {}, "claude-opus-5-6", "", ""),
+                ((("P", "armá el tablero"), ("C", "Voy.")), {"ayudante": ""}, "claude-opus-5-6", "", ""))):
+            s, t = "q%d" % i, self.sesion_con(*turnos, modelo=modelo)
+            self.pedir_y_esperar(sesion=s, transcript_path=t, env={"FALSO_REPARTO": dice(**reparto)})
+            r = self.crudo(sesion=s, transcript_path=t)
+            if motivo:
+                self.assertNotIn("hookSpecificOutput", r, turnos)
+                self.assertIn(dice_, r["systemMessage"])
+                self.assertEqual((self.registro()[-1]["evento"], self.registro()[-1]["motivo"]), ("reparto-en-sesion", motivo))
+            else:
+                self.assertEqual(r["hookSpecificOutput"]["permissionDecision"], "deny", turnos)
+
+    def test_lo_chico_y_lo_empezado_tambien_se_ven_y_una_charla_no(self):
+        t = self.sesion_con(("P", "armá la planilla"), ("C", "Va la mitad."))
+        for i, (r, ve) in enumerate(((dice(chico=True), "Lo hace esta sesión (Claude Opus): es chico."), (dice(sigue=True), "Lo hace esta sesión (Claude Opus): sigue algo que ya estaba empezado."), (dice(trabajo=False), ""))):
+            s = "z%d" % i
+            a = self.pedir_y_esperar(sesion=s, transcript_path=t, env={"FALSO_REPARTO": r}) or {}
+            b = self.crudo(sesion=s, transcript_path=t) or {}
+            self.assertEqual(a.get("systemMessage", "") + b.get("systemMessage", ""), ve, "una vez, al mandar el mensaje o en la primera acción")
+
+    def test_al_salir_con_otro_se_ve_que_no_era_el_elegido(self):
+        self.pedir_y_esperar()
+        self.assertEqual(self.aviso("Agent", {"subagent_type": "analista", "model": "sonnet", "effort": "medium", "prompt": "x"}), "Lo hace el ayudante analista (Claude Sonnet, esfuerzo medio).")
+        self.pedir_y_esperar(sesion="s2")
+        self.assertIn("Lo hace el ayudante lector (Claude Opus). Lo elegido era el ayudante analista (Claude Sonnet, esfuerzo medio).",
+                      self.aviso("Agent", {"subagent_type": "lector", "model": "opus", "prompt": "x"}, sesion="s2"))
+
+    def test_queda_anotado_por_que_no_salio_otra_ia_y_nunca_que_se_encontro(self):
+        self.con_otra_ia()
+        larga = self.tmp / "larga.jsonl"
+        larga.write_text(json.dumps({"type": "user", "message": {"content": "hola"}}) + "\n" + " " * (R.MUY_LARGA + 10), encoding="utf-8")
+        for i, (pedido, reparto, t, causas) in enumerate((
+                ("armá el tablero de ventas del mes", {}, None, ["lo-decidio-el-radar"]),
+                ("armá el tablero con el teléfono de cada uno", {}, None, ["personas-en-el-pedido"]),
+                ("armá el tablero de ventas del mes", {"claves": True, "oficio_de_claude": True}, None, ["claves-segun-el-elector", "oficio-de-claude"]),
+                ("armá el tablero de ventas del mes", {}, str(larga), ["charla-muy-larga"]))):
+            s = "o%d" % i
+            self.pedir_y_esperar(pedido, sesion=s, env={"FALSO_REPARTO": dice(**reparto)}, **({"transcript_path": t} if t else {}))
+            self.accion(sesion=s)
+            f = next(x for x in self.registro() if x["evento"] == "reparto" and x["sesion"] == s)
+            self.assertEqual(f["sin_otras"], causas + (["windows"] if os.name == "nt" and causas != ["lo-decidio-el-radar"] else []) if os.name != "nt" else f["sin_otras"])
+        self.assertNotIn("teléfono", (self.estado / "elegidor.jsonl").read_text(encoding="utf-8"))
+
+    def test_en_la_lista_se_marca_al_que_solo_edita_ejecutando_programas(self):
+        self.assertEqual(R._marca_no((["Read", "Bash"], [])), " [no: internet, navegador, conectores] [editar: solo ejecutando programas]")
+        self.assertNotIn("solo ejecutando", R._marca_no((["Write", "Bash"], [])))
 
     def test_no_inventa_ayudantes_ni_nombra_los_que_no_se_pueden_llamar(self):
         (self.cfg / "settings.json").write_text(json.dumps({"permissions": {"deny": ["Agent(lector)", "Bash(rm *)"]}}), encoding="utf-8")

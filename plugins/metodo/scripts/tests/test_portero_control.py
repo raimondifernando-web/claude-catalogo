@@ -8,7 +8,9 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 CONTROL = SCRIPTS / "portero_control.py"
@@ -253,6 +255,25 @@ class TestControl(unittest.TestCase):
         self.correr("correr")
         self.assertTrue(list((self.estado / "elegidor").glob("control-2*")))
         self.assertFalse(list((self.estado / "elegidor").glob("fondo-*")), "la prueba de piezas nuevas y el control no se sacan consultas")
+
+
+class TestUso(unittest.TestCase):
+    def test_el_uso_real_se_resume_sin_consultar_a_nadie(self):
+        import portero_control as C
+        fecha = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        bien = {"evento": "reparto-delegado", "con_ayudante": "si", "con_modelo": "si"}
+        filas = [bien] * 3 + [dict(bien, con_modelo="no"), dict(bien, con_modelo="no-medido"), {"evento": "reparto-en-sesion", "motivo": "lo-pidio"},
+                 {"evento": "reparto-en-sesion", "motivo": "sin-motivo", "dijo": "chico"}, {"evento": "reparto-en-sesion", "motivo": "sin-motivo"},
+                 {"evento": "reparto", "motivo": "chico"}, {"evento": "reparto", "motivo": "charla"}, {"evento": "reparto", "ruteo": "Claude Code/opus/high", "sin_otras": ["charla-muy-larga"]}]
+        filas = [dict(x, fecha=fecha, medida=2) for x in filas] + [{"evento": "reparto-en-sesion", "motivo": "", "fecha": fecha}, {"evento": "reparto", "motivo": "chico", "fecha": fecha},
+                                                                  dict(bien, fecha="2020-01-01T00:00:00+00:00", medida=2)]
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(C.P, "ESTADO", t), mock.patch.object(C.E, "preguntar", side_effect=AssertionError("no gasta")):
+            self.assertIn("ningún trabajo para contar", C.uso())
+            (Path(t) / "elegidor.jsonl").write_text("roto\n" + "".join(json.dumps(x) + "\n" for x in filas), encoding="utf-8")
+            out = C.uso()
+        for si in ("De 9 trabajos", "- 3 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 es chico, 1 lo pidió la persona",
+                   "- 2 los hizo la sesión sin una razón válida (en 1 dio una que no se pudo comprobar)", "- 1 salieron con otro", "- 1 salieron, pero no se sabe", "charla-muy-larga 1", "Aparte, 2 trabajos"):
+            self.assertIn(si, out)
 
 
 if __name__ == "__main__":

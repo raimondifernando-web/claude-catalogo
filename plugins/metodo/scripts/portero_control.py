@@ -16,6 +16,8 @@ en la pantalla de la persona. Si no pudo medir no avisa: prueba de nuevo al día
 
   portero_control.py ver       el último resultado (por defecto)
   portero_control.py correr    lo corre ahora
+  portero_control.py uso [<días>]   de los trabajos de verdad (7 días si no se dice): cuántos se hicieron con lo elegido, cuántos por una excepción válida, cuántos sin
+                               razón, y por qué no salió otra IA. Sale del registro: no consulta a nadie y no gasta nada
   portero_control.py medir [<archivo> …] [<cuántos>]   la medida completa, con las dos elecciones a la vez y en las condiciones de una sesión; gasta dos
                                consultas por pedido (una si trae charla previa: ahí se mide si distingue seguir de empezar; o si dice «puede»: ahí se mide quién va y si
                                puede hacerlo, y el detalle de cada caso queda en state/portero/medida-casos.json) y no toca el último resultado
@@ -100,7 +102,7 @@ def trabajos_reales(desde):
                 if x["evento"] == "reparto":
                     d["siguen"] += motivo == "sigue-a-medias"
                     continue
-                if motivo == "sin-confirmar" or (x["evento"] == "reparto-en-sesion" and motivo != "sin-motivo" and motivo not in dict(R.CLASES)):
+                if motivo == "sin-confirmar" or (x["evento"] == "reparto-en-sesion" and motivo != "sin-motivo" and motivo not in R.VALIDOS):
                     continue             # no se sabe cómo terminó, o es de antes de la 0.99.4 y no trae clase: ni a favor ni en contra
                 d["trabajos"] += 1
                 otra_ia = motivo == "otra-ia" and str(x.get("ruteo") or "").split("/")[0] in R.OTRAS
@@ -121,6 +123,55 @@ def trabajos_reales(desde):
                     d[k][0] += v == "si"
                     d[k][1] += v in ("si", "no")
     return d
+
+
+def uso(dias=7):
+    """De cada trabajo repartido, cómo terminó. Lo anterior a la 0.99.7 no trae el modelo de la sesión: se cuenta aparte y no se opina."""
+    desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat(timespec="seconds")
+    d, porque, sin_otras, ias, viejos, dichas = {"bien": 0, "otra": 0, "sin": 0, "nose": 0}, {}, {}, {}, 0, 0
+    with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, "elegidor.jsonl"), encoding="utf-8", errors="replace") as f:
+        for r in f:
+            with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+                x = json.loads(r)
+                if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion"):
+                    continue
+                motivo = str(x.get("motivo") or "")
+                if x.get("medida") != 2:
+                    viejos += x["evento"] != "reparto" or motivo in ("chico", "sigue-a-medias")
+                    continue
+                if x["evento"] == "reparto":
+                    if x.get("ruteo"):
+                        ia = str(x["ruteo"]).split("/")[0]
+                        ias[ia] = ias.get(ia, 0) + 1
+                        for k in x.get("sin_otras") or []:
+                            sin_otras[k] = sin_otras.get(k, 0) + 1
+                    if motivo in ("chico", "sigue-a-medias"):
+                        porque[motivo] = porque.get(motivo, 0) + 1
+                elif x["evento"] == "reparto-en-sesion":
+                    if motivo in R.VALIDOS:
+                        porque[motivo] = porque.get(motivo, 0) + 1
+                    else:
+                        d["sin"] += 1
+                        dichas += bool(x.get("dijo"))
+                elif "no" in (x.get("con_ayudante"), x.get("con_modelo")):
+                    d["otra"] += 1
+                else:
+                    d["bien" if x.get("con_modelo") == "si" else "nose"] += 1
+    validas, criollo = sum(porque.values()), dict(R.PORQUE, **{"lo-pidio": "lo pidió la persona"})
+    orden = lambda c: sorted(c.items(), key=lambda x: (-x[1], x[0]))
+    total = sum(d.values()) + validas
+    if not total:
+        return "Uso real de los últimos %d días: ningún trabajo para contar todavía%s." % (dias, " (%d son de una versión que no anotaba el modelo de la sesión)" % viejos if viejos else "")
+    return "\n".join(x for x in (
+        "Uso real de los últimos %d días. De %d trabajos:" % (dias, total),
+        "- %d con lo elegido (ayudante y modelo)" % d["bien"],
+        "- %d los hizo la sesión por una excepción válida%s" % (validas, ": " + ", ".join("%d %s" % (n, criollo[k]) for k, n in orden(porque)) if porque else ""),
+        "- %d los hizo la sesión sin una razón válida%s" % (d["sin"], " (en %d dio una que no se pudo comprobar)" % dichas if dichas else ""),
+        "- %d salieron con otro ayudante o modelo que el elegido" % d["otra"],
+        "- %d salieron, pero no se sabe con qué modelo" % d["nose"] if d["nose"] else "",
+        "IA elegida: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(ias)) if ias else "",
+        "Por qué no salió otra IA (puede haber más de una causa por trabajo): %s." % ", ".join("%s %d" % (k, n) for k, n in orden(sin_otras)) if sin_otras else "",
+        "Aparte, %d trabajos de una versión que no anotaba el modelo de la sesión: no se cuentan." % viejos if viejos else "") if x)
 
 
 def sin_respuesta(desde):
@@ -193,7 +244,7 @@ DEL_PAQUETE = [os.path.dirname(os.path.realpath(__file__)), os.path.join(os.path
 def _caso(p, r, fichas):
     """Un caso de la medida, para poder buscar la causa después sin volver a gastar. «puede»: si el elegido tiene lo que el trabajo necesita; «general» si no va
     ninguno del oficio; «nada-que-mirar» si el pedido no necesita ninguna herramienta. El texto se guarda solo si es de un examen del paquete."""
-    pide, quien = p.get("puede", p.get("necesita")) or [], r["ayudante"] or r.get("descartado") or ""
+    pide, quien = [n for n in R.NECESITA if n in (p.get("puede", p.get("necesita")) or [])], r["ayudante"] or r.get("descartado") or ""
     falta = R.le_falta(fichas.get(quien), pide) if quien else []
     propio = p.get("_del_paquete") is True
     d = {"pedido": p["pedido"] if propio else p.get("_n", 0), "grupo": str(p.get("grupo") or "") if propio else "", "esperaba": p["ayudantes"] if propio else [], "eligio": r["ayudante"], "descarto": r.get("descartado") or "", "clase": r["fila"],
@@ -207,6 +258,7 @@ def _caso(p, r, fichas):
 def medir_quien(pedidos):
     """Los pedidos con «puede»: una consulta cada uno. Si el elegido es del oficio y si PUEDE hacer el trabajo, que es lo que importa: no si se adivinó la lista."""
     casos, sin, fichas = [], 0, R.herramientas()
+    P.escribir_privado(CASOS, "[]")      # si no contesta nadie, no queda el detalle de otra medida
     for i, p in enumerate(pedidos):
         r = R.repartir(p["pedido"], con_ruteo=True, tope=45, cuenta="control-")
         if not r["ok"]:
@@ -381,7 +433,8 @@ def _no_se_sigue(d):
     return [k for k in ("ayudante", "modelo", "esfuerzo") if t.get(k, [0, 0])[1] >= MINIMO_REAL and t[k][0] < PISO_SEGUIDO * t[k][1]]
 
 
-MOTIVO_EN_CRIOLLO = {"sigue-a-medias": "porque seguía algo a medias", "chico": "porque era chico", "sin-herramientas": "porque el ayudante no tenía las herramientas"}
+MOTIVO_EN_CRIOLLO = {"sigue-a-medias": "porque seguía algo a medias", "chico": "porque era chico", "sin-herramientas": "porque el ayudante no tenía las herramientas",
+                     "lo-pidio": "porque lo pidió la persona", "ya-es-el-elegido": "porque ya trabajaba con lo elegido", "ya-encargada": "porque otra sesión se lo encargó"}
 
 
 def _del_reparto(d):
@@ -465,6 +518,8 @@ if __name__ == "__main__":
             auto()
         elif que in ("ver", "correr"):
             print(contar(correr() if que == "correr" else leer()))
+        elif que == "uso":
+            print(uso(next((int(x) for x in sys.argv[2:] if x.isdigit() and 0 < int(x) < 1000), 7)))
         elif que == "medir":
             resto = sys.argv[2:]
             n = next((int(x) for x in resto if x.isdigit()), 0)
