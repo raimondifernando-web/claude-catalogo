@@ -1,0 +1,2 @@
+origen: github:mathiaschu/meta-ads-analyzer@9088472ddacdb89f3c5943c3db6be7b8ee25c922 (MIT)
+cambios: se sacaron scripts/ y mcp-config/ (guardaban el token en texto plano) y se agregó la nota de conexión.

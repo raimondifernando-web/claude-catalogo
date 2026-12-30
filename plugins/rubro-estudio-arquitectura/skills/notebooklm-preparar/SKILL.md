@@ -34,7 +34,8 @@ vos pegás en el navegador lo que Claude te deja listo. Perdés dos minutos de c
 - Preguntar solo lo que no se deduce: para qué se usa el cuaderno y quién lo va a leer.
 - Datos de terceros (clientes, proveedores): subir el mínimo necesario. Si una fuente tiene información personal que
   no aporta, sugerir una versión recortada.
-- Nunca sugerir instalar `notebooklm-py`, pegar cookies, ni "exportar la sesión de Chrome". Si el usuario lo pide,
+- Este es el camino manual, para quien no quiere dar su cuenta a un programa. Si la persona ya usa la skill `notebooklm` con sus 5 reglas aceptadas, esa es la vía automática.
+- Desde acá nunca sugerir instalar `notebooklm-py`, pegar cookies, ni "exportar la sesión de Chrome". Si el usuario lo pide,
   explicar el riesgo (quien tenga ese archivo tiene su Google) y volver al camino manual.
 
 ## Cómo se usa en NotebookLM (para el usuario)

@@ -5,12 +5,15 @@
 > lo necesités, y cada uno pide acceso a algo tuyo: por eso antes de conectar pesa doble la pregunta 5 del filtro de
 > `docs/RECURSOS.md` («¿qué datos salen y hacia dónde?»). Verificado 2026-09-21.
 
-## Las 3 reglas antes de conectar cualquier cosa
+## Las 4 reglas antes de conectar cualquier cosa
 1. **Lo autorizás vos, desde tu cuenta.** Nadie conecta por vos; tu consultor te guía, vos hacés clic en *Conectar*.
 2. **Claves y contraseñas nunca en el chat.** Si una herramienta pide una clave (token), la cargás vos donde corresponde.
    Claude solo verifica que exista.
 3. **Pagos, transferencias y códigos de verificación (2FA): siempre vos.** Claude puede navegar, leer y preparar; nunca
    paga, nunca mueve plata, nunca tipea un código que te llegó al teléfono.
+4. **Antes de conectar uno, mirá si ya está.** En Claude Code, `/mcp` muestra todos: los de tu cuenta de claude.ai, los que trae
+   un paquete y los cargados a mano. El mismo servicio conectado dos veces carga todo dos veces, y uno de los dos suele quedar
+   pidiendo que inicies sesión. Queda uno solo; de preferencia, el de tu cuenta de claude.ai, que sirve también en Cowork y el chat.
 
 ## A. Conectores oficiales de claude.ai (los que más rinden, para todos)
 Cómo: **claude.ai → tu perfil → Configuración → Conectores → Explorar conectores** → buscá el nombre → *Conectar* →
@@ -41,7 +44,7 @@ conciencia, se usan con vos mirando, y **nunca para pagar ni para códigos de ve
 | **Google Ads** | `google-ads-mcp` (oficial de Google, Apache-2.0) | Consultar campañas, palabras clave, gasto y resultados (**solo lectura**) | Configuración técnica: proyecto en Google Cloud + acceso de desarrollador + tu cuenta de Google Ads. **La hace tu consultor con vos**, una vez | No modifica campañas (para eso, Google Ads Editor). Requiere Python 3 |
 | **Microsoft Clarity** | `@microsoft/clarity-mcp-server` (oficial de Microsoft, MIT) | Mapas de calor, grabaciones de sesión y métricas de comportamiento de tu web | Cuenta gratis en clarity.microsoft.com → instalar el código en tu web → clave de API del proyecto → tu consultor la configura como variable de entorno | La clave es un secreto (regla 2). Clarity ya recibe los datos de tu web; el conector solo los lee |
 | **n8n** (automatizaciones) | `n8n-mcp` (comunidad, 23k★, MIT, muy activo) + tu instancia de n8n | Que Claude diseñe, valide y arregle automatizaciones (mail → hoja → aviso; formulario → CRM…) | Necesitás una instancia de n8n (nube n8n.io o servidor propio) + clave de API de esa instancia; `npx -y n8n-mcp` | El conector puede **crear y modificar automatizaciones que corren solas**: probá en una automatización de prueba antes de tocar una en producción. La clave es secreto |
-| **Firecrawl** (leer sitios web) | `firecrawl-mcp` (oficial de Firecrawl) | Leer y extraer contenido de páginas: competidores, proveedores, normativa publicada | `npx -y firecrawl-mcp` + clave de Firecrawl (hay plan gratis) | Las URLs que le pidas salen hacia Firecrawl |
+| **Firecrawl** (datos de la web) | Conector oficial de Firecrawl en el directorio de claude.ai | Precios, locales, noticias, empleos, contactos publicados, recorrer sitios enteros. La skill `usar-firecrawl` (`base-segura`) elige la receta | https://claude.ai/directory/connectors/firecrawl → *Conectar* → iniciar sesión (hay plan gratis). Igual en Mac y Windows, sin clave ni programas. Si ya lo tenías con `npx firecrawl-mcp` y una clave, dejá uno solo | Lo que le pidas sale hacia Firecrawl: nada privado. Gasta créditos de tu cuenta |
 
 ## D. Lo que NO va al kit
 - **Odoo** y cualquier sistema interno de una empresa en particular: es de esa empresa, no de un kit genérico.
