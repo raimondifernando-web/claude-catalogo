@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import threading
@@ -22,6 +23,8 @@ import zipfile
 from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+
+socket.getfqdn = lambda nombre="": nombre or "localhost"      # el servidor de mentira pregunta el nombre de la máquina al abrirse: en las Mac de GitHub tarda 35 segundos
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 PAQUETE = SCRIPTS.parent

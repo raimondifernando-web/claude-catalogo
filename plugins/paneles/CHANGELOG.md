@@ -1,5 +1,18 @@
 # paneles
 
+## 0.7.0 — 2026-12-30
+**Cada sesión arranca más liviana, en Mac.** Se aplica solo con la actualización; no hay nada que correr y los paneles se ven igual.
+- **Qué cambia:** al abrir, Claude recibe la lista de herramientas de tus conectores y la de ayudantes. Antes repetían el nombre del conector o los mismos permisos en cada renglón; ahora van una sola vez. Con muchos conectores, la primera lista queda a menos de la mitad. Claude sigue viendo todos los nombres y todas las explicaciones: nada se apaga.
+- **Si algo no encaja,** pasa la lista original, sin tocar.
+- **En Windows queda apagado** hasta probarlo en una computadora de verdad. En Mac se apaga con la variable `PANELES_LISTAS=0`.
+
+## 0.6.4 — 2026-12-29
+Solo cambia un comentario del código. Los paneles se ven y andan igual.
+
+## 0.6.3 — 2026-12-29
+**Los paneles cargan mucho menos tu computadora. Se ven y se actualizan igual (cada 5 segundos).** Se aplica solo con la actualización; no hay nada que correr.
+- **Qué cambia:** «Actividad» vuelve a leer un registro solo si cambió (antes releía todos en cada vuelta, en cada sesión abierta) y «Tareas y pendientes» pregunta una sola vez dónde está el proyecto (antes abría varios programas cada 5 segundos). Las listas largas de pendientes se leen muchísimo más rápido.
+
 ## 0.6.2 — 2026-12-15
 **El porcentaje de contexto de «Uso» ahora coincide con el de la app.** Se aplica solo con la actualización; no hay nada que correr.
 - **Qué cambia:** el panel contaba sobre la ventana completa del modelo (1 millón) y la app cuenta hasta el punto en que la sesión se compacta sola, que suele ser menor: con 302 mil tokens uno decía 30 % y la app 66 %. Ahora muestra los dos datos: «302K de 1M · 30 % del total» y «66 % hacia compactar · faltan 155K».

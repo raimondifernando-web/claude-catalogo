@@ -12,6 +12,7 @@ Pruebas: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_p
 import contextlib
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -267,14 +268,15 @@ def puede_abrir_skills(cwd, tipo):
 
 # ---------------------------------------------------------------- la charla
 
-def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0):
+def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0, entera=False):
     """(últimos mensajes [(quién, texto)], lo que esta sesión puede abrir {"skill": nombres, "ayudante": nombres}, {nombre: explicación} del listado).
     Lee solo el principio (ahí está el listado) y la cola del archivo. `de_ayudante`: es su propia conversación, donde todo viene marcado como
-    aparte. `hasta_el_pedido`: el recorte conserva el último mensaje de la persona, por más que Claude haya escrito después."""
+    aparte. `hasta_el_pedido`: el recorte conserva el último mensaje de la persona, por más que Claude haya escrito después. `entera`: todo lo leído y sin recortar, para mirarlo acá y no para mandarlo.
+    `ruta` puede ser el contenido ya leído (bytes)."""
     ventana = ventana or COLA_CHARLA
     charla, nombres, listado = [], {"skill": set(), "ayudante": set()}, {}
     try:
-        with open(ruta, "rb") as f:
+        with io.BytesIO(ruta) if isinstance(ruta, bytes) else open(ruta, "rb") as f:
             f.seek(0, 2)
             largo = f.tell()
             f.seek(max(0, largo - ventana))
@@ -309,14 +311,14 @@ def leer_charla(ruta, de_ayudante=False, hasta_el_pedido=False, ventana=0):
             c = " ".join(b.get("text") or "" for b in c if isinstance(b, dict) and b.get("type") == "text")
         if hasta_el_pedido and (i < principio or d.get("isCompactSummary")):
             continue                 # el principio del archivo y el resumen de una charla larga no son el pedido de ahora
-        texto = re.sub(r"\s+", " ", P.quitar_etiquetas(c if isinstance(c, str) else "")).strip()
+        texto = re.sub(r"\s+", " ", P.quitar_etiquetas(c if isinstance(c, str) else "", None if entera else P.MAX_LECTURA)).strip()
         if texto and not texto.startswith("[Request interrupted"):
             charla.append(("Persona" if d["type"] == "user" else "Claude", texto))
     if hasta_el_pedido:
         i = max([i for i, (q, _) in enumerate(charla) if q == "Persona"] or [-1])
         charla = charla[max(0, i - 4):i + 1] + charla[max(i + 1, len(charla) - 3):] if i >= 0 else []
         return [(q, _recortar(t)) for q, t in charla], nombres, listado
-    return [(q, _recortar(t)) for q, t in charla[-MAX_CHARLA:]], nombres, listado
+    return charla if entera else [(q, _recortar(t)) for q, t in charla[-MAX_CHARLA:]], nombres, listado
 
 
 def _recortar(t):
@@ -489,12 +491,12 @@ def _cortar(p):
         pass
 
 
-def preguntar(instruccion, pedido, segundos, cwd=""):
+def preguntar(instruccion, pedido, segundos, cwd="", cuenta=""):
     """(texto, "") o (None, motivo). El motivo es una palabra fija: nunca lleva texto del pedido ni de la respuesta."""
     exe = programa_claude(cwd)
     if not exe:
         return None, "sin-programa"
-    if not _queda_hoy():
+    if not _queda_hoy(cuenta or CUENTA):
         return None, "tope-del-dia"
     base = os.path.join(P.ESTADO, "elegidor")
     archivos = {}
@@ -544,14 +546,14 @@ def preguntar(instruccion, pedido, segundos, cwd=""):
         return None, "error"
 
 
-def _queda_hoy():
+def _queda_hoy(cuenta):
     """Un byte por consulta. Es un seguro contra algo que se quede dando vueltas, no un límite al uso."""
-    ruta = os.path.join(P.ESTADO, "elegidor", CUENTA + time.strftime("%Y%m%d"))
+    ruta = os.path.join(P.ESTADO, "elegidor", cuenta + time.strftime("%Y%m%d"))
     try:
         if os.path.getsize(ruta) >= CONSULTAS_POR_DIA:
             return False
     except OSError:
-        for r in glob.glob(os.path.join(glob.escape(os.path.dirname(ruta)), CUENTA + "*")):
+        for r in glob.glob(os.path.join(glob.escape(os.path.dirname(ruta)), cuenta + "*")):
             with contextlib.suppress(OSError):
                 os.unlink(r)
     try:
@@ -605,7 +607,12 @@ def _salud(cambio=None):
 
 
 def apagado():
-    return os.environ.get("PORTERO_ELEGIDOR_OFF") == "1" or os.path.exists(os.path.join(P.ESTADO, "elegidor-apagado"))
+    return os.environ.get("PORTERO_ELEGIDOR_OFF") == "1" or any(os.path.exists(os.path.join(P.ESTADO, a)) for a in ("elegidor-apagado", "apagado"))
+
+
+def sin_persona():
+    """Una sesión abierta por programa (claude -p, o el kit de desarrollo): nadie lee sus avisos."""
+    return bool(os.environ.get("PORTERO_CONTROL")) or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
 
 
 def elegir(pedido, inicio=None, **datos):
@@ -729,9 +736,9 @@ def es_ajena(n, tipo, cwd, de_carpeta, globales, propias=None):
     return demasiadas or n in pisadas
 
 
-def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rechazadas=(), solo_skills=False):
+def _elegir(pedido, t0, cwd="", transcript="", abiertas=(), descartadas=(), rechazadas=(), solo_skills=False, insistir=False):
     fin = lambda ok, piezas=(), motivo="": {"ok": ok, "piezas": list(piezas), "motivo": motivo, "ms": int((time.time() - t0) * 1000)}
-    if _salud()["hasta"] > time.time():
+    if not insistir and _salud()["hasta"] > time.time():
         return fin(False, motivo="descansa")
     charla, puede_abrir, listado = leer_charla(transcript) if transcript else ([], {}, {})
     todas, de_carpeta, fabrica, globales = todas_las_piezas(cwd, listado)

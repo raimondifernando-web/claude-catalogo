@@ -1,7 +1,7 @@
 #!/bin/bash
-# al-dia.sh — deja el Claude Code del cliente al día con el catálogo de Fernando, de una sola vez.
+# al-dia.sh — deja el Claude Code del cliente al día con el catálogo, de una sola vez.
 # Se puede correr siempre: lo que ya está bien no se toca. No borra nada del usuario.
-# Termina con UNA línea: «Todo al día ✓» o qué falta (para mandar captura).
+# Termina con UNA línea: «Todo al día ✓» o qué falta.
 # Todo va dentro de main(): si la descarga se corta a mitad, no se ejecuta nada.
 main() {
 set -u
@@ -11,7 +11,7 @@ local BUZON="" AUTO=0
 while [ $# -gt 0 ]; do case "$1" in --buzon) BUZON="${2:-}"; shift; [ $# -gt 0 ] && shift;; --auto) AUTO=1; shift;; *) shift;; esac; done
 # --auto: lo corre solo el paquete metodo al abrir sesión (una vez por día), sin ventanas ni preguntas
 # Instalar paquetes NUEVOS del catálogo también en --auto (1) o solo en la corrida a mano (0).
-# Fernando, 2026-10-03: «todo se instala solo» (con 2FA y protección de main en el catálogo).
+# Decidido el 2026-10-03: «todo se instala solo» (con 2FA y protección de main en el catálogo).
 local AUTO_NUEVOS=1
 if [ $AUTO -eq 1 ]; then
   export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15"
@@ -19,7 +19,10 @@ if [ $AUTO -eq 1 ]; then
   sleep 90   # deja terminar de arrancar Claude Code (y su actualización automática) antes de tocar los paquetes
 fi
 local RES="$CC/metodo/al-dia.resultado"; mkdir -p "$CC/metodo"
-if [ -n "$BUZON" ] && ! [[ $BUZON =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then echo "✗ El nombre del buzón no es válido. Mandale esta captura a Fernando."; return 1; fi
+# A quién se le cuenta una falla: con buzón YA configurado, por el buzón; sin él, a Claude en esta misma computadora. Nunca un nombre.
+local AYU="Pedile a Claude que lo revise." AYV="pedile a Claude que lo revise"
+if [ -f "$CC/metodo/buzon.json" ]; then AYU="Contalo por el buzón: /metodo:buzon."; AYV="contalo por /metodo:buzon"; fi
+if [ -n "$BUZON" ] && ! [[ $BUZON =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then echo "✗ El nombre del buzón no es válido. $AYU"; return 1; fi
 local falta=() paquetes=() nuevos=() avisos=()
 N=""; T=""; LK=""; W=""; NW=""; RQ=""; AT=""; SR=""
 trap 'rm -f "${N:-}" "${T:-}" "${DT:-}" "${RQ:-}" "${AT:-}"; [ -n "${SR:-}" ] && rm -f "$SR".tmp.* 2>/dev/null; [ -n "${W:-}" ] && rm -rf "$W"; [ -n "${NW:-}" ] && rm -rf "$NW"; [ -n "${LK:-}" ] && rm -rf "$LK"' EXIT
@@ -45,13 +48,13 @@ if ! command -v claude >/dev/null 2>&1 && [ -x "$HOME/.local/bin/claude" ]; then
   export PATH="$HOME/.local/bin:$PATH"
 fi
 if ! command -v claude >/dev/null 2>&1; then
-  echo "✗ No encuentro Claude Code en esta Mac. Mandale esta captura a Fernando."; return 1
+  echo "✗ No encuentro Claude Code en esta Mac. Instalalo desde claude.com/download y probá de nuevo."; return 1
 fi
 
 # 2. El catálogo: agregarlo si falta y traer su versión nueva.
 #    Se sigue la rama «estable» del catálogo: GitHub la adelanta sola a lo publicado hace 48 horas o más, así que si
 #    alguien llegara a meter algo malo en el catálogo hay dos días para verlo y sacarlo antes de que llegue a una Mac.
-#    Lo urgente se pasa a «estable» en el momento (lo hace Fernando). Mientras «estable» no exista, se sigue «main».
+#    Lo urgente se pasa a «estable» en el momento (lo hace quien publica el catálogo). Mientras «estable» no exista, se sigue «main».
 local RAMA=estable M="$CC/plugins/marketplaces/$CAT" CAMBIO=0 S="$CC/settings.json" KM="$CC/plugins/known_marketplaces.json" REF="" APAGADOS="" INSTALADOS="" RD=""
 local IP="$CC/plugins/installed_plugins.json" MARCA="$CC/metodo/antes-de-estable.intento"
 # Vuelve todo a como estaba antes del cambio de rama (configuración, copia del catálogo y paquetes), sin usar claude.
@@ -59,7 +62,7 @@ restaurar() {
   cp -p "$RD/settings.json" "$S" 2>/dev/null; cp -p "$RD/known_marketplaces.json" "$KM" 2>/dev/null; cp -p "$RD/installed_plugins.json" "$IP" 2>/dev/null
   [ -d "$RD/marketplace" ] && { rm -rf "$M"; cp -Rp "$RD/marketplace" "$M"; }
   find "$CC/plugins/cache/$CAT" -name .orphaned_at -delete 2>/dev/null   # que Claude no limpie los paquetes al arrancar
-  echo "✗ No pude cambiar el catálogo de rama y lo dejé como estaba (copia en ${RD#$HOME/}). Mandale esta captura a Fernando." | tee "$RES"
+  echo "✗ No pude cambiar el catálogo de rama y lo dejé como estaba (copia en ${RD#$HOME/}). $AYU" | tee "$RES"
 }
 [ -f "$S" ] && { [ -f "$S.antes-al-dia" ] || cp "$S" "$S.antes-al-dia"; }   # copia de la configuración, una sola vez, antes de tocar nada
 # La rama tiene que existir con ese nombre exacto; si no se puede confirmar, no se agrega ni se cambia nada.
@@ -77,7 +80,7 @@ if claude plugin marketplace list 2>/dev/null | grep -qF "$CAT"; then
     mkdir -p "$RD" && chmod 700 "$RD" || ok=0
     for f in "$S" "$KM" "$IP"; do [ ! -f "$f" ] || cp -p "$f" "$RD/" || ok=0; done
     [ ! -d "$M" ] || cp -Rp "$M" "$RD/marketplace" || ok=0
-    [ $ok -eq 1 ] || { [ $AUTO -eq 1 ] && return 0; echo "✗ No pude guardar la copia de tu configuración: no toqué nada. Mandale esta captura a Fernando."; return 1; }
+    [ $ok -eq 1 ] || { [ $AUTO -eq 1 ] && return 0; echo "✗ No pude guardar la copia de tu configuración: no toqué nada. $AYU"; return 1; }
     APAGADOS=$(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(k for k,v in json.load(open(sys.argv[1])).get("enabledPlugins",{}).items() if v is False and k.endswith("@"+sys.argv[2])))' "$S" "$CAT" 2>/dev/null)
     INSTALADOS=$(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(k.split("@")[0] for k in json.load(open(sys.argv[1])).get("plugins",{}) if k.endswith("@"+sys.argv[2])))' "$IP" "$CAT" 2>/dev/null)
     claude plugin marketplace remove "$CAT" >/dev/null 2>&1
@@ -92,7 +95,7 @@ if claude plugin marketplace list 2>/dev/null | grep -qF "$CAT"; then
 else
   claude plugin marketplace add "$REPO#$RAMA" >/dev/null 2>&1
 fi
-[ -f "$M/.claude-plugin/marketplace.json" ] || { echo "✗ No pude bajar el catálogo de Fernando. Mandale esta captura."; return 1; }
+[ -f "$M/.claude-plugin/marketplace.json" ] || { echo "✗ No pude bajar el catálogo (¿internet?). $AYU"; return 1; }
 
 # 3. Actualización automática del catálogo y ajustes de seguridad en tu settings.json
 # Toda escritura de settings.json pasa por ajustar() (L5): trabaja sobre una copia temporal, la valida como JSON, guarda UNA copia
@@ -150,7 +153,7 @@ if [ -f "$S" ]; then
   plutil -extract permissions.allow json -o - "$S" 2>/dev/null | grep -qF "\"$AP\"" || falta+=("permiso para archivar sesiones viejas")
 fi
 # Claude no puede leer ni editar los lugares donde se guardan las llaves (SSH, nube, GitHub, llavero…). Los programas las siguen
-# usando normal: la regla es solo para las herramientas de Claude. Mismas 38 reglas que Fernando (C25, 2026-10-11).
+# usando normal: la regla es solo para las herramientas de Claude. Son 38 reglas (C25, 2026-10-11).
 # NO van las reglas sobre los archivos de variables de entorno de cada proyecto: un bloqueo de lectura rompe el conteo con grep
 # que usamos para verificar sin mostrar. Agrega las que faltan, sin duplicar ni tocar nada del cliente.
 if [ -f "$S" ]; then
@@ -178,6 +181,20 @@ if [ -f "$S" ]; then
   DEX=$(plutil -extract permissions.deny json -o - "$S" 2>/dev/null | tr -d '\\')
   printf '%s' "$DEX" | grep -qF '"Read(~/.ssh/**)"' && printf '%s' "$DEX" | grep -qF '"Edit(~/.claude/backups/**)"' \
     || falta+=("bloqueo de las carpetas de llaves")
+fi
+
+# Conectores repetidos: tres paquetes traen Google Drive o PubMed y se pisan con el mismo servicio de tu cuenta de Claude (cada
+# sesión carga los dos). Se frena el del paquete SOLO si hubo una sesión reciente con los dos andando, y se suelta solo si el de
+# tu cuenta deja de aparecer. El paquete queda prendido. Lo decide conectores_repetidos.py (metodo). Apagar: CONECTORES_REPETIDOS_OFF=1 (no deshace lo ya hecho).
+if [ -f "$S" ] && xcode-select -p >/dev/null 2>&1; then
+  local CRP CRX CRL=(); CRP=$(ls -d "$CC"/plugins/cache/claude-catalogo/metodo/*/scripts/conectores_repetidos.py 2>/dev/null | sort -V | tail -1)
+  if [ -n "$CRP" ] && grep -q -- '"--cambios"' "$CRP" 2>/dev/null; then
+    while IFS= read -r CRX; do case "$CRX" in +plugin:*|-plugin:*) CRL+=("$CRX");; esac; done < <(/usr/bin/python3 -I "$CRP" --cambios "$S" 2>/dev/null)
+    e_conectores() { /usr/bin/python3 -I "$CRP" --aplicar "$1" "${CRL[@]}"; }
+    if [ ${#CRL[@]} -gt 0 ] && ajustar "acomodé conectores repetidos (${CRL[*]}): con + dejé de cargar la copia del paquete porque ya tenés ese servicio en tu cuenta de Claude; con - la volví a prender porque el de tu cuenta ya no está; para deshacerlo, borrá esa línea de deniedMcpServers en tu settings.json y no se vuelve a poner" e_conectores; then
+      /usr/bin/python3 -I "$CRP" --confirmar "${CRL[@]}" >/dev/null 2>&1
+    fi
+  fi
 fi
 
 # 4. Conexión con GitHub para los paquetes que vienen directo de GitHub (solo si hace falta)
@@ -213,6 +230,11 @@ done
 # Los que la persona apagó a propósito no son una falta: no se vuelven a instalar ni salen en «Falta: …».
 local off=" $APAGADOS $(/usr/bin/python3 -I -c 'import json,sys; print(" ".join(k for k,v in json.load(open(sys.argv[1])).get("enabledPlugins",{}).items() if v is False and k.endswith("@"+sys.argv[2])))' "$S" "$CAT" 2>/dev/null) "
 lista=$(claude plugin list 2>/dev/null)
+# rubro-societario salió de rubro-finanzas-legal (0.6.0): quien tenía apagado aquel no lo recibe prendido. Si ya lo tiene, manda lo que eligió.
+if [[ $off == *" rubro-finanzas-legal@$CAT "* ]] && ! printf '%s\n' "$lista" | grep -qE "❯ rubro-societario@$CAT[[:space:]]*$" \
+   && ! printf ' %s ' "$INSTALADOS" | grep -qF ' rubro-societario '; then   # INSTALADOS: lo que tenía antes de un cambio de rama
+  off="${off}rubro-societario@$CAT "; [ -z "$APAGADOS" ] || APAGADOS="$APAGADOS rubro-societario@$CAT"
+fi
 for p in ${paquetes[@]+"${paquetes[@]}"}; do
   if printf '%s\n' "$lista" | grep -qE "❯ $p@$CAT[[:space:]]*$"; then claude plugin update "$p@$CAT" >/dev/null 2>&1
   elif [ "$p" != metodo ] && [ -z "$APAGADOS" ] && [[ $off == *" $p@$CAT "* ]]; then :   # apagado y sin instalar: queda así
@@ -244,7 +266,7 @@ local PY=/usr/bin/python3 UVV=0.12.19 MDV=0.1.8 UV="$HOME/.local/bin/uv"
 grep -qsF '$HOME/.local/bin' ~/.zshrc || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH";; esac
 if ! xcode-select -p >/dev/null 2>&1; then
-  if [ $AUTO -eq 1 ]; then falta+=("herramientas de Apple (se instalan en la llamada con Fernando)")
+  if [ $AUTO -eq 1 ]; then falta+=("herramientas de Apple (pedile a Claude que las instale con vos)")
   else xcode-select --install >/dev/null 2>&1; falta+=("⟳ herramientas de Apple: en la ventana que se abrió tocá Instalar y esperá a que termine"); fi
 else
   # Control (L4): TODAS las piezas de la lista, nombre y versión exactos; quien ya tenía las 4 de antes recibe igual la instalación con huellas.
@@ -305,7 +327,7 @@ REQ
     if ! pyd -c "$CPY" "$RQ4" 2>/dev/null; then
       if pyd -m pip install --user --disable-pip-version-check --no-warn-script-location --only-binary=:all: \
           -r "$RQ4" > "$PIPLOG" 2>&1 && pyd -c "$CPY" "$RQ4" 2>/dev/null; then
-        avisos+=("tu Python de Apple no es el 3.9: instalé las librerías de Python sin huellas fijas en sus dependencias (contale a Fernando)")
+        avisos+=("tu Python de Apple no es el 3.9: instalé las librerías de Python sin huellas fijas en sus dependencias ($AYV)")
       else falta+=("librerías de Python (tu Python de Apple no es el 3.9 y pip falló; detalle en ${PIPLOG#$HOME/})"); fi
     fi
     rm -f "$RQ4"
@@ -374,12 +396,12 @@ if command -v node >/dev/null 2>&1; then
   fi
   if cx_llega "$CXA" "$CXV"; then
     codex login status >/dev/null 2>&1 || echo "· Codex instalado. Para usarlo, una vez: en la Terminal escribí  codex login  (con tu cuenta de ChatGPT). Lo que le pases sale a OpenAI."
-  elif cx_llega "$CXI" "$CXV"; then falta+=("Codex (está la $CXI, pero al escribir codex responde ${CXA:-nada}: avisale a Fernando)")
+  elif cx_llega "$CXI" "$CXV"; then falta+=("Codex (está la $CXI, pero al escribir codex responde ${CXA:-nada}: $AYV)")
   else falta+=("Codex"); fi
 fi
 
-# 5g. Antigravity de Google (agy, la herramienta de Gemini que usa Fernando): instalador oficial, sin contraseña, en tu
-#     carpeta de usuario. Se fija la huella del INSTALADOR (si Google lo cambia, no se corre: avisá a Fernando); el programa
+# 5g. Antigravity de Google (agy, la herramienta de Gemini): instalador oficial, sin contraseña, en tu
+#     carpeta de usuario. Se fija la huella del INSTALADOR (si Google lo cambia, no se corre y se avisa); el programa
 #     baja la última versión, verifica su huella y después se actualiza solo. Entrar con tu cuenta de Google se hace aparte.
 local AGYI=62966c07365423bd4dc209355060744058fb30d60f5323e2d360e39de64e5042 AGB AP AS
 # Solo en la corrida a mano: el instalador ejecuta agy y eso puede abrir el navegador; en segundo plano, nunca.
@@ -394,8 +416,8 @@ if [ $AUTO -eq 0 ] && [ ! -x "$HOME/.local/bin/agy" ] && ! command -v agy >/dev/
     wait "$AP" 2>/dev/null
     if [ -x "$HOME/.local/bin/agy" ]; then echo "· Antigravity instalado. Lo que le pases sale a Google con tu cuenta; en el plan gratis Google puede usarlo para mejorar sus modelos."
     else falta+=("⟳ Antigravity (no terminó de instalarse)"); fi
-  else   # es opcional: no frena el «Todo al día»; lo avisa el vigía a Fernando
-    echo "· Antigravity no se instaló: Google cambió su instalador y Fernando tiene que revisarlo antes."
+  else   # es opcional: no frena el «Todo al día»; lo avisa el vigía
+    echo "· Antigravity no se instaló: Google cambió su instalador y hay que revisarlo antes."
   fi
   rm -f "$T"; T=""
 fi
@@ -404,7 +426,7 @@ AGB="$HOME/.local/bin/agy"; [ -x "$AGB" ] || AGB=$(command -v agy 2>/dev/null)
 if [ -n "$AGB" ] && [ -x "$AGB" ]; then
   # Solo se mira la firma: NO se ejecuta agy acá (sin sesión abre el navegador para entrar). Entrar es el paso 24.
   codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV"' "$AGB" 2>/dev/null \
-    || falta+=("Antigravity (la firma no es de Google: no lo uses y avisale a Fernando)")
+    || falta+=("Antigravity (la firma no es de Google: no lo abras ni lo corras; pedile a Claude que lo borre sin ejecutarlo)")
 fi
 # Configuración de Antigravity: NO se le agrega ninguna regla. Gemini trabaja en una copia sin .git (delegar.py), así que
 # las reglas de git/ls/wc no le sirven y solo abren riesgo (leer cualquier archivo con git diff --no-index, ejecutar con
@@ -511,23 +533,23 @@ if printf '%s\n' "$lista" | grep -A3 -E "❯ $HB@$CAT[[:space:]]*$" | grep -q "�
   case "$HD" in "$CC/plugins/cache/$CAT/$HB/"*) HD="$HD/skills/huashu-design";; *) HD="";; esac
   case "$HD$HV" in *..*) HD="";; esac
   local PWC="$HD/node_modules/playwright-core/cli.js" BJ="$HD/node_modules/playwright-core/browsers.json"
-  if [ -z "$HD" ] || [ ! -f "$HD/package-lock.json" ]; then falta+=("huashu-design (no encuentro su carpeta: avisá a Fernando)")
+  if [ -z "$HD" ] || [ ! -f "$HD/package-lock.json" ]; then falta+=("huashu-design (no encuentro su carpeta: $AYV)")
   elif ! command -v node >/dev/null 2>&1; then :   # sin Node ya avisó 5e
   elif ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' 2>/dev/null; then
-    falta+=("huashu-design necesita Node 18 o más (avisá a Fernando)")
+    falta+=("huashu-design necesita Node 18 o más ($AYV)")
   else
     # (1) Librerías, cuando cambia la versión del paquete (o se borraron)
     if [ "$(cat "$HE" 2>/dev/null)" != "$HV" ] || [ ! -f "$BJ" ] || [ ! -f "$PWC" ]; then
       if ( cd "$HD" && con_tope 300 npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 ) && [ -f "$BJ" ] && [ -f "$PWC" ]; then
         mkdir -p "$CC/al-dia" && printf '%s\n' "$HV" > "$HE"
-      else falta+=("librerías de huashu-design para exportar (avisá a Fernando)"); fi
+      else falta+=("librerías de huashu-design para exportar ($AYV)"); fi
     fi
     # (2) Chromium y chromium-headless-shell, en la revisión que pide la versión de Playwright del lockfile
     local RC="" RH="" RF="" b rev dir hace=() loc url esp fin md5 ok f st INT nI
     [ -f "$BJ" ] && read -r RC RH RF < <(node -e 'const b=require(process.argv[1]).browsers, g=n=>(b.find(x=>x.name===n)||{}).revision||"-"; console.log(g("chromium"), g("chromium-headless-shell"), g("ffmpeg"))' "$BJ" 2>/dev/null)
     if [ ! -f "$BJ" ] || [ ! -f "$PWC" ]; then :   # sin librerías: ya quedó la línea de arriba
     elif ! [[ ${RC:-} =~ ^[0-9]+$ && ${RH:-} =~ ^[0-9]+$ && ${RF:-} =~ ^[0-9]+$ ]] || [ "${PWB#/}" = "$PWB" ]; then
-      falta+=("Chromium para exportar (avisá a Fernando)")
+      falta+=("Chromium para exportar ($AYV)")
     else
       for b in chromium:$RC chromium-headless-shell:$RH ffmpeg:$RF; do
         dir="$PWB/$(printf '%s' "${b%%:*}" | tr - _)-${b#*:}"
@@ -542,13 +564,13 @@ if printf '%s\n' "$lista" | grep -A3 -E "❯ $HB@$CAT[[:space:]]*$" | grep -q "�
           if [ -f "$dir/INSTALLATION_COMPLETE" ]; then rm -f "$INT"; continue; fi
           # El grabador de video de Playwright (lo usa recordVideo) sale de la CDN de Microsoft, sin huella publicada:
           # sin plan B; si el instalador no lo dejó, una línea propia (los PDF y PPTX andan igual).
-          if [ "$b" = ffmpeg ]; then falta+=("grabador de video de huashu-design (avisá a Fernando)"); continue; fi
+          if [ "$b" = ffmpeg ]; then falta+=("grabador de video de huashu-design ($AYV)"); continue; fi
           nI=$(cat "$INT" 2>/dev/null); [[ ${nI:-} =~ ^[0-9]+$ ]] || nI=0
-          if [ "$nI" -ge 2 ]; then falta+=("Chromium para exportar (avisá a Fernando)"); break; fi
+          if [ "$nI" -ge 2 ]; then falta+=("Chromium para exportar ($AYV)"); break; fi
           mkdir -p "$CC/al-dia" && echo $((nI+1)) > "$INT"
           # Plan B: la dirección y la carpeta las da Playwright (nunca escritas a mano)
           ok=0; loc=""; url=""; esp=""; st=""
-          W=$(mktemp -d) || { falta+=("Chromium para exportar (avisá a Fernando)"); break; }
+          W=$(mktemp -d) || { falta+=("Chromium para exportar ($AYV)"); break; }
           ( cd "$HD" && con_tope 60 node "$PWC" install --dry-run "$b" ) > "$W/dry" 2>/dev/null
           { read -r loc; read -r url; } < <(awk -v want="$b" '
             /\(playwright [a-z_-]+ v[0-9]+\)$/ { match($0, /\(playwright [a-z_-]+ v/); cur = (substr($0, RSTART+12, RLENGTH-14) == want); next }
@@ -582,7 +604,7 @@ if printf '%s\n' "$lista" | grep -A3 -E "❯ $HB@$CAT[[:space:]]*$" | grep -q "�
           fi
           rm -rf "$W"; W=""
           if [ -f "$dir/INSTALLATION_COMPLETE" ]; then rm -f "$INT"
-          else falta+=("Chromium para exportar (avisá a Fernando)"); break; fi
+          else falta+=("Chromium para exportar ($AYV)"); break; fi
         done
       fi
     fi
@@ -607,12 +629,12 @@ if [ -x "$UV" ]; then
     local NPY; NPY="$("$UV" tool dir 2>/dev/null)/notebooklm-py/bin/python"
     local NOK="$CC/metodo/notebooklm-navegador.ok" NPW
     NPW=$("$NPY" -I -c 'import importlib.metadata as m; print(m.version("playwright"))' 2>/dev/null)
-    if [ -z "$NPW" ]; then falta+=("NotebookLM (falta su navegador: avisá a Fernando)")
+    if [ -z "$NPW" ]; then falta+=("NotebookLM (falta su navegador: $AYV)")
     elif [ "$(cat "$NOK" 2>/dev/null)" != "$NPW" ]; then
       if "$NPY" -I -m playwright install chromium >/dev/null 2>&1; then echo "$NPW" > "$NOK"
       else falta+=("navegador de NotebookLM (sin conexión: se reintenta mañana)"); fi
     fi
-  else falta+=("NotebookLM (no pude instalarlo: avisá a Fernando)"); fi
+  else falta+=("NotebookLM (no pude instalarlo: $AYV)"); fi
 fi
 
 # 5c. Datos de uso de HyperFrames: apagados (solo esa variable; nunca una general como DO_NOT_TRACK)
@@ -687,7 +709,7 @@ elif [ -f "$F" ]; then
   fi
 else falta+=("reglas del método (no llegó el paquete metodo)"); fi
 
-# 6b. Buzón con Fernando (solo si el comando trae --buzon dueño/repo)
+# 6b. Buzón (solo si el comando trae --buzon dueño/repo)
 if [ -n "$BUZON" ]; then
   local BD="$HOME/${BUZON#*/}" BP
   # Lo escribe también la otra persona: se baja sin ganchos ni enlaces, y los archivos salen recién después de apagar
@@ -767,7 +789,7 @@ else
   for x in "${falta[@]}"; do [ "${x#⟳}" != "$x" ] || rep=0; done
   printf 'Falta: %s ✗\n' "$(printf '%s, ' "${falta[@]}" | sed 's/⟳ //g; s/, $//')" | tee "$RES"
   if [ $rep -eq 1 ]; then echo "Cuando lo hagas, pegá este mismo comando otra vez."
-  else echo "Mandale esta captura a Fernando. No lo repitas hasta que te conteste."; fi
+  else echo "$AYU No lo repitas hasta resolverlo."; fi
 fi
 if [ ${#avisos[@]} -gt 0 ]; then   # novedades que no son fallas: se dicen acá y una vez al abrir sesión
   printf 'Además: %s\n' "$(printf '%s; ' "${avisos[@]}" | sed 's/; $//')" | tee "$CC/metodo/al-dia.aviso"

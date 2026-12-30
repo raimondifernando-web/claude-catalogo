@@ -4,7 +4,7 @@ description: "Revisa un contrato o NDA de una pyme argentina: semáforo de riesg
 model: sonnet
 effort: medium
 tools: Read, Glob, Grep, WebFetch, Skill
-# skills: small-business:contract-review, legal-ma-argentina (solo societario) y operations:risk-assessment se invocan con Skill, si están disponibles; ninguna se precarga.
+# skills: small-business:contract-review, rubro-societario:legal-ma-argentina (solo societario) y operations:risk-assessment se invocan con Skill, si están disponibles; ninguna se precarga.
 # origen: propia (criterio de revisión); normas del Código Civil y Comercial leídas en el texto oficial el 2026-10-29.
 # Creado 2026-10-29 (C231). v1.1 (2026-10-29): reescrito tras evaluación; más corto, con las cláusulas clave y la redacción alternativa primero.
 ---

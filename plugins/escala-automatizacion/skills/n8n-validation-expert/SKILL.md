@@ -6,6 +6,8 @@ sync: cowork
 
 # n8n Validation Expert
 
+> **Local:** leer también `NOTA-LOCAL.md` de esta carpeta (forma segura de leer ejecuciones, sin datos de clientes).
+
 Expert guide for interpreting and fixing n8n validation errors.
 
 ---

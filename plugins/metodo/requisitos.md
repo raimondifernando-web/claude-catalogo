@@ -23,7 +23,9 @@ configurar. Consulta a un modelo barato de Claude con tu misma cuenta: suma unos
 algo de cupo; con una clave de pago por uso, alrededor de US$0,01 por consulta (a veces son dos) y hasta US$0,30 la primera del rato. Cada
 skill nueva se prueba sola, con hasta 250 consultas por día aparte. Se apaga creando el
 archivo vacío `~/.claude/state/portero/elegidor-apagado` (pedíselo a Claude). Las piezas propias de una carpeta se nombran, pero solo se
-exigen si esa carpeta está en `~/.claude/metodo/reglas-al-actuar-proyectos.txt`.
+exigen si esa carpeta está en `~/.claude/metodo/reglas-al-actuar-proyectos.txt`. A la vez elige **qué ayudante, IA, modelo y
+esfuerzo** convienen: una consulta más por pedido de trabajo, de más o menos un tercio del tamaño (estimado). La otra IA solo se propone
+si la tenés instalada, y en Windows siempre es Claude. Eso solo se apaga con el archivo vacío `~/.claude/state/portero/reparto-apagado`.
 
 **Mapa de código a pedido** («mapeá este repo»): `scripts/graphify-en-repo` necesita **git** y **Graphify 0.9.121**
 (`uv tool install graphifyy==0.9.121`, una vez). Si falta, te lo dice en una línea y no toca nada. Cómo funciona y
@@ -56,7 +58,7 @@ Qué está probado en Windows (versión 0.89.1). «Probado» = corre en cada cam
 | Radar (`radar.py hoy`, `ruteo`, `elegir`) | probado | El cupo de Codex (`codex-cupo`) necesita Git Bash y se prueba en Windows desde 0.86.1; sin Git Bash o sin Python dice «sin dato». |
 | Mapa de código a pedido (`graphify-en-repo`) | probado · arreglado en 0.86.1 | Antes pedía `python3`. En Windows no hay Papelera de `~/.Trash`: el archivo vacío que deja Graphify queda donde está (no se borra nada). |
 | Frenos de hijas, de envíos al cerrar, de skills de afuera, de reglas repetidas, reglas al actuar, portero | probado · arreglado en 0.85.0 | Leen acentos en UTF-8 aunque la consola de Windows no lo sea; el de reglas repetidas ahora encuentra `py -3`. |
-| Portero: elegidor y frenos (0.98.0) | probado con un Claude de mentira | Las pruebas automáticas de Windows cubren elegir, frenar, cortar a los 8 segundos y dos sesiones a la vez. Con el Claude verdadero se probó solo en Mac. Necesita la sesión de Claude iniciada; sin ella queda el aviso por palabras. |
+| Portero: elegidor, frenos y control semanal (0.98.2) | probado con un Claude de mentira | Las pruebas automáticas de Windows cubren elegir, frenar, cortar a los 8 segundos y dos sesiones a la vez. Con el Claude verdadero se probó solo en Mac. Necesita la sesión de Claude iniciada; sin ella queda el aviso por palabras. |
 | `/metodo:cerrar` con mudanza y `/metodo:arrancar` | probado | `arrancar-check` no siempre reconoce cuál es tu sesión: si duda, toma la más reciente. |
 | Puesta al día automática | parcial | En Windows aplica una vez por día las reglas que protegen las carpetas de llaves; los paquetes los actualiza Claude Code solo. |
 | Copias de trabajo, `ramas-que-pisan`, `nombres-prohibidos`, `skill-externa` | probado · arreglado en 0.87.1 | Para saber si otra sesión está usando una copia, en Windows se le pregunta al sistema si alguien la tiene abierta (no hay `lsof`), sin tocarla; ante la duda, no se saca. |

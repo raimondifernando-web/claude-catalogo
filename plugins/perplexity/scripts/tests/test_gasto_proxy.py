@@ -2,8 +2,12 @@
 """Pruebas del contador de gasto de Perplexity contra un servidor FALSO (nunca llama a la API real ni usa una clave real).
 Disparador: encadenado — lo corre scripts/tests/probar.sh (sección [7]). Manual: python3 -I test_gasto_proxy.py
 """
-import json, os, subprocess, sys, tempfile, threading, time, unittest, urllib.request
+import json, os, socket, subprocess, sys, tempfile, threading, time, unittest, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+socket.getfqdn = lambda nombre="": nombre or "localhost"      # el servidor de mentira pregunta el nombre de la máquina al abrirse: en las Mac de GitHub tarda 35 segundos
+# el programa se abre igual que siempre, con esa sola pregunta contestada de antemano
+ABRIR = "import runpy, socket, sys; socket.getfqdn = lambda n='': n or 'localhost'; runpy.run_path(sys.argv.pop(1), run_name='__main__')"
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROXY = os.path.join(AQUI, "..", "perplexity-gasto-proxy.py")
@@ -53,7 +57,7 @@ class Prueba(unittest.TestCase):
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.tmp = tempfile.mkdtemp()
         env = dict(os.environ, PERPLEXITY_PRUEBA="1", CEREBRO_HOME=self.tmp, PERPLEXITY_UPSTREAM="127.0.0.1:%d" % self.srv.server_address[1], PERPLEXITY_UPSTREAM_PLANO="1")
-        self.p = subprocess.Popen([sys.executable, "-I", PROXY, "--pid", str(os.getpid())], stdout=subprocess.PIPE, text=True, env=env)
+        self.p = subprocess.Popen([sys.executable, "-I", "-c", ABRIR, PROXY, "--pid", str(os.getpid())], stdout=subprocess.PIPE, text=True, env=env)
         self.puerto = int(self.p.stdout.readline().split()[1])
 
     def tearDown(self):

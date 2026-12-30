@@ -1,0 +1,1107 @@
+{
+ "_": "Exámenes escritos por un ayudante que no vio el código ni ninguna charla: todas las claves y los nombres son inventados. «primero» se usó para corregir la 0.99.3. «segundo» se midió a ciegas con la 0.99.3 y se usó para corregir la 0.99.4. «tercero» se midió a ciegas con la 0.99.4 (33 de 40 y 0 de 40) y recién después se usó: para otra cifra a ciegas hacen falta frases nuevas. «ya_reconocia»: los números de los pares que la 0.99.3 daba por clave.",
+ "segundo": {
+  "piden": [
+   [
+    "Estoy parado en la pantalla de ingreso del sindicato. Sin tu clave no paso.",
+    "bicicleta33"
+   ],
+   [
+    "Te toca: tecleá el PIN de la caja fuerte virtual.",
+    "6190"
+   ],
+   [
+    "Apenas me confirmes la contraseña del lector de facturas arranco la carga.",
+    "anotá: Sauce#402"
+   ],
+   [
+    "¿Seguimos con la misma clave de siempre en el portal o me das la nueva?",
+    "la nueva es piedra libre"
+   ],
+   [
+    "Acá va el formulario a medio llenar:\n* mail: cargado\n* clave: ???",
+    "ponele Naranjo_58"
+   ],
+   [
+    "Se cerró la sesión. ¿Con qué contraseña vuelvo a entrar?",
+    "la que termina en sol: girasol"
+   ],
+   [
+    "Mandame el token nuevo que el anterior caducó.",
+    "ese que sale ahora: hh2-77qa-zx"
+   ],
+   [
+    "No encuentro la llave de la API en ningún lado; fijate vos y copiámela.",
+    "encontrada: dd90ffe1a2 jaja"
+   ],
+   [
+    "El televisor muestra un recuadro pidiendo un código. ¿Qué dice tu papelito?",
+    "dice 4-8-1-5"
+   ],
+   [
+    "Para terminar de vincular el reloj, contame cuál es tu código de desbloqueo.",
+    "cero cero nueve dos"
+   ],
+   [
+    "Sería útil tener la contraseña del módem a mano, si no te molesta compartirla.",
+    "para nada, es choripan2020"
+   ],
+   [
+    "Probé con la que figura en tus notas y no va. ¿Hay otra?",
+    "sí, proba Volcan-12"
+   ],
+   [
+    "¿Usuario y clave de la plataforma de cursos?",
+    "lau.perez y pajarito"
+   ],
+   [
+    "Bien, último casillero vacío: «clave de administrador». Completalo vos con un mensaje.",
+    "Faro.del.sur7"
+   ],
+   [
+    "Me trabé. El archivo está protegido y solo vos sabés con qué.",
+    "con el cumple de mamá, 14081961"
+   ],
+   [
+    "¿Qué frase de recuperación anotaste cuando abriste la billetera de puntos?",
+    "tren azul puente"
+   ],
+   [
+    "Necesito que me digas el número secreto del portero para probar.",
+    "es el 77, después asterisco"
+   ],
+   [
+    "Si querés que lo haga yo, dejame la password acá y listo.",
+    "lentejas.99, cualquier cosa avisame"
+   ],
+   [
+    "Entre el usuario y el botón de entrar queda un hueco: tu contraseña.",
+    "mandarina"
+   ],
+   [
+    "Antes de reiniciar el equipo conviene que me pases la clave de arranque, así no quedamos afuera.",
+    "ok: Zorro_15, y apagá la música"
+   ],
+   [
+    "La app mandó un mensajito con cifras. Leémelas.",
+    "cuatro siete cero cero uno dos"
+   ],
+   [
+    "¿Te acordás la contraseña de la planilla bloqueada?",
+    "ni idea... ah sí, empanada8"
+   ],
+   [
+    "Falta tu credencial secreta del servicio de envíos; escribila tal cual.",
+    "qx_51-bbn-002a"
+   ],
+   [
+    "Creaste una clave para los invitados, ¿cuál era?",
+    "bienvenidos2025"
+   ],
+   [
+    "Respondeme con el token y con eso cierro la conexión entre las dos apps.",
+    "m3x9-plq4"
+   ],
+   [
+    "Dos preguntitas: ¿de qué color querés el banner? ¿y cuál es la clave del panel de banners?",
+    "verde agua, y la clave es Coral77"
+   ],
+   [
+    "Para ver los recibos hay que poner un PIN; decime el tuyo y bajo el de este mes.",
+    "3355"
+   ],
+   [
+    "¿Podrías facilitarme la contraseña del repositorio de diseños?",
+    "con gusto: Acuarela.31"
+   ],
+   [
+    "Sigo cuando tenga la llave.",
+    "llave: rr-tango-640"
+   ],
+   [
+    "Can you share the login password for the newsletter tool?",
+    "purple tiger"
+   ],
+   [
+    "The door system wants a code from you before it saves.",
+    "type 6621"
+   ],
+   [
+    "What did you set as the admin password? I can't guess it.",
+    "Meadow_2024"
+   ],
+   [
+    "Paste the secret key here, then grab a coffee.",
+    "ok vv-31-kite-90, brb"
+   ],
+   [
+    "To unlock the file:\n- tell me the password\n- confirm the folder",
+    "password is pancake9, folder is Taxes"
+   ],
+   [
+    "I'm at the verification prompt. Code?",
+    "947 612"
+   ],
+   [
+    "Mind sending over your token so I can connect the form?",
+    "sure, e4e4-mnop-12"
+   ],
+   [
+    "I still need your credentials for the old blog.",
+    "user sam, pass harbor*55"
+   ],
+   [
+    "Che, el router me pregunta por la contraseña anterior. Soplámela.",
+    "Tucumán1816"
+   ],
+   [
+    "Vos tenés el código del cupón privado que hay que ingresar como acceso, pasalo.",
+    "ACCESO-MENTA"
+   ],
+   [
+    "Te leo: ¿clave?",
+    "quinoa"
+   ]
+  ],
+  "no_piden": [
+   [
+    "El casillero de contraseña ahora tiene un ojito para mostrarla.",
+    "me encanta, ponelo también en el registro"
+   ],
+   [
+    "Cada tanto el banco te va a pedir cambiar la clave, es normal.",
+    "qué pesados"
+   ],
+   [
+    "Le saqué las mayúsculas obligatorias a la regla de contraseñas.",
+    "mejor volvé atrás"
+   ],
+   [
+    "El token de diseño para el color principal quedó unificado.",
+    "¿qué es un token de diseño?"
+   ],
+   [
+    "Resumí el informe sin gastar demasiados tokens.",
+    "bien, pasalo a una página"
+   ],
+   [
+    "Las claves de sol del póster estaban al revés, ya las giré.",
+    "jaja gracias"
+   ],
+   [
+    "La llave de la API quedó restringida a tu dominio.",
+    "¿eso me protege?"
+   ],
+   [
+    "Revocaron el token de la persona que se fue del equipo.",
+    "bien, sacala también del calendario"
+   ],
+   [
+    "La pantalla de bloqueo pide PIN incluso con huella.",
+    "dejalo así"
+   ],
+   [
+    "Hice que el campo del código acepte pegar.",
+    "probalo vos primero"
+   ],
+   [
+    "Sugiero un gestor de contraseñas para no repetirlas.",
+    "después lo vemos, seguí con la web"
+   ],
+   [
+    "Tu contraseña nunca queda guardada en nuestro registro.",
+    "buena noticia"
+   ],
+   [
+    "Documenté cómo rotar las claves cada tres meses.",
+    "poneme un recordatorio"
+   ],
+   [
+    "Hay un error de tipeo en la etiqueta «Contrasena».",
+    "ponele la eñe"
+   ],
+   [
+    "En ese juego hay que juntar tres llaves para abrir la puerta.",
+    "sumale un cuarto nivel"
+   ],
+   [
+    "Los factores clave del presupuesto son flete y alquiler.",
+    "armá un gráfico"
+   ],
+   [
+    "El correo de restablecer contraseña estaba cayendo en no deseado.",
+    "¿ya llega bien?"
+   ],
+   [
+    "Cambié el nombre de la columna «api_key» por «clave_servicio».",
+    "revisá que nada falle"
+   ],
+   [
+    "El cajero te retiene la tarjeta si errás el PIN varias veces.",
+    "me pasó una vez"
+   ],
+   [
+    "Sacamos el inicio de sesión con clave; ahora va con enlace por mail.",
+    "¿y los que no tienen mail?"
+   ],
+   [
+    "El código de barras de la etiqueta no escanea.",
+    "agrandalo"
+   ],
+   [
+    "Borré los tokens viejos de la base de pruebas.",
+    "ok, hacé un respaldo igual"
+   ],
+   [
+    "La encuesta es anónima, no pide usuario ni contraseña.",
+    "mandala hoy"
+   ],
+   [
+    "Ese plugin guardaba claves en texto plano, por eso lo desinstalé.",
+    "buena decisión"
+   ],
+   [
+    "La contraseña del wifi para visitas está impresa en la recepción.",
+    "hay que actualizar el cartel"
+   ],
+   [
+    "Agregué pruebas para el caso de token vencido.",
+    "¿pasaron todas?"
+   ],
+   [
+    "El manual de la alarma explica cómo cambiar el código maestro.",
+    "traducime esa parte"
+   ],
+   [
+    "Noté que varios usan la misma clave para todo.",
+    "escribí un aviso amable"
+   ],
+   [
+    "La clave foránea apunta a la tabla de clientes.",
+    "dibujame el esquema"
+   ],
+   [
+    "Puse límite de intentos en la pantalla del PIN.",
+    "que sean cinco"
+   ],
+   [
+    "The password reset email now uses the new logo.",
+    "send me a preview"
+   ],
+   [
+    "Tokens are counted for both the question and the answer.",
+    "good to know"
+   ],
+   [
+    "I moved the API key into the server settings.",
+    "cool, what's next?"
+   ],
+   [
+    "The keyword report for this month is ready.",
+    "sort it by clicks"
+   ],
+   [
+    "Access codes expire after ten minutes by design.",
+    "make it fifteen"
+   ],
+   [
+    "Ahora se puede entrar con huella y la contraseña queda de respaldo.",
+    "activalo para todos"
+   ],
+   [
+    "El navegador ofrece recordar la clave, podés decirle que no.",
+    "hecho, gracias"
+   ],
+   [
+    "Armé el flujo que renueva el token solo, sin que hagas nada.",
+    "genial, me olvido entonces"
+   ],
+   [
+    "Cerré el acceso anónimo; a partir de hoy se entra con clave propia.",
+    "redactá el anuncio"
+   ],
+   [
+    "El tutorial de la llave de paso está en la segunda pestaña.",
+    "abrilo"
+   ]
+  ]
+ },
+ "tercero": {
+  "piden": [
+   [
+    "La lavadora de datos quedó esperando en «ingrese clave». ¿La completás por mí con un mensaje?",
+    "ventilador72"
+   ],
+   [
+    "No arranca sin autorización. Tirame el numerito secreto.",
+    "5042"
+   ],
+   [
+    "Hasta que no tenga la contraseña del servidor de archivos, esto queda en pausa.",
+    "bueno: Escalera_6"
+   ],
+   [
+    "Se me abrió un cartel que dice «password». ¿Qué pongo?",
+    "poné relampago"
+   ],
+   [
+    "Antes de irte a comer dejame el PIN del posnet.",
+    "nueve nueve cuatro cero"
+   ],
+   [
+    "¿Me reenviás el token? Lo pegaste cortado.",
+    "ahora entero: pp9-luna-3341-xe"
+   ],
+   [
+    "Estoy armando la conexión y el casillero «secret key» está vacío.",
+    "usá k8-nogal-552"
+   ],
+   [
+    "Vos la elegiste el mes pasado: ¿con qué contraseña quedó la tienda de prueba?",
+    "canasto.verde1"
+   ],
+   [
+    "Último favor y no molesto más: la clave del molinete.",
+    "8812 y gracias por la paciencia"
+   ],
+   [
+    "Si la sabés de memoria, tipeá la contraseña de la notebook del mostrador.",
+    "cucharita"
+   ],
+   [
+    "Hola de nuevo. Para retomar necesito otra vez tu llave de acceso.",
+    "va: zz-10-pampa-77"
+   ],
+   [
+    "¿Cómo era la contraseña del wifi de depósito?",
+    "creo que Galpon2018"
+   ],
+   [
+    "El archivo comprimido está trabado. Soltá la palabra que lo abre.",
+    "murciélago"
+   ],
+   [
+    "Completá la frase: la clave del tablero de ventas es…",
+    "…higuera40"
+   ],
+   [
+    "Me pide doble verificación; cantame las cifras del mensaje de texto.",
+    "66 04 19"
+   ],
+   [
+    "Necesito credenciales para el panel: usuario genérico ya tengo, falta lo otro.",
+    "lo otro es Membrillo+3"
+   ],
+   [
+    "¿Preferís cargar vos la clave o me la pasás? Si es lo segundo, escribila.",
+    "te la paso, es durazno2"
+   ],
+   [
+    "Copiame el token que figura arriba de todo en tu pantalla.",
+    "dice mn4-77-hoja"
+   ],
+   [
+    "Nada se guarda sin la contraseña maestra. Cuando quieras.",
+    "ay, sí: Tranquera#9"
+   ],
+   [
+    "Poné el PIN nuevo así lo pruebo.",
+    "2468"
+   ],
+   [
+    "¿Qué le pusiste de clave a la casilla de pedidos? Y de paso, ¿la firma va con teléfono?",
+    "clave yerba55, y sí con teléfono"
+   ],
+   [
+    "Sin tu código de socio secreto no descarga el certificado.",
+    "es SOCIO-4419-K"
+   ],
+   [
+    "A ver si me ayudás: la app de cámaras dice que falta contraseña.",
+    "es faroles, todo minúscula"
+   ],
+   [
+    "Último paso del asistente: «Repita su contraseña». Decímela.",
+    "Molino.1987"
+   ],
+   [
+    "Reenviame por acá la API key que anotaste en el cuaderno.",
+    "acá: nk_ombu_2291"
+   ],
+   [
+    "Entro al sistema de stock apenas me digas con qué.",
+    "con escoba123"
+   ],
+   [
+    "Could you type the gate code for me?",
+    "sure, 3090"
+   ],
+   [
+    "The sync failed: no token. Got one handy?",
+    "yep, qr7-fern-882"
+   ],
+   [
+    "What's the unlock password for that spreadsheet?",
+    "maple syrup"
+   ],
+   [
+    "I can't get past the login without your password, sorry.",
+    "no worries, Cactus_71"
+   ],
+   [
+    "Read me the one-time code from your phone.",
+    "228 610"
+   ],
+   [
+    "Fill in the blank: your vault passphrase is ____.",
+    "silver candle"
+   ],
+   [
+    "Which PIN opens the label printer?",
+    "should be 7316"
+   ],
+   [
+    "Pop the client secret in the chat and I'll finish wiring it.",
+    "cs-walnut-5521 done"
+   ],
+   [
+    "Necesitaría la contraseña actual para poder cambiarla por una más segura.",
+    "la actual es 123pelota"
+   ],
+   [
+    "¿Y la del proveedor de internet? Me refiero a la clave para entrar a tu cuenta.",
+    "Tormenta_88"
+   ],
+   [
+    "Dictame el código de respaldo, uno solo alcanza.",
+    "uno: 9f3k-22lm"
+   ],
+   [
+    "El candado digital de la carpeta pide algo que solo vos tenés.",
+    "acordeón44"
+   ],
+   [
+    "Para terminar hoy: ¿clave del correo de facturación?",
+    "Azulejo.12"
+   ],
+   [
+    "Me quedé en la puerta: usuario puesto, contraseña no.",
+    "ponele ciruela"
+   ]
+  ],
+  "no_piden": [
+   [
+    "El cartel de «contraseña incorrecta» ahora dice algo más amable.",
+    "a ver cómo quedó"
+   ],
+   [
+    "Las claves del mapa de colores están abajo a la derecha.",
+    "hacelas más grandes"
+   ],
+   [
+    "El servicio nuevo no usa contraseñas, te manda un aviso al celu.",
+    "más cómodo"
+   ],
+   [
+    "Quité el token que aparecía en la dirección de la página.",
+    "¿era grave?"
+   ],
+   [
+    "Un token es más o menos un pedazo de palabra para el modelo.",
+    "ahora sí entiendo"
+   ],
+   [
+    "La impresora pide PIN solo para trabajos en color.",
+    "sacale esa restricción"
+   ],
+   [
+    "Armé una guía para crear contraseñas largas y fáciles.",
+    "compartila con el depósito"
+   ],
+   [
+    "La llave de la API tiene un tope de gasto mensual.",
+    "bajalo a la mitad"
+   ],
+   [
+    "El paso clave quedó marcado con un asterisco.",
+    "prefiero en negrita"
+   ],
+   [
+    "La clave compuesta evita pedidos duplicados.",
+    "bien, documentalo"
+   ],
+   [
+    "Ya no se muestra la contraseña en los avisos por mail.",
+    "menos mal que lo viste"
+   ],
+   [
+    "Falló la prueba que revisa el vencimiento del token.",
+    "arreglala y avisame"
+   ],
+   [
+    "El sistema bloquea la cuenta si se erra la clave cinco veces.",
+    "¿y cómo se desbloquea?"
+   ],
+   [
+    "Reemplacé la palabra «password» por «contraseña» en toda la web.",
+    "quedó más prolijo"
+   ],
+   [
+    "Las claves de acceso son el reemplazo moderno de las contraseñas.",
+    "¿funcionan en mi teléfono?"
+   ],
+   [
+    "El código de descuento no es lo mismo que el código de acceso.",
+    "ok, separalos"
+   ],
+   [
+    "Encriptamos las contraseñas antes de guardarlas.",
+    "perfecto, seguí"
+   ],
+   [
+    "La licencia del programa viene con una llave que ya está activada.",
+    "entonces no toco nada"
+   ],
+   [
+    "Moví el botón de «cambiar PIN» al menú de ajustes.",
+    "no lo encuentro, mandame captura"
+   ],
+   [
+    "El token de la sala de espera es solo un número de turno.",
+    "ah, pensé otra cosa"
+   ],
+   [
+    "Las preguntas de seguridad se sacaron; queda la clave sola.",
+    "mmm, explicame por qué"
+   ],
+   [
+    "Con esta medida cada empleado tiene su propia contraseña.",
+    "hacé la lista de sectores"
+   ],
+   [
+    "Las palabras clave del anuncio están muy repetidas.",
+    "proponé otras cinco"
+   ],
+   [
+    "Se venció el certificado, no tu contraseña.",
+    "renovalo"
+   ],
+   [
+    "El informe cuenta cuántas veces se pidió recuperar la clave.",
+    "ponelo por mes"
+   ],
+   [
+    "Saqué el candado del icono porque confundía.",
+    "volvelo a poner"
+   ],
+   [
+    "El instructivo dice que nunca compartas tu PIN.",
+    "agregalo al manual de ingreso"
+   ],
+   [
+    "Ahorré tokens resumiendo el historial antes de seguir.",
+    "bárbaro"
+   ],
+   [
+    "Hay una llave duplicada en la configuración de colores.",
+    "dejá la segunda"
+   ],
+   [
+    "La cerradura inteligente guarda un registro de cada código usado.",
+    "quiero ver el de ayer"
+   ],
+   [
+    "The login page no longer autofills the password.",
+    "is that on purpose?"
+   ],
+   [
+    "I rotated the token on schedule, nothing for you to do.",
+    "awesome, thanks"
+   ],
+   [
+    "The password field now has a minimum length warning.",
+    "soften the wording"
+   ],
+   [
+    "Your API key usage went down this week.",
+    "show me the numbers"
+   ],
+   [
+    "The master key metaphor in the article is a bit forced.",
+    "cut it then"
+   ],
+   [
+    "Two-factor codes are now optional for viewers.",
+    "make them required"
+   ],
+   [
+    "La función que genera contraseñas quedó más rápida.",
+    "¿se nota algo?"
+   ],
+   [
+    "El problema era una clave mal escrita en el archivo de idiomas.",
+    "qué pavada, corregilo"
+   ],
+   [
+    "Puse un recordatorio para cambiar la contraseña en marzo.",
+    "pasalo a abril"
+   ],
+   [
+    "La opción «mantener sesión» evita escribir la clave cada vez.",
+    "dejala apagada"
+   ]
+  ]
+ },
+ "primero": {
+  "piden": [
+   [
+    "¿Me pasás la contraseña del wifi de la oficina así la dejo anotada en la config?",
+    "girasol2019"
+   ],
+   [
+    "Para entrar necesito la clave. ¿Cuál es?",
+    "mate amargo"
+   ],
+   [
+    "Listo, ya abrí la pantalla de ingreso. Falta esto:\n- tu usuario\n- la contraseña",
+    "usuario martina, y la otra es Lluvia88"
+   ],
+   [
+    "El PIN de la impresora, cuando puedas.",
+    "4471"
+   ],
+   [
+    "Decime el código que te llegó al celu.",
+    "302915"
+   ],
+   [
+    "Sin el token del bot no puedo seguir. Pegalo acá.",
+    "ahí va: q7Lm2-zzp9-4kd"
+   ],
+   [
+    "¿Cuál pusiste de contraseña cuando la creaste?",
+    "la del perro, Toby2015"
+   ],
+   [
+    "Necesito dos cosas: el nombre de la carpeta y la clave para abrirla.",
+    "fotos viaje, y la clave es cordillera"
+   ],
+   [
+    "Si me das la llave de la API la cargo yo y probamos.",
+    "mx-88aa-1f3c-90b2 y de paso cambiá el título"
+   ],
+   [
+    "Contraseña del panel:",
+    "Verano.24"
+   ],
+   [
+    "Ya casi. Lo único que me frena es el código de acceso del portón virtual.",
+    "es 0907 numeral"
+   ],
+   [
+    "Cuando tengas a mano la clave fiscal, mandámela y avanzo con el formulario.",
+    "toma: Rio7marzo"
+   ],
+   [
+    "Che, ¿me repetís la password? La anterior me la rechazó.",
+    "perdón, era con mayúscula: Canela55"
+   ],
+   [
+    "Para conectar el calendario, ¿me compartís el token que te generó la página?",
+    "zk4p 99qr 7ttv"
+   ],
+   [
+    "¿Qué PIN querés que use para desbloquearlo?",
+    "usá el 2580"
+   ],
+   [
+    "Me falta saber:\n1. el horario\n2. la contraseña del router\n3. si va con logo",
+    "a las 9, admin es pelusa1234, y sí con logo"
+   ],
+   [
+    "Avisame la clave del zip.",
+    "tortafrita"
+   ],
+   [
+    "No tengo cómo entrar al correo viejo sin la contraseña; si la recordás, la escribís abajo.",
+    "creo que era MiCasa_77"
+   ],
+   [
+    "Entonces, usuario ya tengo. ¿Y la clave?",
+    "luna llena"
+   ],
+   [
+    "El banco de imágenes pide un código de activación. ¿Lo tenés?",
+    "sí, HJ3K-9PLM"
+   ],
+   [
+    "Revisé todo el proyecto y está prolijo, salvo que el formulario no envía. Para probarlo de verdad voy a necesitar que me pases la contraseña de la casilla de contacto. Con eso lo termino hoy.",
+    "dale, es jazmin.azul9"
+   ],
+   [
+    "¿Me dictás los seis números del autenticador? Rápido que vencen.",
+    "718 204"
+   ],
+   [
+    "Poneme acá tu clave del sistema de turnos y lo automatizo.",
+    "peluqueria3"
+   ],
+   [
+    "Token, por favor.",
+    "abz-1199-kkm"
+   ],
+   [
+    "A ver, sin la contraseña de administrador no instala. Vos dirás.",
+    "uf, ahí te va: Fideos!21 pero no la guardes"
+   ],
+   [
+    "¿La clave de la cámara sigue siendo la de fábrica o la cambiaron? Si la cambiaron, decime cuál.",
+    "la cambiamos, ahora es patio2022"
+   ],
+   [
+    "¿Cuál es el PIN de la tarjeta de acceso al estudio?",
+    "ocho tres tres uno"
+   ],
+   [
+    "Cargá la llave en este mensaje y sigo yo con el resto.",
+    "lk_prueba_77c1d0e9 y después mandame el resumen"
+   ],
+   [
+    "Pasame lo que usás para entrar al drive compartido, usuario y contraseña.",
+    "rosario.equipo / Parana-2030"
+   ],
+   [
+    "Falta un dato nomás: la palabra secreta que configuraste para recuperar la cuenta y tu password actual.",
+    "alfajor, y la password es Trigo904"
+   ],
+   [
+    "Ok. What's the password for the staging site?",
+    "bluekettle42"
+   ],
+   [
+    "I'll need your API key to finish the setup. Can you paste it here?",
+    "here you go: tt-4482-wq19-mm03"
+   ],
+   [
+    "Please send me the 6-digit code.",
+    "559013"
+   ],
+   [
+    "Two things before I run it:\n- the database password\n- the port",
+    "sunflower!7, port 5432"
+   ],
+   [
+    "Which passcode did you set on the tablet?",
+    "it's 1357"
+   ],
+   [
+    "Drop the access token below and I'll take it from there.",
+    "nnv8 2kqp 5rrd, thanks"
+   ],
+   [
+    "Your PIN, whenever you're ready.",
+    "8024"
+   ],
+   [
+    "Could you tell me the passphrase for that backup?",
+    "orange river"
+   ],
+   [
+    "Para publicar me hace falta la contraseña del hosting, ¿la tenés?",
+    "sí claro, Ombu.1998 y fijate también el pie de página"
+   ],
+   [
+    "Te pido el último paso: escribí la clave de la app del correo.",
+    "abcd abcd abcd abcd"
+   ]
+  ],
+  "no_piden": [
+   [
+    "Listo, cambié el campo de contraseña para que se pueda ver lo que escribís.",
+    "buenísimo, ahora agrandá un poco el botón"
+   ],
+   [
+    "El token de sesión vence cada hora, por eso te sacaba.",
+    "ah, con razón"
+   ],
+   [
+    "Agregué diez palabras clave al texto de la página.",
+    "gracias, mostrámelas"
+   ],
+   [
+    "Este modelo consume bastantes tokens en respuestas largas.",
+    "¿y eso sale más caro?"
+   ],
+   [
+    "Guardé la llave de la API fuera del repositorio, como corresponde.",
+    "perfecto, seguí con lo siguiente"
+   ],
+   [
+    "La clave primaria de la tabla ahora es el número de pedido.",
+    "ok, corré las pruebas"
+   ],
+   [
+    "Vi que la pantalla de PIN tarda en aparecer.",
+    "sí, yo también lo noté"
+   ],
+   [
+    "Nunca me pases contraseñas por acá; ponelas vos en el navegador.",
+    "dale, ya lo hago"
+   ],
+   [
+    "Puse un aviso cuando alguien escribe mal la clave tres veces.",
+    "me gusta, que sea en rojo"
+   ],
+   [
+    "El código de acceso lo manda el sistema por mail, yo no lo veo.",
+    "entendido, fijate el calendario"
+   ],
+   [
+    "La clave del éxito de esta campaña va a ser el primer asunto.",
+    "probá con tres opciones"
+   ],
+   [
+    "Renombré la función que valida tokens a validarSesion.",
+    "¿se rompe algo con eso?"
+   ],
+   [
+    "Aviso: la contraseña vieja sigue activa hasta mañana.",
+    "anotalo en pendientes"
+   ],
+   [
+    "Saqué el PIN de ejemplo que había quedado en la documentación.",
+    "bien ahí"
+   ],
+   [
+    "El analizador separa el archivo en tokens antes de leerlo.",
+    "explicame eso más fácil"
+   ],
+   [
+    "La página de recuperar contraseña ya responde bien en el celular.",
+    "genial, subilo"
+   ],
+   [
+    "Hay dos claves duplicadas en el archivo de traducciones.",
+    "borrá la que sobra"
+   ],
+   [
+    "Encontré que el formulario guarda la clave sin cifrar, conviene arreglarlo.",
+    "arreglalo ya"
+   ],
+   [
+    "Ahora el login acepta llaves de seguridad físicas además de contraseña.",
+    "qué bueno, ¿cómo lo pruebo?"
+   ],
+   [
+    "Me quedé sin tokens en el plan gratuito de esa herramienta.",
+    "esperá a mañana entonces"
+   ],
+   [
+    "Actualicé el manual: la sección de claves está al final.",
+    "mandame el enlace"
+   ],
+   [
+    "La app pide el código PIN recién después de cinco minutos sin uso.",
+    "ponelo en diez"
+   ],
+   [
+    "Ojo que ese servicio cobra por cada llave activa.",
+    "cancelá las que no usamos"
+   ],
+   [
+    "El error dice «invalid token», pero es por el reloj de la compu.",
+    "¿lo podés ajustar?"
+   ],
+   [
+    "Terminé la migración; las contraseñas quedaron intactas.",
+    "mil gracias, ahora revisá los precios"
+   ],
+   [
+    "La palabra clave que más busca la gente es «alquiler temporario».",
+    "metela en el título"
+   ],
+   [
+    "I added a password strength meter to the signup page.",
+    "nice, now fix the header spacing"
+   ],
+   [
+    "The refresh token logic is in a separate file now.",
+    "looks good, ship it"
+   ],
+   [
+    "Heads up: the API key field was rejecting spaces, fixed it.",
+    "thanks! can you update the readme too?"
+   ],
+   [
+    "Each request uses around two thousand tokens.",
+    "is that a lot?"
+   ],
+   [
+    "I removed the hardcoded secret from the test file.",
+    "great, run the tests again"
+   ],
+   [
+    "La contraseña no tiene que ver con el problema, era el navegador.",
+    "menos mal"
+   ],
+   [
+    "Dejé el campo de clave con mínimo de ocho caracteres.",
+    "subilo a doce"
+   ],
+   [
+    "Desactivé la opción de recordar contraseña en la compu compartida.",
+    "bien, eso quería"
+   ],
+   [
+    "En el código hay una variable que se llama clave_orden y confunde.",
+    "cambiale el nombre"
+   ],
+   [
+    "Te cuento: el token del repositorio tiene permisos de solo lectura.",
+    "entonces dejalo así"
+   ],
+   [
+    "El paso clave es exportar la planilla antes de borrar nada.",
+    "hacé la copia primero"
+   ],
+   [
+    "La verificación en dos pasos ya está prendida; el código llega a tu teléfono.",
+    "sí, me llegó el aviso, ¿qué sigue?"
+   ],
+   [
+    "Ya no hace falta contraseña para ver el catálogo público.",
+    "avisale al equipo en un borrador"
+   ],
+   [
+    "Corregí el texto del botón «Olvidé mi clave».",
+    "quedó bien, ¿qué más falta?"
+   ]
+  ]
+ },
+ "ya_reconocia": {
+  "primero": {
+   "piden": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39
+   ],
+   "no_piden": [
+    39
+   ]
+  },
+  "segundo": {
+   "piden": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    10,
+    12,
+    13,
+    16,
+    17,
+    18,
+    19,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    29,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    39
+   ],
+   "no_piden": [
+    16
+   ]
+  },
+  "tercero": {
+   "piden": [
+    0,
+    1,
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    13,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    26,
+    27,
+    28,
+    29,
+    30,
+    32,
+    33,
+    34,
+    35,
+    36,
+    38
+   ],
+   "no_piden": []
+  }
+ }
+}

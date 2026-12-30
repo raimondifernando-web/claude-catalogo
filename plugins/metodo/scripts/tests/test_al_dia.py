@@ -14,7 +14,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -276,6 +278,78 @@ class AlDiaAjustesL5(unittest.TestCase):
             self.assertNotIn("AVISO:", out2)
             self.assertEqual(len(list(real.parent.glob("settings.json.antes-al-dia-*"))), 1)
 
+    def test_conectores_repetidos_se_frenan_y_se_sueltan(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); cc = d / "cc"
+            destino = cc / "plugins/cache/claude-catalogo/metodo/9.9.9/scripts"; destino.mkdir(parents=True)
+            shutil.copy(Path(__file__).resolve().parents[1] / "conectores_repetidos.py", destino)
+            s = cc / "settings.json"
+            s.write_text(json.dumps({"deniedMcpServers": [{"serverName": "otro"}], "nota": "ñandú"}))
+
+            reloj = [time.time() - 5000]
+
+            def sesiones(n, *conectores):               # se suman a las anteriores, como en la vida real
+                (cc / "projects/p").mkdir(parents=True, exist_ok=True)
+                for i in range(n):
+                    reloj[0] += 1
+                    ruta = cc / ("projects/p/%d.jsonl" % reloj[0])
+                    ruta.write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
+                        "mcp__%s__%s" % (c, f) for c in conectores for f in ("search_files", "read_file", "create_file")]}}) + "\n")
+                    os.utime(ruta, (reloj[0], reloj[0]))
+
+            def correr():
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(cc)}):
+                    os.environ.pop("CONECTORES_REPETIDOS_OFF", None)
+                    return self.correr(d, "%s CC=%s" % (s, cc))
+
+            def frenados():
+                return [e["serverName"] for e in json.loads(s.read_text()).get("deniedMcpServers", [])]
+            paquete, cuenta, drive = "plugin_small-business_google-drive", "claude_ai_Google_Drive", "plugin:small-business:google-drive"
+            sesiones(6, paquete)                        # tiene solo el del paquete: no se toca
+            correr(); self.assertEqual(frenados(), ["otro"])
+            sesiones(6, paquete, cuenta)                # los dos andando: se frena el del paquete
+            out = correr(); self.assertEqual(frenados(), ["otro", drive])
+            self.assertIn("AVISO:acomodé conectores repetidos", out)
+            self.assertEqual(json.loads(s.read_text())["nota"], "ñandú")
+            self.assertNotIn("conectores repetidos", correr())      # segunda corrida: nada
+            sesiones(3, "otra_cosa")                    # pocas sesiones: todavía no se da por desconectado
+            correr(); self.assertIn(drive, frenados())
+            sesiones(2, "otra_cosa")                    # cinco sin verlo, aunque haya viejas con los dos: vuelve el del paquete
+            correr(); self.assertEqual(frenados(), ["otro"])
+            sesiones(6, paquete, cuenta)
+            correr(); self.assertIn(drive, frenados())
+            s.write_text(json.dumps(dict(json.loads(s.read_text()), deniedMcpServers=[])))   # la persona lo sacó a mano: se respeta
+            correr(); self.assertEqual(frenados(), [])
+            s.write_text(json.dumps(dict(json.loads(s.read_text()), deniedMcpServers=[{"serverName": drive}])))   # y lo puso ella
+            sesiones(6, "otra_cosa")
+            correr(); self.assertEqual(frenados(), [drive])         # ese freno es suyo: no se suelta
+
+    def test_conectores_repetidos_con_estado_roto_o_apagado_no_tocan_nada(self):
+        cr = Path(__file__).resolve().parents[1] / "conectores_repetidos.py"
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); (d / "vigia").mkdir(); (d / "projects/p").mkdir(parents=True)
+            s = d / "settings.json"; s.write_text("{}")
+            (d / "projects/p/a.jsonl").write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
+                "mcp__%s__%s" % (c, f) for c in ("plugin_healthcare_PubMed", "claude_ai_PubMed") for f in ("search_articles", "get_full_text")]}}) + "\n")
+
+            def pedir(**env):
+                return subprocess.run([sys.executable, str(cr), "--cambios", str(s)], capture_output=True, text=True, timeout=60,
+                                      env=dict(os.environ, CLAUDE_CONFIG_DIR=str(d), **env)).stdout.split()
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), ["+plugin:healthcare:PubMed"])
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="1"), [])
+            for roto in ("[1, {}", '["x"]', '{"plugin:pubmed:PubMed": 3}'):
+                (d / "vigia/conectores-frenados.json").write_text(roto)
+                self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), ["+plugin:healthcare:PubMed"])
+            estado = d / "vigia/conectores-frenados.json"
+            estado.write_text('{"plugin:healthcare:PubMed": "puesto"}')
+            s.write_text("{a medio escribir")               # no se lee: no cuenta como que la persona sacó el freno
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), [])
+            self.assertIn('"puesto"', estado.read_text())
+            s.write_text('{"deniedMcpServers": "raro"}')
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), [])
+            r = subprocess.run([sys.executable, str(cr), "--aplicar", str(s), "+plugin:otro:ajeno"], timeout=60)
+            self.assertEqual((r.returncode, s.read_text()), (1, '{"deniedMcpServers": "raro"}'))
+
     def test_archivo_roto_no_se_reemplaza(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -455,7 +529,7 @@ chmod +x "$P/bin/codex" """ % self.d)
         (self.local / "codex").symlink_to(self.npmg / "bin" / "codex")
 
     def correr(self, **extra):
-        guion = ("set -u\nf() {\n  local avisos=() falta=() HOME=%s NPMG=%s x\n%s\n"
+        guion = ("set -u\nf() {\n  local avisos=() falta=() AYV='pedile a Claude que lo revise' HOME=%s NPMG=%s x\n%s\n"
                  "  for x in ${falta[@]+\"${falta[@]}\"}; do echo \"FALTA:$x\"; done\n}\nf\n") % (self.d, self.npmg, self.BLOQUE)
         env = {**os.environ, "PATH": "%s:%s:/usr/bin:/bin" % (self.local, self.bin), **extra}
         r = subprocess.run(["/bin/bash", "-c", guion], capture_output=True, text=True, timeout=60, env=env)
@@ -562,6 +636,87 @@ class AlDiaAvisaCambios(unittest.TestCase):
         self.assertRegex(TEXTO, r'\|\| ajustar "prendí las herramientas de tareas \(CLAUDE_CODE_ENABLE_TODO_TOOLS=1[^"]*" e_tareas')
         self.assertRegex(TEXTO, r'\|\| ajustar "agregué a tu settings.json el permiso \$AP[^"]*" e_archivar')
         self.assertIn('avisos+=("$1${CAJ:+ (copia de cómo estaba: $CAJ)}")', TEXTO)
+
+
+@unittest.skipIf(os.name == "nt", "al-dia.sh corre solo en Mac")
+class AlDiaPaqueteQueSeSeparo(unittest.TestCase):
+    """rubro-societario salió de rubro-finanzas-legal: quien tenía apagado aquel no lo recibe prendido; el resto sí lo recibe."""
+
+    def correr(self, legal, societario=None, instalado=False, apagados="", autom=1, tenia="rubro-finanzas-legal"):
+        ini = TEXTO.index("# Los que la persona apagó a propósito")
+        bloque = TEXTO[ini:TEXTO.index("lista=$(claude plugin list 2>/dev/null)\nfor p in", TEXTO.index("else claude plugin install", ini))]
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "claude").write_text('#!/bin/bash\nD="$(dirname "$0")"\n[ "$2" = list ] && { cat "$D/lista"; exit 0; }\necho "$2 $3" >> "$D/llamadas"\n')
+            (d / "claude").chmod(0o755)
+            (d / "llamadas").touch()
+            (d / "lista").write_text("  ❯ rubro-finanzas-legal@cat\n" + ("  ❯ rubro-societario@cat\n" if instalado else ""), encoding="utf-8")
+            prendidos = {"rubro-finanzas-legal@cat": legal}
+            if societario is not None:
+                prendidos["rubro-societario@cat"] = societario
+            (d / "settings.json").write_text(json.dumps({"enabledPlugins": prendidos}))
+            guion = ("set -u\nfijo() { return 0; }\nf() {\n  local nuevos=() p lista AUTO=%d AUTO_NUEVOS=1 INSTALADOS='%s' APAGADOS='%s' CAT=cat S='%s'\n"
+                     "  local paquetes=(rubro-finanzas-legal rubro-societario)\n%s\n  echo \"$APAGADOS\"\n}\nf\n") % (autom, tenia, apagados, d / "settings.json", bloque)
+            r = subprocess.run(["/bin/bash", "-c", guion], capture_output=True, text=True, encoding="utf-8",
+                               env={"PATH": "%s:/usr/bin:/bin" % d, "HOME": t, "LANG": "en_US.UTF-8"})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return (d / "llamadas").read_text().splitlines(), r.stdout.split()
+
+    def test_quien_la_tenia_la_recibe_sin_hacer_nada(self):
+        self.assertIn("install rubro-societario@cat", self.correr(True)[0])
+
+    def test_quien_apago_el_paquete_de_origen_no_la_recibe(self):
+        for autom in (0, 1):
+            self.assertNotIn("install rubro-societario@cat", self.correr(False, autom=autom)[0])
+
+    def test_quien_la_apago_antes_de_tenerla_no_la_recibe(self):
+        self.assertNotIn("install rubro-societario@cat", self.correr(True, societario=False)[0])
+
+    def test_quien_la_instalo_aparte_la_conserva_y_se_actualiza(self):
+        self.assertIn("update rubro-societario@cat", self.correr(False, societario=True, instalado=True)[0])
+
+    def test_al_cambiar_de_rama_vuelve_a_quedar_apagada(self):
+        self.assertIn("rubro-societario@cat", self.correr(False, apagados="rubro-finanzas-legal@cat")[1])
+
+    def test_al_cambiar_de_rama_quien_lo_tenia_prendido_lo_conserva(self):
+        llamadas, apagados = self.correr(False, societario=True, apagados="rubro-finanzas-legal@cat", tenia="rubro-finanzas-legal rubro-societario")
+        self.assertIn("install rubro-societario@cat", llamadas)
+        self.assertNotIn("rubro-societario@cat", apagados)
+
+
+@unittest.skipIf(os.name == "nt", "al-dia.sh corre solo en Mac")
+class AlDiaSinNombres(unittest.TestCase):
+    """Los avisos de una falla dicen qué hacer en ESTA computadora: nunca mandan a una persona por su nombre."""
+
+    def aviso(self, buzon="", archivo=False):
+        ini = TEXTO.index('local AYU=')
+        pedazo = TEXTO[ini:TEXTO.index("; fi\n", ini) + len("; fi\n")]
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "metodo").mkdir()
+            if archivo:
+                (Path(d) / "metodo" / "buzon.json").write_text("{}", encoding="utf-8")
+            guion = 'f() { local CC="$1" BUZON="$2"\n' + pedazo + 'printf "%s|%s" "$AYU" "$AYV"; }\nf "$@"'
+            r = subprocess.run(["/bin/bash", "-c", guion, "x", d, buzon], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.split("|")
+
+    def test_sin_buzon_se_le_pide_a_claude(self):
+        # con --buzon pero todavía sin configurar, el buzón no existe: tampoco se manda ahí
+        for caso in (self.aviso(), self.aviso(buzon="alguien/buzon")):
+            for texto in caso:
+                self.assertIn("pedile a claude", texto.lower())
+
+    def test_con_buzon_va_por_el_buzon(self):
+        for texto in self.aviso(archivo=True):
+            self.assertIn("/metodo:buzon", texto)
+
+    def test_ningun_aviso_nombra_a_una_persona(self):
+        for archivo in ("al-dia.sh", "al-dia-auto.sh"):
+            texto = (Path(__file__).resolve().parent.parent / archivo).read_text(encoding="utf-8")
+            self.assertNotRegex(texto, "Fer" + r"(nando)?\b")
+
+    def test_el_aviso_se_define_antes_de_usarse(self):
+        self.assertLess(TEXTO.index("local AYU="), min(TEXTO.index("$AYU"), TEXTO.index("$AYV")))
 
 
 if __name__ == "__main__":

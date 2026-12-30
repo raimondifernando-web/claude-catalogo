@@ -22,15 +22,40 @@ from _bash import BASH, SIN_BASH, escribir_ejecutable, ruta_bash   # Windows: el
 # El Claude de mentira: anota lo que recibió y contesta según FALSO_*.
 FALSO = r'''
 import json, os, sys, time
+def tardar(s):
+    fin = time.time() + float(s)
+    while time.time() < fin:
+        time.sleep(min(0.1, max(0, fin - time.time())))
+        if not os.path.exists(__file__):      # terminó la prueba y borró su carpeta: nada le sobrevive
+            sys.exit(1)
+def anotar(ruta, d):                          # de a uno: en Windows, dos que agregan a la vez se pisan
+    fin = time.time() + 5
+    while True:
+        try:
+            os.close(os.open(ruta + ".candado", os.O_CREAT | os.O_EXCL)); break
+        except OSError:
+            if time.time() > fin: break
+            time.sleep(0.01)
+    with open(ruta, "a", encoding="utf-8") as f:
+        f.write(json.dumps(d) + "\n")
+    try:
+        os.unlink(ruta + ".candado")
+    except OSError:
+        pass
 pedido = sys.stdin.buffer.read().decode("utf-8")
 a = sys.argv
-with open(os.environ["FALSO_LOG"], "a", encoding="utf-8") as f:
-    f.write(json.dumps({"pedido": pedido, "args": a[1:], "off": os.environ.get("PORTERO_OFF"), "cwd": os.getcwd(),
+if open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read().startswith("Repartís trabajo"):      # la otra consulta: test_portero_reparto.py
+    anotar(os.environ["FALSO_LOG"] + ".reparto", {"pedido": pedido, "args": a[1:], "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read()})
+    tardar(os.environ.get("FALSO_R_TARDA", "0"))
+    if os.environ.get("FALSO_R_MODO") == "roto":
+        sys.exit(1)
+    print(json.dumps({"is_error": False, "result": os.environ.get("FALSO_REPARTO", "nada")})); sys.exit(0)
+anotar(os.environ["FALSO_LOG"], {"pedido": pedido, "args": a[1:], "off": os.environ.get("PORTERO_OFF"), "cwd": os.getcwd(),
                         "instruccion": open(a[a.index("--system-prompt-file") + 1], encoding="utf-8").read(),
                         "ajustes": open(a[a.index("--settings") + 1], encoding="utf-8").read(),
-                        "claudecode": os.environ.get("CLAUDECODE")}) + "\n")
+                        "claudecode": os.environ.get("CLAUDECODE")})
 modo = os.environ.get("FALSO_MODO", "bien")
-time.sleep(float(os.environ.get("FALSO_TARDA", "0")))
+tardar(os.environ.get("FALSO_TARDA", "0"))
 if modo == "tropieza" and len(open(os.environ["FALSO_LOG"], encoding="utf-8").read().splitlines()) == 1:
     modo = "sin-sesion"
 if modo == "sin-sesion":
@@ -51,6 +76,17 @@ print(json.dumps({"is_error": False, "result": "Acá va: " + json.dumps({"trabaj
 '''
 
 
+def copia_con_reloj_corto(carpeta):
+    """Los programas con menos espera: lo que importa es el orden, no los segundos. El tope verdadero se prueba acá, en test_tarda_y_el_mensaje_sigue…"""
+    shutil.copytree(SCRIPTS, carpeta, ignore=shutil.ignore_patterns("tests", "__pycache__", "node_modules"))
+    f = carpeta / "portero_elegir.py"
+    s = f.read_text(encoding="utf-8")
+    for a, b in (("ESPERA = 8.0 ", "ESPERA = 5.0 "), ("MINIMO = 5.0 ", "MINIMO = 3.0 "), ("VUELTA = 2.5 ", "VUELTA = 1.5 ")):
+        assert s.count("\n" + a) == 1, a
+        s = s.replace("\n" + a, "\n" + b)
+    f.write_text(s, encoding="utf-8")
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="portero-"))
@@ -64,7 +100,7 @@ class Base(unittest.TestCase):
         self.cwd.mkdir()
         limpio = {k: v for k, v in os.environ.items() if not k.startswith(("PORTERO_", "FALSO_", "CLAUDE_PROJECT_DIR"))}
         self.env = dict(limpio, HOME=str(self.tmp), USERPROFILE=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.cfg), PORTERO_CLAUDE=str(self.falso),
-                        FALSO_LOG=str(self.log), CLAUDECODE="1")
+                        FALSO_LOG=str(self.log), CLAUDECODE="1", PORTERO_REPARTO_OFF="1")
         self.mapa()
 
     def tearDown(self):
@@ -74,7 +110,7 @@ class Base(unittest.TestCase):
         m = {"skills_personales": [{"nombre": "xlsx", "descripcion": "armar planilla excel con formulas y totales"},
                                    {"nombre": "humanizalo", "descripcion": "sacar las marcas de IA de un texto"},
                                    {"nombre": "arrancar", "descripcion": "arrancar la sesión"}],
-             "agentes": [{"nombre": "analista", "descripcion": "tableros y métricas", "herramientas": ["Read", "Skill"]},
+             "agentes": [{"nombre": "analista", "descripcion": "tableros y métricas", "herramientas": ["Read", "Skill", "Write", "Edit", "Bash", "WebSearch"]},
                          {"nombre": "lector", "descripcion": "lee y resume", "herramientas": ["Read"]},
                          {"nombre": "de-otro-proyecto", "descripcion": "x", "raiz": "proyecto:Otro"},
                          {"nombre": "pm-ventas", "descripcion": "jefe de ventas", "es_pm": True}],
@@ -383,7 +419,7 @@ class TestElegidor(Base):
                 if os.name != "nt":
                     self.assertEqual(f.stat().st_mode & 0o077, 0, str(f))
         for fila in self.registro():
-            self.assertLessEqual(set(fila), {"fecha", "sesion", "carpeta", "evento", "piezas", "motivo", "ayudante", "ms"})
+            self.assertLessEqual(set(fila), {"fecha", "sesion", "carpeta", "evento", "piezas", "motivo", "ayudante", "ms", "carga", "intento", "id"})
 
 
 class TestCaido(Base):
@@ -402,13 +438,11 @@ class TestCaido(Base):
         d = json.loads(ruta.read_text()); d["ts"] -= 5; ruta.write_text(json.dumps(d))
 
     def test_tarda_y_el_mensaje_sigue_antes_de_9_segundos(self):
-        lento = {"FALSO_TARDA": "30"}
+        lento = {"FALSO_TARDA": "20"}
         r = self.pedir(env=lento)
         self.assertLess(self.demora, 9.5)
         self.assertIn("tardó", r["systemMessage"])
         self.assert_sigue(r, lento)
-        self.pedir("armame otra planilla distinta para mañana", env=lento)
-        self.assertLess(self.demora, 2, "muerto del todo, los que siguen no esperan")
 
     def test_una_demora_suelta_se_recupera_antes_de_trabajar(self):
         t = self.charla(("Persona", "armame la planilla de gastos"))
@@ -459,11 +493,11 @@ class TestCaido(Base):
         mal = {"FALSO_MODO": "basura"}
         self.pedir(env=mal)
         self.pedir("armame otra planilla distinta para mañana", env=mal)
-        self.pedir("y una tercera planilla para pasado mañana")
-        self.assertIn("elegís vos", self.accion())
-        self.assertEqual(len(self.llamadas()), 4, "dos fallas, cada una reintentada")
+        self.pedir("y una tercera planilla para pasado mañana", env=mal)
+        self.assertLess(self.demora, 2)
         ruta = self.estado / "elegidor" / "salud.json"
         self.assertTrue(30 < json.loads(ruta.read_text())["hasta"] - time.time() <= 60)
+        self.assertIn("elegís vos", self.accion(env=mal))
         ruta.write_text(json.dumps({"fallas": 2, "hasta": time.time() - 1}))
         self.pedir("y una cuarta planilla para la semana que viene")
         self.assertIn("xlsx", self.accion(), "pasado el minuto vuelve solo")
@@ -513,7 +547,7 @@ class TestCaido(Base):
         lento = {"FALSO_TARDA": "3.5", "FALSO_PIEZAS": "[]"}
         self.assertEqual(self.accion("Agent", {"subagent_type": "analista", "prompt": "armá el tablero de ventas del mes"}, env=lento), "")
         self.assertLess(self.demora, 9)
-        self.assertEqual(len(self.llamadas()), 1)
+        self.assertEqual(len(self.llamadas()), 2, "la del mensaje y la del ayudante corren a la vez")
         self.assertFalse((self.estado / "elegidor" / "salud.json").exists())
 
     def test_corta_tambien_lo_que_abrio_el_proceso(self):

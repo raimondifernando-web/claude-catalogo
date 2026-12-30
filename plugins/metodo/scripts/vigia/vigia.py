@@ -887,7 +887,14 @@ def cargar_estado(ruta: Path, solo_lectura: bool = False) -> tuple:
                 ts = ahora_utc().strftime("%Y%m%dT%H%M%SZ")
                 destino = ruta.with_name(f"{ruta.name}.corrupto-{ts}")
                 try:
-                    os.replace(ruta, destino)
+                    for intento in range(20):   # Windows: si otro proceso lo está leyendo, no deja renombrar; se suelta enseguida
+                        try:
+                            os.replace(ruta, destino)
+                            break
+                        except PermissionError:
+                            if intento == 19:
+                                raise
+                            time.sleep(0.1)
                     error = f"estado.json corrupto ({truncar(str(e))}), renombrado a {destino.name}"
                 except Exception as e2:  # noqa: BLE001
                     error = f"estado.json corrupto y no se pudo renombrar: {truncar(str(e2))}"

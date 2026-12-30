@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
+import { registrarListas } from './listas'
 import type { ActModelo, ActNodo, ActSesion, ActSinUso, Tarea, Categoria, Cambio, Cambios, Fila, Gasto, Limite, Medida, Modelo, OtraIA, Proxima, SaldoFila } from '../types'
 
 // Plugin «paneles»: tres paneles a la derecha, «Uso», «Tareas y pendientes» (uno solo) y «Actividad». Un plugin tiene un solo
@@ -685,8 +686,8 @@ const COLUMNAS = ['ID', 'Pendiente', 'Prio', 'Estado', 'Depende de', 'Esf.', 'Qu
 // y /metodo:cerrar y la que exige pendientes-check.py. También se lee «espera dato de F» (la forma larga que usan listas
 // viejas). El mismo patrón vive en pendientes-check.py (ESTADO_OK): scripts/tests/test_estados_pendientes.py falla si divergen.
 const ESTADO_VALIDO = /^(pendiente|en curso|hecho|espera dato( de .+)?|espera OK( de .+)?)$/i
-// Lleva el estado a su forma canónica (undefined si no es uno de los conocidos). «… de F» y sin destinatario son de Fer
-// (forma corta); «… de Ana» espera a otra persona y se conserva: no es de Fer, así que no lo llama.
+// Lleva el estado a su forma canónica (undefined si no es uno de los conocidos). «… de F» y sin destinatario son de la persona
+// (forma corta); «… de Ana» espera a otra persona y se conserva: no es suyo, así que no lo llama.
 const normalizarEstado = (e: string): string | undefined => {
   const t = e.trim()
   if (!ESTADO_VALIDO.test(t)) return undefined
@@ -706,7 +707,7 @@ const MAX_TAREAS = 200
 // Se apagan las dos opciones que lanzan programas o escriben caché (F11 del security check 0.35.0). Todas las llamadas a git de este archivo pasan por acá.
 const GIT_SEGURO = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false']
 
-// Colores del sistema de Apple, sin flúor: lo que depende de Fernando se destaca.
+// Colores del sistema de Apple, sin flúor: lo que depende de la persona se destaca.
 // Naranja = te toca a vos. Rojo suave = algo falló. Todo lo demás, en gris.
 const NARANJA = '#FF9F0A'
 const ROJO = '#FF453A'
@@ -889,9 +890,12 @@ function analizar(texto: string): Lectura {
   })
 
   // Quién desbloquea a quién: si la columna «Depende de» de una fila nombra un ID, esa fila lo espera.
-  for (const f of filas) {
-    for (const otra of filas) {
-      if (otra.id !== f.id && new RegExp(`(^|[^A-Za-z0-9])${f.id}([^A-Za-z0-9]|$)`).test(otra.depende)) f.desbloquea.push(otra.id)
+  // Se recorre una sola vez: comparar todas contra todas tardaba tanto con listas largas que cargaba la computadora.
+  const porId = new Map(filas.map(f => [f.id, f]))
+  for (const otra of filas) {
+    for (const nombrado of new Set(otra.depende.match(/[A-Za-z0-9]+/g) ?? [])) {
+      const f = porId.get(nombrado)
+      if (f && f !== otra) f.desbloquea.push(otra.id)
     }
   }
 
@@ -1020,6 +1024,28 @@ let ultimosCambios: Cambios = VACIO
 
 // Busca el archivo en la carpeta de la sesión, en su carpeta de trabajo y en la raíz de SU repo git.
 // Nunca en las carpetas madre: podrían ser de otro proyecto o de otro cliente (0.3.1).
+// La raíz git de una carpeta casi nunca cambia: se pregunta una vez, no en cada vuelta del reloj (antes se abrían
+// varios `git` cada 5 s por sesión). Se vuelve a preguntar al minuto, por si
+// se crea uno nuevo a mitad de la sesión.
+const SIN_GIT_MS = 60_000
+const CON_GIT_MS = 60_000
+const raicesGit = new Map<string, { raiz: string; vence: number }>()
+
+async function raizGit($: EngineInterface, inicio: string): Promise<string> {
+  const ahora = await $.clock.now()
+  const sabida = raicesGit.get(inicio)
+  if (sabida !== undefined && ahora < sabida.vence) return sabida.raiz
+  try {
+    const top = await $.process.run(['git', ...GIT_SEGURO, '-C', inicio, 'rev-parse', '--show-toplevel'])
+    const raiz = top.exitCode === 0 ? top.stdout.trim() : ''
+    raicesGit.set(inicio, { raiz, vence: ahora + (raiz === '' ? SIN_GIT_MS : CON_GIT_MS) })
+    return raiz
+  } catch {
+    // sin git: se usa solo la carpeta
+    return ''
+  }
+}
+
 async function buscar($: EngineInterface, carpeta: string, archivo: string = ARCHIVO): Promise<{ repo: string; texto: string } | null> {
   const candidatas: string[] = []
   const agregar = (c: string) => {
@@ -1034,13 +1060,7 @@ async function buscar($: EngineInterface, carpeta: string, archivo: string = ARC
   for (const inicio of [carpeta, cwd]) {
     if (inicio === '') continue
     agregar(inicio)
-    try {
-      const top = await $.process.run(['git', ...GIT_SEGURO, '-C', inicio, 'rev-parse', '--show-toplevel'])
-      const raiz = top.exitCode === 0 ? top.stdout.trim() : ''
-      if (raiz !== '') agregar(raiz)
-    } catch {
-      // sin git: se usa solo la carpeta
-    }
+    agregar(await raizGit($, inicio))
   }
   for (const repo of candidatas) {
     try {
@@ -1540,7 +1560,7 @@ function renderPendientes(
 }
 
 // ───────── Panel «Actividad» (agentes, subagentes y skills) ─────────
-// Pedido de Fer (C137): ver, en un panel a la derecha, cuándo se activa un agente,
+// Pedido C137: ver, en un panel a la derecha, cuándo se activa un agente,
 // subagente o skill. El registro guarda SOLO tipo, nombre, actHora, id actCorto de sesión y
 // actCarpeta; nunca el prompt, la descripción ni los argumentos (Mand. XXII). Un archivo
 // por día y por sesión: actDos sesiones a la vez nunca se pisan. Un mod no puede borrar:
@@ -1793,6 +1813,9 @@ async function actAvisarVivo($: EngineInterface, agentId: string | undefined): P
   void actRefrescar($)
 }
 
+// Cada registro se relee solo si cambió su tamaño o su fecha: releer cientos de archivos cada 5 s cargaba la Mac.
+const actLeidos = new Map<string, { mtimeMs: number; size: number; lineas: Record<string, unknown>[] }>()
+
 // De a un refresco por vez: dos a la vez anotaban la misma corrección dos veces.
 let actTurnoRefresco: Promise<unknown> = Promise.resolve()
 
@@ -1809,12 +1832,23 @@ async function actLeer($: EngineInterface): Promise<void> {
     const ahora = await $.clock.now()
     const archivos = await $.fs.list(actDIR).catch(() => [])
     const lineas: Record<string, unknown>[] = []
+    const vigentes = new Set<string>()
     for (const f of archivos) {
       if (f.kind !== 'file' || !f.name.endsWith('.jsonl')) continue
       if (ahora - f.mtimeMs > actLEE_DIAS * actDIA_MS) continue
-      const txt = await $.fs.read(`${actDIR}/${f.name}`).catch(() => '')
-      if (typeof txt === 'string') for (const l of actALineas(txt)) lineas.push(l)
+      const ruta = `${actDIR}/${f.name}`
+      vigentes.add(ruta)
+      let leido = actLeidos.get(ruta)
+      if (leido === undefined || leido.mtimeMs !== f.mtimeMs || leido.size !== f.size) {
+        const txt = await $.fs.read(ruta).catch(() => undefined)
+        // Si no se pudo leer no se guarda nada: se reintenta en la vuelta siguiente.
+        if (typeof txt !== 'string') continue
+        leido = { mtimeMs: f.mtimeMs, size: f.size, lineas: actALineas(txt) }
+        actLeidos.set(ruta, leido)
+      }
+      for (const l of leido.lineas) lineas.push(l)
     }
+    for (const ruta of actLeidos.keys()) if (!vigentes.has(ruta)) actLeidos.delete(ruta)
     try {
       // Sin saber qué conversación es no se anota nada (iría a un archivo compartido «sin-sesion»).
       const motor = actSidActual === '' ? [] : await $.agent.list()
@@ -2039,4 +2073,6 @@ export const register: Register = on => {
   registrarUnico(on)
   // Tercer panel: «Actividad» (agentes, subagentes y skills), en su propio archivo.
   registrarActividad(on)
+  // Sin panel: listas de herramientas y ayudantes más cortas al abrir (hooks/listas.ts).
+  registrarListas(on)
 }

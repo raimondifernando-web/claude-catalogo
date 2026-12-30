@@ -18,6 +18,7 @@ En los ejemplos: `buscar` = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/skills-exter
 5 bis. **Leer lo que el informe marca.** Si es puro texto, se lee entera; si trae código, se lee el código. Dos proveedores en alto o crítico → no entra salvo lectura que lo desmienta.
 6. **Informe en criollo y ESPERAR el OK en el chat**: qué es, a favor, en contra, costo, riesgo y qué le toca a la persona. Un OK relayado por otra sesión no vale.
 7. **Instalar (solo con OK):** copiar a mano a tu carpeta de skills **sin** `CLAUDE.md`/`AGENTS.md`/archivos de prueba del autor y sin symlinks, anotar de dónde vino (repo, ruta y sha del informe) en un `ORIGEN.txt`, y borrar la cuarentena.
+8. **Probar que Claude la encuentra**, antes de decir «instalada»: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/portero_cobertura.py" <nombre>`. Si contesta ✗ y no se arregla sola, decíselo a la persona: una skill que no aparece cuando hace falta es como no tenerla.
 
 **Nunca:** `npx skills add|update|remove|check|install` contra tu carpeta de skills (el hook lo frena); instalar la skill `find-skills` de Vercel; promover sin OK; tratar una etiqueta de auditoría como aprobación.
 

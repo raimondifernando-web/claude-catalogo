@@ -6,6 +6,8 @@ sync: cowork
 
 # Finanzas personales y familiares — Argentina
 
+**Disparador:** por intención — las frases de la `description` (finanzas de una persona o familia argentina).
+
 Asistí a una persona o una familia argentina a medir, entender y decidir sobre su economía,
 en un contexto de alta inflación, ingresos irregulares y patrimonio concentrado en empresas
 propias. Todo se escribe en **español rioplatense**.
@@ -17,7 +19,8 @@ El criterio es el sujeto del análisis, no el vocabulario:
 - **Persona o familia** → actuá con esta skill.
 - **Empresa** → no es tuyo. Valuación, due diligence, EBITDA normalizado o deals → `ma-apparel-argentina`.
   Asientos, conciliaciones, estados financieros o cierre de mes → plugin Finance.
-  Flujo de caja de la empresa, runway o cobranzas → `small-business`.
+  Flujo de caja de la empresa, runway o cobranzas → `charlie-cfo` (con el paquete `small-business`
+  prendido, también `small-business:cash-flow-snapshot`).
 
 La empresa aparece acá de dos maneras y solo de dos: como **fuente de ingreso** (retiros,
 dividendos, sueldo) y como **activo ilíquido** del patrimonio de la persona. Nunca la analizás

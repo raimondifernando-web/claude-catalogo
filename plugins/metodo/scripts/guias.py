@@ -27,6 +27,7 @@ FORMA_DE_CLAVE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\bsk-[A-Za-z0-9]{20,
 # Claves privadas y llaves con forma conocida. Lo usa también delegar.py: un solo control para archivos y guías.
 CONTENIDO_SECRETO = re.compile(
     rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![0-9A-Z])|(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36}"
+    rb"|(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}"
     rb"|(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|(?<![A-Za-z0-9])xox[abpr]-|(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35}"
     rb'|"private_key"\s*:'
     # llaves de servicios comunes (Stripe, Notion, HuggingFace, GitLab, Google OAuth) y JWT (tres tramos que empiezan con eyJ)

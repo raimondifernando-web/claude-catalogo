@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -109,6 +110,54 @@ class ReglasAlActuar(unittest.TestCase):
         rc, err = correr(self.cfg, d)
         self.assertEqual(rc, 2)
         self.assertIn("ajustes-de-claude", err)
+
+    def test_instalar_o_cambiar_una_skill_pide_probar_que_se_encuentra(self):
+        def llamada(nombre, ti, i):
+            return {"hook_event_name": "PreToolUse", "session_id": "sn%s" % i, "tool_name": nombre, "tool_input": ti}
+        def trae(d):
+            textos = []
+            for _ in range(4):
+                rc, err = correr(self.cfg, d)
+                textos.append(err)
+                if rc == 0:
+                    break
+            self.assertEqual(rc, 0)
+            return "Regla «skill-nueva-se-encuentra»" in " ".join(textos)
+        si = [("Write", {"file_path": "/u/x/.claude/skills/pan/SKILL.md", "content": "x"}), ("Edit", {"file_path": "/u/x/repo/skills/pan/SKILL.md", "old_string": "a", "new_string": "b"}),
+              ("Write", {"file_path": "/u/x/.claude/agents/pan.md", "content": "x"}), ("Bash", {"command": "claude plugin install pan@catalogo"}),
+              ("Bash", {"command": "cp -R ~/cuarentena/pan ~/.claude/skills/pan"}), ("Bash", {"command": "ln -s ../pan .claude/agents/pan.md"}),
+              ("Bash", {"command": "git clone https://x.test/pan ~/.claude/skills/pan"}), ("Bash", {"command": "cd ~/.claude/skills && cp -R /tmp/pan ."})]
+        no = [("Bash", {"command": "cat ~/.claude/skills/pan/SKILL.md"}), ("Bash", {"command": "ls ~/.claude/skills"}), ("Write", {"file_path": "/u/x/notas/skills.md", "content": "x"}),
+              ("Bash", {"command": "cp a.txt b.txt"}), ("Bash", {"command": "claude plugin list"})]
+        for i, (n, ti) in enumerate(si):
+            self.assertTrue(trae(llamada(n, ti, i)), ti)
+        for i, (n, ti) in enumerate(no):
+            self.assertFalse(trae(llamada(n, ti, "n%d" % i)), ti)
+
+    def test_abrir_otro_claude_por_programa_trae_como_encerrarlo(self):
+        si = ("claude -p 'hola'", "claude --model haiku --print hola", "/opt/bin/claude --output-format json -p 'x'", "python3 -c \"import subprocess; subprocess.run(['claude', '-p', 'x'])\"",
+              "x=$(echo hola | claude -p)", "claude -p; ls", "claude -p>x", "claude -p\"hola\"", "claude --system-prompt \"a; b\" -p", "claude \\\n  -p x",
+              "python3 -c 'run([\"claude\",\"--model\",\"x\",\"-p\"])'")
+        no = ("claude --version", "claude plugin list", "mkdir -p claude", "cd claude-catalogo && mkdir -p a", "git log -p claude.md", "mkdir ~/.claude -p", "claude --permission-mode plan")
+        for i, c in enumerate(si):
+            rc, err = correr(self.cfg, bash(c, sesion="p%d" % i))
+            self.assertEqual(rc, 2, c)
+            self.assertIn("Vas a abrir otro Claude por programa", err, c)
+            self.assertIn(os.path.join(os.path.dirname(PROG), "portero_cobertura.py").replace("\\", "/"), err, "la ruta es la del propio paquete")
+            self.assertNotIn("${METODO}", err)
+        for i, c in enumerate(no):
+            self.assertNotIn("Vas a abrir otro Claude", correr(self.cfg, bash(c, sesion="q%d" % i))[1], c)
+
+    def test_la_carpeta_abierta_va_al_comando_sin_poder_ejecutar_nada(self):
+        d = {"hook_event_name": "PreToolUse", "session_id": "cc", "tool_name": "Write", "tool_input": {"file_path": "/u/x/.claude/skills/pan/SKILL.md", "content": "x"}}
+        err = correr(self.cfg, d, env_extra={"CLAUDE_PROJECT_DIR": "/u/mi $(touch x)"})[1]
+        self.assertIn("CLAUDE_PROJECT_DIR='/u/mi $(touch x)' python3", err)
+
+    def test_un_comando_enorme_no_se_come_el_tiempo_de_las_reglas(self):
+        for i, c in enumerate(("claude " * 20000, "claude" + " " * 60000 + "x", "cp " * 40000, "claude \"" * 20000)):
+            t = time.time()
+            correr(self.cfg, bash(c, sesion="g%d" % i))
+            self.assertLess(time.time() - t, 5, c[:20])
 
     def test_apagar_o_repartir_piezas_trae_la_regla_y_despues_pasa(self):
         for i, (nombre, ti) in enumerate((("Write", {"file_path": "/u/x/.claude/settings.json", "content": "{}"}),

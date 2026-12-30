@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import stat
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
+
+socket.getfqdn = lambda nombre="": nombre or "localhost"      # el servidor de mentira pregunta el nombre de la máquina al abrirse: en las Mac de GitHub tarda 35 segundos
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 PROGRAMA = SCRIPTS / "saldos-ia.py"

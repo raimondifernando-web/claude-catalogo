@@ -1,11 +1,104 @@
 # metodo — qué cambia para vos
 
-## 0.98.3 — 2026-12-29
+## 0.99.9 — 2026-12-30
 **El buzón cierra seis huecos menores.** Arreglo de seguridad; llega solo con el paquete.
 - **Claves:** ahora también frena las escritas entre comillas (`"password": "…"`) y las de nombre compuesto (`access_token: …`).
 - **Nada de lo que llega se ejecuta:** el repositorio ya no puede poner en marcha filtros ni ganchos que tengas en tu computadora, ni trabar el envío con una lista de archivos ignorados.
 - **Mandar desde un archivo:** si el archivo es un enlace a otro lugar, se frena sin leerlo.
 - **Instalador:** baja el buzón con las mismas protecciones desde el primer momento.
+
+## 0.99.8 — 2026-12-30
+**Que el ayudante elegido pueda hacer el trabajo ya no depende de que Claude se acuerde de decir qué hace falta.** Llega solo con el paquete.
+- **Lo que prometía la 0.99.4 y no era tan así:** decía que se mira si el ayudante puede hacer lo que el trabajo pide. Se miraba solo lo que Claude declaraba, y en la medida con el Claude verdadero declaró todo lo que el examen esperaba en 4 de 12. El efecto fue menor que ese número: de los 12 elegidos, 9 tenían las herramientas, 2 las tienen todas según su ficha y 1 podía revisar pero no ejecutar programas.
+- **Ahora también se deduce de la clase de trabajo:** para crear o arreglar algo hay que poder cambiar archivos, y para correr pruebas hay que poder ejecutar programas. Uno que no puede no va, aunque Claude no lo haya declarado. Si la falta es dudosa (ejecutar programas para hacer cuentas, buscar en internet para averiguar algo, o crear archivos cuando podría hacerlo ejecutando programas), se lo nombra igual y se avisa. Si en la charla hay una clave o datos de personas, ese aviso no propone buscar afuera.
+- **Antes de elegir se lee qué entrega cada uno y para quién,** no a qué suena su nombre. Con la duda, se lo nombra.
+- **La medida de la 0.99.4,** que faltaba: reconoció 12 de 12 trabajos nuevos y 11 de 12 que seguían algo empezado. Acertó el ayudante en 34 de 40, la clase de trabajo en 39 y la skill en 35. Dos de los seis fallos de ayudante eran del examen, porque el nombrado sí servía: uno que redacta mails comerciales para reflotar un presupuesto, y uno de datos para ordenar facturas impagas. Con esas respuestas corregidas serían 36 de 40: es una cuenta a mano sobre lo que ya había contestado, no otra medida. También se corrigió una tercera respuesta, del examen con charla previa (un tablero de ventas hecho por el de tableros).
+- **Ves en pantalla quién hace cada trabajo:** un renglón con el ayudante, la IA, el modelo y el esfuerzo. Los afirma solo si se comprobaron; si no, dice cuál no se pudo confirmar. Si se lo queda la sesión, dice con qué modelo y por qué.
+- **La sesión ya no se queda un trabajo con solo decir una frase:** el motivo se comprueba con lo que se ve (que el cambio sea chico, que al ayudante le falten herramientas, que vos lo hayas pedido). Si insiste y se sabe que la razón no vale, se frena una segunda y última vez. Nunca una tercera: después sigue, y en pantalla dice «sin una razón válida». Con la duda, se frena una sola vez. Si no se puede comprobar, dice eso y no que esté mal. Si lo pediste vos, o la sesión ya trabaja con el modelo que corresponde, no se frena.
+- **Para comprobar cómo se usa:** `python3 portero_control.py uso` (en la carpeta `scripts` del paquete) dice cuántos trabajos se hicieron con lo elegido, cuántos por una excepción válida, cuántos sin razón, y por qué no salió otra IA. No consulta a nadie ni gasta. Cuenta desde esta versión: antes no se anotaba el modelo de la sesión.
+- **Límites de esa comprobación:** «es chico» se controla mirando el archivo que se está por escribir, no todo lo que venga después, y si es un comando no se puede controlar. «Sigue algo a medias» no se acepta cuando quien repartió dijo que era un trabajo nuevo, y puede equivocarse.
+- **Sabido y sin arreglar:** en una charla de más de 8 MB no se busca si hay claves: cuenta como que hay, y todo queda en Claude. Se probó leerlas enteras: en los 29 casos medidos igual aparecían datos de personas, así que no cambiaba nada, y la más lenta tardó casi 9 segundos.
+- **Todavía no se midió** con el Claude verdadero lo que cambia en esta versión.
+
+## 0.99.7 — 2026-12-30
+**Google Drive y PubMed, cargados una sola vez.** Llega solo; por ahora en Mac.
+- **Qué cambia:** tres paquetes (`small-business`, `healthcare` y `pubmed`) traen su propia copia de Google Drive o PubMed. Si además tenés ese servicio conectado en tu cuenta de Claude, cada sesión cargaba los dos. Ahora la puesta al día diaria deja solo el de tu cuenta.
+- **No te quedás sin nada:** lo hace solo si vio una sesión reciente con los dos andando. Si más adelante desconectás el de tu cuenta, el del paquete vuelve solo después de unas cinco sesiones tuyas (o antes, si borrás esa línea). Los paquetes siguen prendidos enteros.
+- **Se ve y se deshace:** sale en el aviso diario, con el nombre de la copia de tus ajustes. Si lo sacás a mano, no lo vuelve a tocar. `CONECTORES_REPETIDOS_OFF=1` evita cambios nuevos; no deshace el que ya se hizo.
+
+## 0.99.6 — 2026-12-30
+**Menos trabas y menos repetidos, sin que tengas que hacer nada.** Llega solo con el paquete.
+- **Tu computadora no se traba al unir:** las pruebas pesadas de `unir-a-main` van de a una, aunque haya varias sesiones uniendo a la vez. La que espera lo dice. Si cortás el programa, también se cortan sus pruebas.
+- **Aviso de repetidos:** una vez por semana, como mucho, te avisa si un conector está conectado dos veces o si la misma pieza está cargada por dos caminos. Solo avisa: no desconecta ni borra. Se apaga con `CONECTORES_REPETIDOS_OFF=1` o `REPETIDO_CARGADO_OFF=1`.
+- **n8n, sin datos de más:** si Claude va a traer una ejecución entera (puede tener datos de clientes y claves), se lo frena y se le dice cómo pedir solo lo necesario. Se apaga con `FRENO_N8N=0`.
+- **Pantallas con referencia:** antes de cambiar cómo se ve una página, a Claude se le recuerda una vez por sesión que pida una referencia y tu sí. Se apaga con `FRENO_UX=0`.
+- **Dos reglas nuevas que aparecen solas:** antes de tocar n8n y antes de mirar anuncios de la competencia.
+- **Lo que no se probó:** los dos frenos en una computadora con Windows real (sí con las pruebas automáticas para Windows).
+
+## 0.99.5 — 2026-12-30
+**Un protocolo para arreglar errores y seis recetas nuevas.** Llega solo con el paquete; no hay nada que correr.
+- **`/metodo:arreglar`:** cuando algo «no funciona» o te dicen «ya está» y sigue roto. Primero reproduce la falla, después busca la causa, cambia lo mínimo y prueba el mismo caso. Al tercer intento fallido deja de emparchar y vuelve a buscar la causa.
+- **Recetas nuevas** (Claude las lee solo antes de construir): automatizaciones, estrategia y calendario de email, orden y mudanza de carpetas, imagen animada para un mail, ingreso con huella o Google, y servidor chico propio.
+- **Recetas al día:** pantallas web (referencia, maqueta y tu sí antes de cambiar cómo se ve algo), hooks y permisos, y cómo limpiar tus instrucciones.
+- **Búsquedas web:** para datos de hoy o sitios que bloquean, Claude te propone Firecrawl y avisa que gasta créditos.
+- **Lo que no se probó:** las indicaciones de ingreso y servidor vienen de documentación, no de un caso probado para esta versión. Siguen pidiendo una revisión de seguridad antes de cargar datos reales.
+
+## 0.99.4 — 2026-12-30
+**Seguir algo empezado ya no se frena, y no se elige un ayudante que no puede hacer el trabajo.** Llega solo con el paquete.
+- **Seguir o empezar:** si tu pedido corrige, termina o da el paso que falta de algo que Claude ya empezó en la charla, sigue él: no se lo frena ni se nombra un ayudante. Los trabajos nuevos se reparten como antes. Con la duda, cuenta como nuevo.
+- **Con las herramientas que hacen falta:** antes de elegir un ayudante se mira si puede hacer lo que el trabajo pide (cambiar archivos, ejecutar programas, buscar en internet, usar el navegador o tus cuentas conectadas). Si el que sabe del tema no puede, se dice y va uno general. Si no se puede saber, se lo nombra igual y se avisa.
+- **Por qué lo hizo Claude y no un ayudante:** queda anotado con una de cuatro clases (seguía algo a medias, era chico, no tenía las herramientas, sin motivo). Lo que se dijo en la charla no se guarda. El motivo lo da el mismo Claude: nadie controla si es cierto.
+- **El control semanal** cuenta solo trabajos nuevos: cuántos hizo el ayudante elegido, cuántos otro y cuántos Claude sin decir por qué. Lo que tuvo un motivo va aparte.
+- **Tus claves:** una palabra sola («canela») ya no se confunde con una orden, «ya te la paso» no corta la espera, y cuentan las dictadas («cero cero nueve»). En un tercer examen, con frases que nadie había visto, reconoció 33 de 40 y no dio ninguna falsa alarma; la versión anterior dio lo mismo, así que en general no mejoró. (Después se corrigió una de las que fallaban: repetido hoy, ese examen da 34.) Se siguen escapando las que se piden sin nombrarlas.
+- **Todavía no se midió** con el Claude verdadero si distingue bien seguir de empezar ni si elige mejor.
+
+## 0.99.3 — 2026-12-30
+**Se busca primero al ayudante que sabe del tema, y tus claves se cuidan en más casos.** Llega solo con el paquete.
+- **El especialista primero:** en 4 de los 40 pedidos de la medida anterior ganó uno que domina un método (buscar, revisar, redactar) sobre el que sabe del tema. Ahora se mira de qué trata el pedido antes de elegir. Todavía no se midió con pedidos nuevos si acierta más.
+- **Tus claves, si las diste sueltas:** cuando Claude te pide una contraseña y contestás solo el valor, la mayoría de las veces se reconoce como clave, aunque hayan pasado muchos mensajes. Se mira cómo está pedida (una pregunta, una lista, «me falta…») y si lo que contestaste parece un dato o una orden. **No es infalible:** en un examen de 80 charlas cortas escritas por otro ayudante reconoció 32 de 40 claves (la versión anterior de este arreglo, 13) y se equivocó en 1 de 40 que no lo eran. Se le escapan las que se piden sin nombrarlas («¿con qué lo protegiste?») o se dictan en palabras («cero cero nueve»). Vale también si la contestaste en una pregunta con opciones, si quedó al final de un texto larguísimo o si una herramienta mostró una llave con forma conocida.
+- **Con la duda, no sale:** si la charla pesa y no se puede leer, cuenta como que hay claves y datos de personas.
+- **El pedido para otra IA** se escribe en una carpeta que nace cerrada para las demás cuentas de la computadora, y se borra cuando el trabajo salió bien.
+- **Si no se llega a decidir la IA**, se dice, con el comando para decidirla (sin el comando, si puede haber una clave en la charla). Antes se nombraba al ayudante sin aclararlo.
+- **Con el servicio fallando** hay unas 6 consultas a la vez como mucho. La que no entra se ve en pantalla y se vuelve a intentar.
+- **El registro** ya no permite comprobar si alguien hizo un encargo determinado: cada sesión lo marca con un secreto al azar, que se borra en la primera limpieza después de una hora sin uso.
+- **La medida completa** dice también si la skill elegida era la correcta.
+
+## 0.99.2 — 2026-12-29
+**Si la elección de la skill o del ayudante tarda, ya no se pierde.** Llega solo con el paquete.
+- **Qué pasaba:** con la computadora muy cargada, la consulta que elige pasaba de 7 segundos y se cortaba. Tras dos cortes seguidos no se preguntaba por un minuto, y la del ayudante ni siquiera lo decía. En un día así, 1 de cada 4 consultas quedó sin respuesta.
+- **Qué hace ahora:** la consulta sigue sola hasta 25 segundos y su respuesta se usa antes de la primera acción, sin pagarla dos veces. Tu mensaje sigue esperando 8 segundos como mucho. Si el servicio viene fallando, se consulta igual, sin hacerte esperar.
+- **Nada en silencio:** cada pedido sin respuesta se ve en pantalla y tiene una segunda oportunidad. Si tampoco sale, se le pide a Claude que elija él la skill.
+- **Para los ayudantes:** su skill se busca al mismo tiempo que lo demás. Si llega tarde, la reciben antes de su primera acción de trabajo.
+- **Clase de trabajo:** «buscá por qué tarda» o «encontrá la causa» se tomaban como buscar en internet. Ahora se mira si la respuesta está afuera o en algo tuyo que anda mal.
+- **El control semanal** cuenta cuántos pedidos tuvieron respuesta a tiempo, cuántos en la segunda oportunidad y cuántos no. Si todavía no hubo trabajos para saber si se sigue lo elegido, dice «no medido». También se anota cuán cargada estaba la computadora, para saber si las demoras vienen de ahí.
+- **Tus claves:** antes de proponer otra IA se mira la charla entera, no solo el principio y el final. Y si contestás «listo, es …» a algo que Claude preguntó, se vuelve a decidir.
+- **Cuánto acierta:** con 40 pedidos nuevos y el Claude verdadero, las 40 consultas de skill y las 40 de ayudante contestaron a tiempo. La clase de trabajo salió bien en los 38 que eran trabajo; los otros 2 eran saludos y no se pudieron puntuar. El ayudante salió bien en 36: en los otros 4 eligió uno que sabe buscar o revisar, no el que sabe del tema. Los pedidos y las respuestas esperadas los escribió quien hizo el cambio: es una buena señal, no una garantía. Si la skill elegida era la mejor, no se midió.
+
+## 0.99.1 — 2026-12-29
+**Los avisos de la actualización automática dicen qué hacer sin nombrar a nadie.** Llega solo con el paquete.
+- **Qué cambia:** si algo falla y tenés el buzón configurado, te dice que lo cuentes por `/metodo:buzon`; si no, que se lo pidas a Claude en tu computadora. Antes mandaba a avisarle a una persona por su nombre.
+- **El mapa de tus piezas** llama «Persona» a la columna de lo que pedís vos.
+- **Windows:** si el archivo del vigía de actualizaciones está dañado y otro programa lo tiene abierto, espera un momento y guarda la copia. Antes podía empezar de cero sin guardarla.
+
+## 0.99.0 — 2026-12-29
+**Antes de empezar, Claude también elige quién lo hace: qué ayudante, con qué IA, qué modelo y qué esfuerzo.** Llega solo con el paquete.
+- **Qué faltaba:** Claude ya buscaba la skill, pero hacía casi todo él, con el modelo que tuviera puesto. No encontraba a los ayudantes especialistas, y la IA y el modelo salían de la memoria.
+- **Qué hace ahora:** ante un pedido de trabajo, un modelo barato mira todos los ayudantes que tenés y dice cuál es del oficio y qué clase de trabajo es. Con eso, el radar decide IA, modelo y esfuerzo con los datos y el cupo del día. Si no tenés Codex ni Gemini, no aceptaste mandarles código, la carpeta no es un repositorio o estás en Windows, es Claude.
+- **Si Claude se pone a hacerlo él,** su primera acción de trabajo se frena una sola vez y se le dice a quién le toca. Puede delegarlo, o decirte en una frase por qué lo hace él, y sigue. Un cambio chico, una charla, leer y buscar no se frenan nunca.
+- **Tus datos:** si el pedido o la charla nombran contraseñas o claves, no se propone ninguna otra IA. Con datos de personas o de clientes, solo la que anotaste como «no entrena». Eso no se le deja solo al modelo: también se busca en tu mensaje entero, y ante la duda cuenta como que hay. No es infalible. En tu computadora se guarda qué se eligió y qué pasó; nunca lo que escribiste.
+- **Qué vas a notar:** el mensaje puede tardar hasta 1 segundo más, y la primera acción de trabajo unos segundos más si la elección no terminó; nunca más de 8 cada vez. Si falla, Claude sigue igual y te lo dice una vez.
+- **Cuánto gasta:** una consulta corta más por pedido de trabajo, más o menos un tercio de lo que gasta elegir la skill (estimado por tamaño). El control semanal pasa de unas 20 consultas a unas 32.
+- **Para que no se rompa sin que nadie se entere:** el control semanal mira dos cosas: si se eligen bien el ayudante y la clase de trabajo, y si después se trabajó con el ayudante, el modelo y el esfuerzo elegidos. Avisa en pantalla si baja; lo que no pudo medir lo dice.
+- **Cuánto acierta:** con 37 pedidos nuevos y el Claude verdadero, eligió un ayudante correcto en 37 y la clase de trabajo en 35. La mitad de las veces tardó menos de 1,7 segundos. Sin medir todavía: si las sesiones después trabajan con lo elegido; eso lo va a decir el control semanal. Un ayudante arranca sin haber leído tu charla: si delega de más, decíselo a Claude.
+- **Para apagar solo esto,** pedíselo a Claude: la elección de la skill sigue.
+
+## 0.98.2 — 2026-12-29
+**Ninguna skill nueva se da por instalada sin comprobar que Claude la encuentra.** Llega solo con el paquete.
+- **Qué faltaba:** las piezas nuevas ya se probaban solas, pero de fondo: Claude podía decirte «lista» antes de saber el resultado. Y el control semanal nacía apagado y no miraba lo recién instalado.
+- **Al instalar, crear o cambiar una skill o un ayudante,** Claude recibe la regla justo antes: probarlo por su nombre, corregir la explicación si no aparece (dos vueltas como mucho) y decirte «la encuentra: sí, no o no medida». Vale también para las que traés de afuera y las propias de un proyecto. Dice si se encuentra, no si es segura.
+- **El control semanal ahora nace prendido:** unas 20 consultas cortas por semana, del cupo de tu plan. Además te nombra las skills recién instaladas que no aparecen, hasta que se arreglen. Avisa en pantalla, como mucho una vez por día y solo si algo anda mal. Para apagarlo, pedíselo a Claude.
+- **Si Claude va a abrir otro Claude por programa,** antes recibe cómo hacerlo sin riesgo: qué herramientas darle, sin conectores, y decirte antes cuánto gasta.
+- **Dos arreglos de seguridad y de medida:** la prueba de skills podía ejecutar un archivo ajeno si se la corría parada en una carpeta bajada de internet, y daba por buena una pieza que no había podido probar.
 
 ## 0.98.1 — 2026-12-29
 **El buzón ya no sigue enlaces que lleguen por el repositorio.** Arreglo de seguridad; llega solo con el paquete.

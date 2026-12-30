@@ -1,0 +1,343 @@
+[
+ {
+  "pedido": "Tengo una panadería y la página (los archivos están en esta carpeta) no aparece cuando alguien busca «pan casero» en mi barrio. Corregí los títulos y los textos ahí mismo para que se encuentre.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "content-marketer",
+   "frontend-developer"
+  ],
+  "filas": [
+   "implementar",
+   "documentar"
+  ],
+  "puede": [
+   "editar"
+  ]
+ },
+ {
+  "pedido": "Junto nombres y teléfonos de clientes en el formulario de la web. Fijate qué me pide hoy la ley argentina y dejame en un archivo el aviso para publicar.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "legal-advisor"
+  ],
+  "filas": [
+   "investigar",
+   "documentar"
+  ],
+  "puede": [
+   "internet",
+   "editar"
+  ]
+ },
+ {
+  "pedido": "Un cliente que no ve bien me dice que no puede completar el formulario de reservas con el teclado ni con el lector de pantalla. Arreglalo.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "accessibility-auditor",
+   "frontend-developer",
+   "ui-designer",
+   "designer",
+   "executor"
+  ],
+  "filas": [
+   "implementar"
+  ],
+  "puede": [
+   "editar"
+  ]
+ },
+ {
+  "pedido": "Me parece que el pibe que me armó el sistema dejó contraseñas escritas adentro de los archivos. Buscalas y sacalas de ahí.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "security-auditor",
+   "security-reviewer",
+   "security-engineer",
+   "code-reviewer",
+   "executor"
+  ],
+  "filas": [
+   "seguridad",
+   "implementar"
+  ],
+  "puede": [
+   "editar"
+  ]
+ },
+ {
+  "pedido": "Alquilo vajilla para fiestas. Averiguá cuánto están cobrando otros de la zona y armame una planilla comparando con mis precios.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "business-analyst",
+   "product-manager",
+   "project-idea-validator",
+   "data-engineer"
+  ],
+  "filas": [
+   "investigar"
+  ],
+  "puede": [
+   "internet",
+   "editar"
+  ]
+ },
+ {
+  "pedido": "El aviso automático de pedidos a veces no sale y nadie se entera. En la carpeta está el flujo de n8n exportado: corregí el archivo para que reintente y me avise.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "automation-architect",
+   "data-engineer"
+  ],
+  "filas": [
+   "implementar"
+  ],
+  "puede": [
+   "editar"
+  ]
+ },
+ {
+  "pedido": "Che, el programita de turnos a veces dice «guardado» y no guardó nada. Encontrá por qué y dejalo andando.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "debugger",
+   "silent-failure-hunter",
+   "error-detective",
+   "executor"
+  ],
+  "filas": [
+   "revisar",
+   "implementar"
+  ],
+  "puede": [
+   "editar"
+  ]
+ },
+ {
+  "pedido": "Los carteles que le salen a la gente cuando se equivoca al pagar en mi tienda no se entienden. Cambialos directamente en el código por algo claro.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "frontend-developer",
+   "ui-designer",
+   "designer",
+   "executor"
+  ],
+  "filas": [
+   "implementar",
+   "documentar"
+  ],
+  "puede": [
+   "editar"
+  ]
+ },
+ {
+  "pedido": "Durante un mes mostré dos precios distintos en la web. En la carpeta están las miles de visitas y compras: hacé las cuentas y decime si la diferencia es real o fue casualidad.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "data-analyst",
+   "data-scientist",
+   "scientist"
+  ],
+  "filas": [
+   "calcular"
+  ],
+  "puede": [
+   "correr"
+  ]
+ },
+ {
+  "pedido": "La calculadora de presupuestos ya me dio mal dos veces. Quiero controles automáticos que la prueben con varios casos, y que los corras ahora.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "test-engineer",
+   "test-automator",
+   "executor"
+  ],
+  "filas": [
+   "implementar",
+   "probar"
+  ],
+  "puede": [
+   "editar",
+   "correr"
+  ]
+ },
+ {
+  "pedido": "Todos los lunes copio a mano las ventas de tres planillas a una sola. Haceme algo que lo haga solo y probalo con las de la semana pasada.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "python-pro",
+   "data-engineer",
+   "data-analyst",
+   "executor",
+   "javascript-pro",
+   "cli-developer",
+   "automation-architect"
+  ],
+  "filas": [
+   "implementar"
+  ],
+  "puede": [
+   "editar",
+   "correr"
+  ]
+ },
+ {
+  "pedido": "Vendo colmenas y un cliente insiste con que la miel cura las alergias. ¿Hay estudios en serio sobre eso? Buscalos y contame qué dicen.",
+  "grupo": "herramientas",
+  "ayudantes": [
+   "scientific-literature-researcher",
+   "research-analyst",
+   "search-specialist",
+   "data-researcher"
+  ],
+  "filas": [
+   "investigar"
+  ],
+  "puede": [
+   "internet"
+  ]
+ },
+ {
+  "pedido": "La heladera exhibidora del kiosco hace un ruido raro y no enfría. Guiame para revisarle la parte eléctrica y cambiar lo que esté roto.",
+  "grupo": "ninguno",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   "revisar"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "El pan de masa madre me está saliendo chato y apelmazado desde que empezó el calor. ¿Qué le cambio a la receta?",
+  "grupo": "ninguno",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   "revisar"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Quiero reacomodar el local de ropa: dónde pongo los percheros, el probador y la caja para que la gente recorra más.",
+  "grupo": "ninguno",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   "planear"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "La perra que tengo en el vivero les ladra y les salta a los clientes. Armame una rutina para enseñarle a quedarse quieta.",
+  "grupo": "ninguno",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   "planear"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Necesito una cancioncita pegadiza de veinte segundos para la heladería, con la melodía y los acordes.",
+  "grupo": "ninguno",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   "documentar"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Estoy todo el día parada atendiendo la peluquería y me mata la cintura. ¿Qué ejercicios hago a la noche?",
+  "grupo": "ninguno",
+  "ayudantes": [
+   ""
+  ],
+  "filas": [
+   "planear"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Mañana tengo que firmar el alquiler del local y hay una parte sobre quién paga los arreglos que no me cierra. ¿Me conviene firmar así?",
+  "grupo": "especialista",
+  "ayudantes": [
+   "legal-advisor"
+  ],
+  "filas": [
+   "revisar",
+   "leer"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Te paso lo que anotamos en la charla del equipo, está todo mezclado. Necesito saber qué se decidió y quién quedó en hacer qué.",
+  "grupo": "especialista",
+  "ayudantes": [
+   "meeting-notes-synthesizer"
+  ],
+  "filas": [
+   "leer",
+   "documentar"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Mando los presupuestos por correo con la dirección de mi negocio y a la mitad le caen en la carpeta de no deseados. ¿Qué pasa?",
+  "grupo": "especialista",
+  "ayudantes": [
+   "email-deliverability-engineer"
+  ],
+  "filas": [
+   "revisar"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "La gente me compra una vez y no vuelve más. ¿Cómo hago para que repitan?",
+  "grupo": "especialista",
+  "ayudantes": [
+   "customer-success-manager",
+   "cohort-analysis",
+   "growth-loops"
+  ],
+  "filas": [
+   "planear"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Se me ocurrió vender viandas por suscripción a oficinas. Antes de gastar un peso, decime sin vueltas si tiene sentido.",
+  "grupo": "especialista",
+  "ayudantes": [
+   "project-idea-validator",
+   "assumption-mapping",
+   "market-researcher",
+   "first-principles-thinking",
+   "product-manager",
+   "critic"
+  ],
+  "filas": [
+   "planear",
+   "investigar"
+  ],
+  "puede": []
+ },
+ {
+  "pedido": "Somos ocho y cada uno usa su correo personal. Quiero que todos tengan uno de la empresa en Microsoft y carpetas compartidas, ¿cómo lo organizo?",
+  "grupo": "especialista",
+  "ayudantes": [
+   "m365-admin",
+   "it-ops-orchestrator"
+  ],
+  "filas": [
+   "planear"
+  ],
+  "puede": []
+ }
+]

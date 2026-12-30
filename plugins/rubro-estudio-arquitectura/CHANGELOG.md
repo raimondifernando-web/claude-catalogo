@@ -1,5 +1,8 @@
 # rubro-estudio-arquitectura
 
+## 0.14.14 — 2026-12-30
+- `notebooklm-preparar`: si ya usás la versión automática de NotebookLM con sus reglas aceptadas, te lo indica.
+
 ## 0.14.13 — 2026-12-23
 - `normativa-argentina`: corregido qué skill lee los PDF y de qué paquete viene.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""raices_agentes — la LISTA de carpetas donde viven los agentes propios de Fer (no solo ~/.claude/agents).
+"""raices_agentes — la LISTA de carpetas donde viven los agentes propios de la persona (no solo ~/.claude/agents).
 
 Disparador: encadenado — lo importan los programas que inventarían o controlan agentes (catalogo-check.sh, catalogo-sync.py,
   repetidos.py, disparadores.py, reglas-salud.py, agentes-etiqueta.py, aviso-piezas-nuevas.py, hooks/skill-en-agente.py);
@@ -12,7 +12,7 @@ Disparador: encadenado — lo importan los programas que inventarían o controla
   `--incluir-desactivados` muestra también los de paquetes apagados en settings, marcados «(desactivado)».
   Sin `--con-paquetes` la salida es la de siempre (la leen disparadores.py, herramientas-para.py y mapa_lector.py).
 
-Por qué (decisión de Fer, 2026-11-10): los PM y especialistas de un proyecto viven en `<proyecto>/.claude/agents/` y el kit de pyme en
+Por qué (decidido el 2026-11-10): los PM y especialistas de un proyecto viven en `<proyecto>/.claude/agents/` y el kit de pyme en
 una sola copia enlazada a las carpetas que lo usan; `~/.claude/agents/` queda para los especialistas generales. Cada programa que
 antes leía solo `~/.claude/agents` lee ahora TODAS las raíces, así los conteos, el mapa, el portero y el catálogo ven todo.
 

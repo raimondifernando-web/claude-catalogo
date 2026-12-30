@@ -11,6 +11,7 @@ import ntpath
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,8 @@ import types
 import unittest
 from pathlib import Path, PureWindowsPath
 from unittest import mock
+
+socket.getfqdn = lambda nombre="": nombre or "localhost"      # el servidor de mentira pregunta el nombre de la máquina al abrirse: en las Mac de GitHub tarda 35 segundos
 
 SKILLS = Path(__file__).resolve().parents[4] / "plugins/escala-diseno-video/skills"
 HEYGEN = SKILLS / "media-use/audio/scripts/lib/heygen.mjs"
