@@ -14,7 +14,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -275,6 +277,78 @@ class AlDiaAjustesL5(unittest.TestCase):
             out2 = self.correr(d, enlace)
             self.assertNotIn("AVISO:", out2)
             self.assertEqual(len(list(real.parent.glob("settings.json.antes-al-dia-*"))), 1)
+
+    def test_conectores_repetidos_se_frenan_y_se_sueltan(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); cc = d / "cc"
+            destino = cc / "plugins/cache/claude-catalogo/metodo/9.9.9/scripts"; destino.mkdir(parents=True)
+            shutil.copy(Path(__file__).resolve().parents[1] / "conectores_repetidos.py", destino)
+            s = cc / "settings.json"
+            s.write_text(json.dumps({"deniedMcpServers": [{"serverName": "otro"}], "nota": "ñandú"}))
+
+            reloj = [time.time() - 5000]
+
+            def sesiones(n, *conectores):               # se suman a las anteriores, como en la vida real
+                (cc / "projects/p").mkdir(parents=True, exist_ok=True)
+                for i in range(n):
+                    reloj[0] += 1
+                    ruta = cc / ("projects/p/%d.jsonl" % reloj[0])
+                    ruta.write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
+                        "mcp__%s__%s" % (c, f) for c in conectores for f in ("search_files", "read_file", "create_file")]}}) + "\n")
+                    os.utime(ruta, (reloj[0], reloj[0]))
+
+            def correr():
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(cc)}):
+                    os.environ.pop("CONECTORES_REPETIDOS_OFF", None)
+                    return self.correr(d, "%s CC=%s" % (s, cc))
+
+            def frenados():
+                return [e["serverName"] for e in json.loads(s.read_text()).get("deniedMcpServers", [])]
+            paquete, cuenta, drive = "plugin_small-business_google-drive", "claude_ai_Google_Drive", "plugin:small-business:google-drive"
+            sesiones(6, paquete)                        # tiene solo el del paquete: no se toca
+            correr(); self.assertEqual(frenados(), ["otro"])
+            sesiones(6, paquete, cuenta)                # los dos andando: se frena el del paquete
+            out = correr(); self.assertEqual(frenados(), ["otro", drive])
+            self.assertIn("AVISO:acomodé conectores repetidos", out)
+            self.assertEqual(json.loads(s.read_text())["nota"], "ñandú")
+            self.assertNotIn("conectores repetidos", correr())      # segunda corrida: nada
+            sesiones(3, "otra_cosa")                    # pocas sesiones: todavía no se da por desconectado
+            correr(); self.assertIn(drive, frenados())
+            sesiones(2, "otra_cosa")                    # cinco sin verlo, aunque haya viejas con los dos: vuelve el del paquete
+            correr(); self.assertEqual(frenados(), ["otro"])
+            sesiones(6, paquete, cuenta)
+            correr(); self.assertIn(drive, frenados())
+            s.write_text(json.dumps(dict(json.loads(s.read_text()), deniedMcpServers=[])))   # la persona lo sacó a mano: se respeta
+            correr(); self.assertEqual(frenados(), [])
+            s.write_text(json.dumps(dict(json.loads(s.read_text()), deniedMcpServers=[{"serverName": drive}])))   # y lo puso ella
+            sesiones(6, "otra_cosa")
+            correr(); self.assertEqual(frenados(), [drive])         # ese freno es suyo: no se suelta
+
+    def test_conectores_repetidos_con_estado_roto_o_apagado_no_tocan_nada(self):
+        cr = Path(__file__).resolve().parents[1] / "conectores_repetidos.py"
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); (d / "vigia").mkdir(); (d / "projects/p").mkdir(parents=True)
+            s = d / "settings.json"; s.write_text("{}")
+            (d / "projects/p/a.jsonl").write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
+                "mcp__%s__%s" % (c, f) for c in ("plugin_healthcare_PubMed", "claude_ai_PubMed") for f in ("search_articles", "get_full_text")]}}) + "\n")
+
+            def pedir(**env):
+                return subprocess.run([sys.executable, str(cr), "--cambios", str(s)], capture_output=True, text=True, timeout=60,
+                                      env=dict(os.environ, CLAUDE_CONFIG_DIR=str(d), **env)).stdout.split()
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), ["+plugin:healthcare:PubMed"])
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="1"), [])
+            for roto in ("[1, {}", '["x"]', '{"plugin:pubmed:PubMed": 3}'):
+                (d / "vigia/conectores-frenados.json").write_text(roto)
+                self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), ["+plugin:healthcare:PubMed"])
+            estado = d / "vigia/conectores-frenados.json"
+            estado.write_text('{"plugin:healthcare:PubMed": "puesto"}')
+            s.write_text("{a medio escribir")               # no se lee: no cuenta como que la persona sacó el freno
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), [])
+            self.assertIn('"puesto"', estado.read_text())
+            s.write_text('{"deniedMcpServers": "raro"}')
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), [])
+            r = subprocess.run([sys.executable, str(cr), "--aplicar", str(s), "+plugin:otro:ajeno"], timeout=60)
+            self.assertEqual((r.returncode, s.read_text()), (1, '{"deniedMcpServers": "raro"}'))
 
     def test_archivo_roto_no_se_reemplaza(self):
         with tempfile.TemporaryDirectory() as d:

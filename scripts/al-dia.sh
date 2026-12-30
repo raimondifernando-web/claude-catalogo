@@ -183,6 +183,20 @@ if [ -f "$S" ]; then
     || falta+=("bloqueo de las carpetas de llaves")
 fi
 
+# Conectores repetidos: tres paquetes traen Google Drive o PubMed y se pisan con el mismo servicio de tu cuenta de Claude (cada
+# sesión carga los dos). Se frena el del paquete SOLO si hubo una sesión reciente con los dos andando, y se suelta solo si el de
+# tu cuenta deja de aparecer. El paquete queda prendido. Lo decide conectores_repetidos.py (metodo). Apagar: CONECTORES_REPETIDOS_OFF=1 (no deshace lo ya hecho).
+if [ -f "$S" ] && xcode-select -p >/dev/null 2>&1; then
+  local CRP CRX CRL=(); CRP=$(ls -d "$CC"/plugins/cache/claude-catalogo/metodo/*/scripts/conectores_repetidos.py 2>/dev/null | sort -V | tail -1)
+  if [ -n "$CRP" ] && grep -q -- '"--cambios"' "$CRP" 2>/dev/null; then
+    while IFS= read -r CRX; do case "$CRX" in +plugin:*|-plugin:*) CRL+=("$CRX");; esac; done < <(/usr/bin/python3 -I "$CRP" --cambios "$S" 2>/dev/null)
+    e_conectores() { /usr/bin/python3 -I "$CRP" --aplicar "$1" "${CRL[@]}"; }
+    if [ ${#CRL[@]} -gt 0 ] && ajustar "acomodé conectores repetidos (${CRL[*]}): con + dejé de cargar la copia del paquete porque ya tenés ese servicio en tu cuenta de Claude; con - la volví a prender porque el de tu cuenta ya no está; para deshacerlo, borrá esa línea de deniedMcpServers en tu settings.json y no se vuelve a poner" e_conectores; then
+      /usr/bin/python3 -I "$CRP" --confirmar "${CRL[@]}" >/dev/null 2>&1
+    fi
+  fi
+fi
+
 # 4. Conexión con GitHub para los paquetes que vienen directo de GitHub (solo si hace falta)
 if ! ssh -T -o BatchMode=yes -o ConnectTimeout=10 git@github.com 2>&1 | grep -q "successfully authenticated"; then
   if [ $AUTO -eq 1 ]; then
