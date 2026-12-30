@@ -1,5 +1,11 @@
 # metodo — qué cambia para vos
 
+## 0.99.11 — 2026-12-30
+**Primer paso para que otra IA compruebe los trabajos antes de darlos por listos.** Llega solo y **viene apagado**: no frena, no avisa, no llama a ninguna IA y no gasta cupo. [manual-ok: etapa de prueba; el cliente no tiene que prender nada, se va a prender solo cuando esté la comprobación]
+- **Qué puede hacer hoy:** si se prende, mira cuándo habría hecho falta una comprobación (trabajos medianos o grandes que terminan sin prueba) y lo anota en tu computadora. Sirve para saber si se activaría bien antes de prenderlo de verdad.
+- **Qué guarda:** fecha, tipo de trabajo, motivo y cantidades. Nunca lo que pediste ni nombres de archivos.
+- **Qué falta:** la comprobación en sí, que se está probando aparte. Todavía no reconoce un trabajo delicado si es chico, y no se probó en uso real en Windows ni en Linux.
+
 ## 0.99.10 — 2026-12-30
 **Lo chico también sale con su modelo, y «chico» no es para siempre.** Llega solo con el paquete.
 - **Lo chico que se entiende solo ya no se lo queda la sesión:** sale con el ayudante, el modelo y el esfuerzo que diga el radar. Por ejemplo, documentar algo chico va a Haiku, el más barato. La sesión se queda solo con lo que son uno o dos pasos, depende de lo charlado o sigue algo empezado.
