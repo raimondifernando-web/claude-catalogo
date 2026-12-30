@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
+import { registrarListas } from './listas'
 import type { ActModelo, ActNodo, ActSesion, ActSinUso, Tarea, Categoria, Cambio, Cambios, Fila, Gasto, Limite, Medida, Modelo, OtraIA, Proxima, SaldoFila } from '../types'
 
 // Plugin «paneles»: tres paneles a la derecha, «Uso», «Tareas y pendientes» (uno solo) y «Actividad». Un plugin tiene un solo
@@ -2072,4 +2073,6 @@ export const register: Register = on => {
   registrarUnico(on)
   // Tercer panel: «Actividad» (agentes, subagentes y skills), en su propio archivo.
   registrarActividad(on)
+  // Sin panel: listas de herramientas y ayudantes más cortas al abrir (hooks/listas.ts).
+  registrarListas(on)
 }

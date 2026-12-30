@@ -48,8 +48,8 @@
     {
       "name": "escala-desarrollo",
       "source": "./plugins/escala-desarrollo",
-      "description": "Capa L4 para desarrollar tus propias herramientas con Claude (vibe coding): 1 skill (research-deep-dive) y 18 agentes. Revisores de solo lectura (code-reviewer, security-reviewer) explican en castellano qué arreglar primero. Construir: frontend-developer (páginas y tableros web), python-pro, javascript-pro, sql-pro, data-analyst, prompt-engineer, documentation-engineer. Decidir y gestionar: product-manager, technology-scout, jefe-de-ingenieria, jefe-de-proyectos, analista-de-bi. Investigación: research-analyst y afines.",
-      "version": "0.17.0",
+      "description": "Capa L4 para desarrollar tus propias herramientas con Claude (vibe coding): 1 skill (research-deep-dive) y 18 agentes. Revisores de solo lectura (code-reviewer, security-reviewer) explican en castellano qué arreglar primero. Construir: frontend-developer (páginas y tableros web), python-pro, javascript-pro, sql-pro, data-analyst, prompt-engineer, documentation-engineer. Decidir y gestionar: product-manager, technology-scout, jefe-de-ingenieria, jefe-de-proyectos, analista-de-bi. Investigación: research-analyst y afines. Con tu propia llave (solo Mac): usar-openrouter y usar-scrapingdog.",
+      "version": "0.18.0",
       "category": "development",
       "tags": [
         "l4",
@@ -372,7 +372,7 @@
       "name": "paneles",
       "source": "./plugins/paneles",
       "description": "Tres paneles a la derecha de la app que se abren solos: «Uso» (contexto, cupo del plan y saldos de tus IA de pago por uso), «Tareas y pendientes» (arriba las tareas de esta sesión, abajo la lista de .claude/PENDIENTES.md que arrastramos; se abre también con /tareas) y «Actividad» (qué agente, subagente o skill se activó, quién lo lanzó y si está trabajando ahora). Actividad guarda en tu Mac solo nombre y hora, nunca contenido; nada sale de tu máquina. Sin dependencias.",
-      "version": "0.6.4",
+      "version": "0.7.0",
       "category": "productivity",
       "tags": [
         "l3",

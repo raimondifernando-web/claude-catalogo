@@ -1,5 +1,10 @@
 # escala-desarrollo
 
+## 0.18.0 — 2026-12-30
+**Usá OpenRouter y Scrapingdog con tu propia llave.** Llega solo con el paquete; hoy funciona solo en Mac.
+- **Qué cambia:** `usar-openrouter` le pregunta a otros modelos de IA (entre ellos Perplexity, con fuentes) y `usar-scrapingdog` lee páginas que no abren, busca negocios en Google Maps y mira perfiles de Instagram. Los dos tienen topes propios en tu computadora; el freno firme es el límite de tu llave (OpenRouter) o el saldo de tu cuenta (Scrapingdog). Se probaron con servicios simulados: todavía no con llaves reales.
+- **Qué tenés que hacer:** nada si no las usás. Si las querés, creá tu llave en cada servicio y pegá en tu Terminal el comando que te va a mostrar Claude (una vez). La llave no va en el chat. [manual-ok: la llave la crea y la guarda la persona; no se puede automatizar]
+
 ## 0.17.0 — 2026-12-30
 **Ayudante nuevo para páginas y pantallas web.** `frontend-developer` hace landings, tableros, formularios y gráficos con HTML, CSS y JavaScript puros, pensados para el celular. Pide una referencia de cómo te gusta antes de dibujar y no publica nada sin tu sí. Llega solo con el paquete.
 - Aprovecha las guías de diseño de `escala-diseno-video` y `frontend-design` si las tenés; sin ellas también funciona.
