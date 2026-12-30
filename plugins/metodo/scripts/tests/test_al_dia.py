@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -275,6 +276,44 @@ class AlDiaAjustesL5(unittest.TestCase):
             out2 = self.correr(d, enlace)
             self.assertNotIn("AVISO:", out2)
             self.assertEqual(len(list(real.parent.glob("settings.json.antes-al-dia-*"))), 1)
+
+    def test_conectores_repetidos_se_frenan_y_se_sueltan(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); cc = d / "cc"
+            destino = cc / "plugins/cache/claude-catalogo/metodo/9.9.9/scripts"; destino.mkdir(parents=True)
+            shutil.copy(Path(__file__).resolve().parents[1] / "conectores_repetidos.py", destino)
+            s = cc / "settings.json"
+            s.write_text(json.dumps({"deniedMcpServers": [{"serverName": "otro"}], "nota": "ñandú"}))
+
+            def sesiones(n, *conectores):
+                shutil.rmtree(cc / "projects", ignore_errors=True); (cc / "projects/p").mkdir(parents=True)
+                for i in range(n):
+                    (cc / ("projects/p/%d.jsonl" % i)).write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
+                        "mcp__%s__%s" % (c, f) for c in conectores for f in ("search_files", "read_file", "create_file")]}}) + "\n")
+
+            def correr():
+                with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(cc)}):
+                    os.environ.pop("CONECTORES_REPETIDOS_OFF", None)
+                    return self.correr(d, "%s CC=%s" % (s, cc))
+
+            def frenados():
+                return [e["serverName"] for e in json.loads(s.read_text()).get("deniedMcpServers", [])]
+            paquete, cuenta, drive = "plugin_small-business_google-drive", "claude_ai_Google_Drive", "plugin:small-business:google-drive"
+            sesiones(6, paquete)                        # tiene solo el del paquete: no se toca
+            correr(); self.assertEqual(frenados(), ["otro"])
+            sesiones(6, paquete, cuenta)                # los dos andando: se frena el del paquete
+            out = correr(); self.assertEqual(frenados(), ["otro", drive])
+            self.assertIn("AVISO:acomodé conectores repetidos", out)
+            self.assertEqual(json.loads(s.read_text())["nota"], "ñandú")
+            self.assertNotIn("conectores repetidos", correr())      # segunda corrida: nada
+            sesiones(3, "otra_cosa")                    # pocas sesiones: todavía no se da por desconectado
+            correr(); self.assertIn(drive, frenados())
+            sesiones(6, "otra_cosa")                    # el de la cuenta ya no está: vuelve el del paquete
+            correr(); self.assertEqual(frenados(), ["otro"])
+            sesiones(6, paquete, cuenta)
+            correr(); self.assertIn(drive, frenados())
+            s.write_text(json.dumps(dict(json.loads(s.read_text()), deniedMcpServers=[])))   # la persona lo sacó a mano: se respeta
+            correr(); self.assertEqual(frenados(), [])
 
     def test_archivo_roto_no_se_reemplaza(self):
         with tempfile.TemporaryDirectory() as d:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """conectores_repetidos — encuentra conectores conectados dos veces (la misma herramienta por dos caminos) y mide con
-cuánto abre cada sesión. Solo informa: no apaga, desconecta ni cambia la configuración.
+cuánto abre cada sesión. A mano y en el aviso solo informa: no apaga, desconecta ni cambia la configuración.
+Lo único que se corrige es lo de FRENABLES, y lo hace `al-dia.sh` (Mac) con --cambios, --aplicar y --confirmar.
 
 Disparador: automático — lo llama salud_conectores.py en su refresco diario (segundo plano) y la línea sale en el aviso de
 apertura que ya existe (vigia/aviso.py). A mano: `conectores_repetidos.py`. Apagar: CONECTORES_REPETIDOS_OFF=1.
@@ -34,6 +35,15 @@ DE_FIRMA = {"authenticate", "complete_authentication"}
 DISTINTOS = {frozenset(("Claude_Browser", "claude-in-chrome")): "el navegador de la app y el Chrome de la persona"}
 # Los nombres vienen de los registros (los elige quien publica el conector): con signos raros no llegan al informe ni al aviso.
 NOMBRE_LIMPIO = re.compile(r"^[A-Za-z0-9._:@ -]{1,80}$")
+# Conectores que traen paquetes y se pisan con el mismo servicio conectado en la cuenta de Claude: {nombre en los registros:
+# (nombre para deniedMcpServers, cómo se llama el de la cuenta)}. Se frenan por nombre, nunca por dirección: el paquete y la
+# cuenta usan la misma. El paquete queda prendido.
+FRENABLES = {
+    "plugin_small-business_google-drive": ("plugin:small-business:google-drive", "google drive"),
+    "plugin_healthcare_PubMed": ("plugin:healthcare:PubMed", "pubmed"),
+    "plugin_pubmed_PubMed": ("plugin:pubmed:PubMed", "pubmed"),
+}
+SESIONES_MINIMAS = 5   # para dar por desconectado el de la cuenta hacen falta al menos estas sesiones sin verlo
 MARCAS = ('"deferred_tools_delta"', '"mcp_instructions_delta"', '"api-request-shape"', '"usage"')
 
 
@@ -147,6 +157,96 @@ def analizar(proyectos, dias=14, max_sesiones=40, ahora=None):
             "juntos": {(p[0], p[1]): len(veces[p[0]] & veces[p[1]]) for p in pares}}
 
 
+def servicio(conector, nombres):
+    """Cómo se llama un conector de la cuenta («google drive»); vacío si no es de la cuenta."""
+    if donde(conector) != "cuenta de Claude":
+        return ""
+    return (nombres.get(conector) or conector).replace("claude_ai_", "").replace("claude.ai ", "").replace("_", " ").strip().lower()
+
+
+def estado_frenos():
+    return config() / "vigia" / "conectores-frenados.json"
+
+
+def leer_json(ruta, defecto):
+    try:
+        d = json.loads(Path(ruta).read_text(encoding="utf-8"))
+        return d if isinstance(d, type(defecto)) else defecto
+    except (OSError, ValueError):
+        return defecto
+
+
+def propios():
+    return {n for n in leer_json(estado_frenos(), []) if isinstance(n, str)}
+
+
+def cambios(proyectos, ajustes, dias=14, max_sesiones=40):
+    """["+nombre", "-nombre"]: qué conector de paquete frenar o soltar.
+
+    Se frena solo si en UNA misma sesión reciente estaban los dos con funciones en común: así consta que el de la cuenta
+    anda. Se suelta solo lo que frenó este programa, cuando el de la cuenta ya no aparece: nadie se queda sin el servicio.
+    Si la persona sacó el freno a mano, no se vuelve a poner."""
+    lista = leer_json(ajustes, {}).get("deniedMcpServers", [])
+    if not isinstance(lista, list):
+        return []
+    desde = time.time() - dias * 86400
+    recientes = sorted((p for p in Path(proyectos).glob("*/*.jsonl") if _fecha(p) > desde), key=lambda p: -_fecha(p))[:max_sesiones]
+    juntos, vistos, sesiones = set(), set(), 0
+    for ruta in recientes:
+        try:
+            conectores, nombres, _ = leer_apertura(ruta)
+        except (OSError, AttributeError, TypeError, ValueError):
+            continue
+        if not conectores:
+            continue
+        sesiones += 1
+        cuenta = {servicio(c, nombres): {norma(f) for f in fs} for c, fs in conectores.items() if servicio(c, nombres)}
+        vistos |= set(cuenta)
+        for c, (nombre, serv) in FRENABLES.items():
+            if len(cuenta.get(serv, set()) & {norma(f) for f in conectores.get(c, ())}) >= 2:
+                juntos.add(nombre)
+    puestos = {e.get("serverName") for e in lista if isinstance(e, dict)}
+    mios, servicios = propios(), dict(FRENABLES.values())
+    out = ["+" + n for n in sorted(juntos - puestos - mios)]
+    if sesiones >= SESIONES_MINIMAS:
+        out += ["-" + n for n in sorted(mios & puestos & set(servicios)) if servicios[n] not in vistos]
+    return out
+
+
+def validos(pedidos):
+    return [p for p in pedidos if p[:1] in ("+", "-") and p[1:] in dict(FRENABLES.values())]
+
+
+def aplicar(archivo, pedidos):
+    """Edita `archivo`: la copia temporal que le pasa al-dia.sh, nunca el settings.json de verdad."""
+    pedidos = validos(pedidos)
+    try:
+        d = json.loads(Path(archivo).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 1
+    if not pedidos or not isinstance(d, dict) or not isinstance(d.get("deniedMcpServers", []), list):
+        return 1
+    lista = d.get("deniedMcpServers", [])
+    for p in pedidos:
+        lista = [e for e in lista if not (isinstance(e, dict) and e.get("serverName") == p[1:])]
+        if p[0] == "+":
+            lista.append({"serverName": p[1:]})
+    d["deniedMcpServers"] = lista
+    if not lista:
+        del d["deniedMcpServers"]
+    Path(archivo).write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return 0
+
+
+def confirmar(pedidos):
+    """Anota qué frenó este programa, después de que settings.json quedó cambiado."""
+    mios = propios()
+    for p in validos(pedidos):
+        (mios.add if p[0] == "+" else mios.discard)(p[1:])
+    escribir_informe(json.dumps(sorted(mios)), estado_frenos())
+    return 0
+
+
 def nombre_visible(r, c):
     n = r["nombres"].get(c, c)
     return "conector de la cuenta sin nombre" if UUID.fullmatch(n) else n
@@ -192,13 +292,22 @@ def main(argv=None):
             flujo.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] in (["--aplicar"], ["--confirmar"]):   # aparte: argparse toma «-plugin:…» por una opción
+        if apagado() or len(argv) < 2:
+            return 1
+        return aplicar(argv[1], argv[2:]) if argv[0] == "--aplicar" else confirmar(argv[1:])
     p = argparse.ArgumentParser(description="Informa conectores conectados dos veces.")
+    p.add_argument("--cambios", metavar="SETTINGS", help="para al-dia.sh: qué conector de paquete frenar (+) o soltar (-)")
     p.add_argument("--dias", type=int, default=14)
     p.add_argument("--max-sesiones", type=int, default=40)
     p.add_argument("--proyectos", default=str(config() / "projects"))
     p.add_argument("--salida", default=str(ruta_informe()))
     a = p.parse_args(argv)
     if apagado():
+        return 0
+    if a.cambios:
+        print("\n".join(cambios(a.proyectos, a.cambios, a.dias, a.max_sesiones)))
         return 0
     r = analizar(a.proyectos, a.dias, a.max_sesiones)
     if not r["con_conectores"]:
