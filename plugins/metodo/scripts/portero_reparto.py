@@ -806,7 +806,7 @@ def _presentar(datos, sesion, d):
         anotar(datos, sesion, "reparto", d, "charla" if not d.get("trabajo") else "sigue-a-medias" if d.get("a_medias") else "chico" if d.get("chico") else (
             "nada" if not texto else "sin-herramientas" if d.get("descartado") and not d.get("ayudante") else ""),
                **dict(zip(("modelo_sesion", "esfuerzo_sesion"), de_la_sesion(datos))))
-        if d.get("trabajo") and not texto and (d.get("a_medias") or d.get("chico")) and not d.get("con_ruteo"):
+        if d.get("trabajo") and not texto and (d.get("a_medias") or d.get("chico")) and not d.get("con_ruteo") and not d.get("insistio"):       # ya se frenó por este pedido
             TAM.empieza_la_sesion(datos, sesion, d, "sigue" if d.get("a_medias") else "chico")
         F.recordar(sesion, fila=(d.get("fila") or "otra") if d.get("trabajo") else "")
     if not texto or d.get("con_ruteo"):

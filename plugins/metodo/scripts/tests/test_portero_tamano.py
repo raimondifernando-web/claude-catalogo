@@ -210,13 +210,13 @@ class TestTamano(TR.Base):
         self.hook("SubagentStart", agent_id="otro", agent_type="analista", transcript_path=str(self.t))
         self.assertIsNone(self.cuenta(".otro"), "se sube una sola vez: al que sigue no se lo corta")
 
-    def test_si_despues_de_un_corte_lo_sigue_la_sesion_tambien_se_ve(self):
+    def test_si_despues_de_un_corte_no_lo_sigue_el_que_debia_se_dice_que_quedo_sin_terminar(self):
         suya = self.ayudante()
         self.pasos(20, HAIKU, suya, isSidechain=True)
         self.assertTrue(self.hace(agent_id="abc123")[0])
         self.cerrar("SubagentStop", FALTA, agent_id="abc123")
         self.pasos(1)
-        self.assertIn("para el ayudante (20 pasos) y lo sigue esta sesión (Claude Opus)", self.hace()[2])
+        self.assertIn("El trabajo del ayudante quedó sin terminar (20 pasos).", self.hace()[2])
         self.assertEqual(self.hace()[2], "")
 
     def test_un_ayudante_que_ya_corre_con_lo_que_corresponde_o_uno_de_opus_no_se_frena(self):
@@ -255,8 +255,8 @@ class TestTamano(TR.Base):
         with open(suya, "a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "assistant", "isSidechain": True, "message": {"model": HAIKU, "content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"informe": FALTA}}]}}) + "\n")
         self.cerrar("SubagentStop", "", agent_id="abc123")
-        self.assertIn("lo sigue esta sesión", self.hace()[2])
-        self.assertEqual([x["motivo"] for x in self.tamanos()], ["cortado", "se-cambio"])
+        self.assertIn("quedó sin terminar", self.hace("Agent", {"subagent_type": "otro-oficio", "prompt": "otra cosa", "model": "opus"})[2])
+        self.assertEqual([x["motivo"] for x in self.tamanos()], ["cortado", "sin-terminar"])
 
     def test_con_dos_ayudantes_que_dejaron_algo_cada_uno_tiene_su_renglon(self):
         for quien in ("uno", "dos"):
@@ -303,10 +303,13 @@ class TestTamano(TR.Base):
             self.assertTrue(self.hace()[0])
             self.atrasar()
             self.cerrar(dice_="¿Cuál uso?")
-            self.pedir(mensaje, transcript_path=str(self.t))
+            self.pedir_y_esperar(mensaje, transcript_path=str(self.t), env={"FALSO_REPARTO": dice(chico=True)})
             for _ in range(3):
                 self.assertFalse(self.hace()[0], mensaje)
                 self.quieto("s1")
+            self.pasos(15)
+            self.assertFalse(self.hace()[0], mensaje)
+            self.cerrar()
 
     def test_si_se_vuelve_a_repartir_se_cierra_la_cuenta_y_vale_el_freno_ya_dado(self):
         cuenta = {"previsto": "chico", "fila": "", "crece": None, "pos": 0, "n": 20, "ts": time.time(), "frenado": 5.0}

@@ -263,13 +263,14 @@ def _tras_un_corte(datos, sesion, nombre, ti, como):
     if not (como or F.es_trabajo(nombre, ti)):
         return
     hay = [(r, st) for r, st in ((r, _leer(r)) for r in _cortes(sesion)) if st]
-    tipo = str(ti.get("subagent_type") or "")
-    ruta, st = next(((r, st) for r, st in hay if tipo and tipo in (st["tipo"], (st["crece"] or {}).get("quien"))), hay[0] if hay else ("", None))
+    tipo = str(ti.get("subagent_type") or "") if como == "ayudante" else ""
+    suyo = next(((r, st) for r, st in hay if tipo and tipo in (st["tipo"], (st["crece"] or {}).get("quien"))), None)
+    ruta, st = suyo or (hay[0] if hay else ("", None))
     if not st:
         return
     _sacar(ruta)
-    anotar(datos, sesion, st, "se-cambio")
-    F.salida("PreToolUse", aviso=_quien_sigue(como, nombre, ti) if como else "Resultó más grande de lo previsto para el ayudante (%d pasos) y lo sigue %s." % (st["n"], _r()._la_sesion(_r().de_la_sesion(datos))))
+    anotar(datos, sesion, st, "se-cambio" if suyo else "sin-terminar")          # si no es el que debía seguir, puede ser otra tarea: no se dice quién sigue
+    F.salida("PreToolUse", aviso=_quien_sigue(como, nombre, ti) if suyo else "El trabajo del ayudante quedó sin terminar (%d pasos)." % st["n"])
 
 
 # ---------------------------------------------------------------- al terminar
