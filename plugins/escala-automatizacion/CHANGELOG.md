@@ -1,5 +1,8 @@
 # escala-automatizacion
 
+## 0.2.7 — 2026-12-30
+- **Leer una ejecución de n8n sin traer datos de clientes.** Las dos skills que miran ejecuciones ahora dicen cómo pedir solo el paso que hace falta. Va junto con el freno nuevo de `metodo` 0.99.6. Llega solo con el paquete.
+
 ## 0.2.6 — 2026-12-25
 - **`mcp-builder` vuelve a poder probar conectores.** Su programa de prueba llamaba a un modelo de Claude que ya no existe y fallaba. Ahora usa el vigente. El autor todavía no lo corrigió; cuando lo haga, se toma su versión.
 

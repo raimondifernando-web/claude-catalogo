@@ -6,6 +6,8 @@ sync: cowork
 
 # n8n MCP Tools Expert
 
+> **Local:** leer también `NOTA-LOCAL.md` de esta carpeta (forma segura de leer ejecuciones, sin datos de clientes).
+
 Master guide for using n8n-mcp MCP server tools to build workflows.
 
 ---

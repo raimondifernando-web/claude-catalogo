@@ -13,6 +13,15 @@
 - **Sabido y sin arreglar:** en una charla de más de 8 MB no se busca si hay claves: cuenta como que hay, y todo queda en Claude. Se probó leerlas enteras: en los 29 casos medidos igual aparecían datos de personas, así que no cambiaba nada, y la más lenta tardó casi 9 segundos.
 - **Todavía no se midió** con el Claude verdadero lo que cambia en esta versión.
 
+## 0.99.6 — 2026-12-30
+**Menos trabas y menos repetidos, sin que tengas que hacer nada.** Llega solo con el paquete.
+- **Tu computadora no se traba al unir:** las pruebas pesadas de `unir-a-main` van de a una, aunque haya varias sesiones uniendo a la vez. La que espera lo dice. Si cortás el programa, también se cortan sus pruebas.
+- **Aviso de repetidos:** una vez por semana, como mucho, te avisa si un conector está conectado dos veces o si la misma pieza está cargada por dos caminos. Solo avisa: no desconecta ni borra. Se apaga con `CONECTORES_REPETIDOS_OFF=1` o `REPETIDO_CARGADO_OFF=1`.
+- **n8n, sin datos de más:** si Claude va a traer una ejecución entera (puede tener datos de clientes y claves), se lo frena y se le dice cómo pedir solo lo necesario. Se apaga con `FRENO_N8N=0`.
+- **Pantallas con referencia:** antes de cambiar cómo se ve una página, a Claude se le recuerda una vez por sesión que pida una referencia y tu sí. Se apaga con `FRENO_UX=0`.
+- **Dos reglas nuevas que aparecen solas:** antes de tocar n8n y antes de mirar anuncios de la competencia.
+- **Lo que no se probó:** los dos frenos en una computadora con Windows real (sí con las pruebas automáticas para Windows).
+
 ## 0.99.5 — 2026-12-30
 **Un protocolo para arreglar errores y seis recetas nuevas.** Llega solo con el paquete; no hay nada que correr.
 - **`/metodo:arreglar`:** cuando algo «no funciona» o te dicen «ya está» y sigue roto. Primero reproduce la falla, después busca la causa, cambia lo mínimo y prueba el mismo caso. Al tercer intento fallido deja de emparchar y vuelve a buscar la causa.

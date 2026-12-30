@@ -1,5 +1,11 @@
 # paneles
 
+## 0.7.0 — 2026-12-30
+**Cada sesión arranca más liviana, en Mac.** Se aplica solo con la actualización; no hay nada que correr y los paneles se ven igual.
+- **Qué cambia:** al abrir, Claude recibe la lista de herramientas de tus conectores y la de ayudantes. Antes repetían el nombre del conector o los mismos permisos en cada renglón; ahora van una sola vez. Con muchos conectores, la primera lista queda a menos de la mitad. Claude sigue viendo todos los nombres y todas las explicaciones: nada se apaga.
+- **Si algo no encaja,** pasa la lista original, sin tocar.
+- **En Windows queda apagado** hasta probarlo en una computadora de verdad. En Mac se apaga con la variable `PANELES_LISTAS=0`.
+
 ## 0.6.4 — 2026-12-29
 Solo cambia un comentario del código. Los paneles se ven y andan igual.
 

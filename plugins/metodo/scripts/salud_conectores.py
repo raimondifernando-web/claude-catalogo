@@ -8,7 +8,7 @@ Disparador: automático — lo llama el aviso de apertura del plugin (hooks/hook
   Prueba de disparo: scripts/tests/test_salud_conectores.py (con un `claude` falso en el PATH; nunca el real).
 
 Subcomandos:
-  aviso [stdin: JSON del hook]   imprime 0-2 líneas, solo al abrir (source=startup)
+  aviso [stdin: JSON del hook]   imprime 0-3 líneas, solo al abrir (source=startup)
   refrescar [--cwd RUTA]         mide: `claude mcp list` desde esa carpeta + uso de 30 días en los transcripts + paquetes
                                  duplicados; escribe <config>/state/salud-ecosistema.json (atómico, con lock)
   informe [--breve] [--refrescar] [--cwd RUTA]   texto completo (--breve: líneas para el informe semanal)
@@ -21,6 +21,7 @@ Qué mide (todo local):
     de settings.json se lee SOLO la clave enabledPlugins). NO compara destinos de servidores: dos cuentas del mismo proveedor
     (p. ej. dos Hostinger) comparten URL y no son copia.
   · límite conocido: `claude mcp list` no muestra los conectores de claude.ai (los administra la app); esos quedan fuera.
+  · repetidos (conectores_repetidos.py y repetido_cargado.py): conectores conectados dos veces y piezas cargadas dos veces.
 Excepciones de duplicados: <config>/metodo/salud-excepciones.txt (`plugin@mercado  # motivo`).
 """
 import datetime
@@ -32,6 +33,10 @@ import subprocess
 import sys
 import tempfile
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import conectores_repetidos  # noqa: E402
+import repetido_cargado  # noqa: E402
 
 for _flujo in (sys.stdin, sys.stdout, sys.stderr):
     try:
@@ -349,6 +354,42 @@ def duplicados_de_paquetes():
     return out
 
 
+def medir_repetidos():
+    """{"conectores": [pares], "cargado": [líneas]}: lo conectado o cargado dos veces. Solo informa; un fallo da lista vacía."""
+    out = {"conectores": [], "cargado": []}
+    if not conectores_repetidos.apagado():
+        try:
+            r = conectores_repetidos.analizar(os.path.join(config(), "projects"))
+            if r["con_conectores"]:
+                conectores_repetidos.escribir_informe(conectores_repetidos.informe(r)[0], conectores_repetidos.ruta_informe())
+                out["conectores"] = conectores_repetidos.pares_para_aviso(r)
+        except Exception:
+            pass
+    if not repetido_cargado.apagado():
+        try:
+            out["cargado"] = [linea.strip(" •") for linea in repetido_cargado.revisar()[0]]
+        except Exception:
+            pass
+    return out
+
+
+def linea_repetidos(rep):
+    """(visible, contexto, firma) o None. Respeta los interruptores aunque la medición guardada sea anterior."""
+    conectores = [] if conectores_repetidos.apagado() else rep.get("conectores") or []
+    cargado = [] if repetido_cargado.apagado() else rep.get("cargado") or []
+    partes, ctx = [], []
+    if conectores:
+        partes.append(f"conectores conectados dos veces: {conectores[0]}" + (f" y {len(conectores) - 1} caso(s) más" if len(conectores) > 1 else ""))
+        ctx.append(f"El detalle está en {repetido_cargado.limpio(conectores_repetidos.ruta_informe())}.")
+    if cargado:
+        partes.append(f"cargado dos veces: {cargado[0][:200]}" + (f" y {len(cargado) - 1} caso(s) más" if len(cargado) > 1 else ""))
+    if not partes:
+        return None
+    vis = "Repetidos en Claude: " + " · ".join(partes) + "."
+    ctx = [vis] + ctx + ["Contáselo a la persona en palabras simples; no saques ni cambies nada sin su sí."]
+    return vis, " ".join(ctx), "|".join(conectores + cargado)
+
+
 # ── refresco ─────────────────────────────────────────────────────────────────
 def refrescar(cwd):
     lock = _ruta("salud-ecosistema.lock")
@@ -373,7 +414,8 @@ def refrescar(cwd):
         pesado = est.get("pesado") if isinstance(est.get("pesado"), dict) else {}
         if ahora - pesado.get("ts", 0) > TTL_PESADO:
             usos, parcial = contar_usos()
-            est["pesado"] = {"ts": ahora, "usos": usos, "parcial": parcial, "duplicados": duplicados_de_paquetes()}
+            est["pesado"] = {"ts": ahora, "usos": usos, "parcial": parcial, "duplicados": duplicados_de_paquetes(),
+                             "repetidos": medir_repetidos()}
         escribir_json(_ruta("salud-ecosistema.json"), est)
     finally:
         try:
@@ -429,7 +471,7 @@ def _agrupar_plugins(nombres):
 
 # ── aviso (hook) ─────────────────────────────────────────────────────────────
 def aviso_lineas(cwd, fuente="startup"):
-    """[(texto visible, contexto para Claude)] — 0 a 2 líneas, solo lee la caché (<100 ms). Si está vieja, lanza el refresco aparte."""
+    """[(texto visible, contexto para Claude)] — 0 a 3 líneas, solo lee la caché (<100 ms). Si está vieja, lanza el refresco aparte."""
     if apagado() or fuente != "startup":
         return []
     est = leer_json(_ruta("salud-ecosistema.json"), {})
@@ -464,7 +506,19 @@ def aviso_lineas(cwd, fuente="startup"):
         lineas.append((vis, ctx))
         est["avisado_duplicados"] = {"firma": firma, "fecha": hoy.isoformat()}
         escribir_json(_ruta("salud-ecosistema.json"), est)
-    return lineas[:2]
+    lineas = lineas[:2]
+    rep = linea_repetidos(pesado.get("repetidos") or {})
+    if rep:
+        previo = est.get("avisado_repetidos") if isinstance(est.get("avisado_repetidos"), dict) else {}
+        try:
+            dias = (hoy - datetime.date.fromisoformat(previo.get("fecha", "2000-01-01"))).days
+        except ValueError:
+            dias = 99
+        if previo.get("firma") != rep[2] or dias >= 7:       # cuando cambia y un recordatorio por semana
+            lineas.append(rep[:2])
+            est["avisado_repetidos"] = {"firma": rep[2], "fecha": hoy.isoformat()}
+            escribir_json(_ruta("salud-ecosistema.json"), est)
+    return lineas
 
 
 def cmd_aviso():
