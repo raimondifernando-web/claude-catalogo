@@ -16,8 +16,11 @@ en la pantalla de la persona. Si no pudo medir no avisa: prueba de nuevo al día
 
   portero_control.py ver       el último resultado (por defecto)
   portero_control.py correr    lo corre ahora
+  portero_control.py uso [<días>]   de los trabajos de verdad (7 días si no se dice): cuántos se hicieron con lo elegido, cuántos por una excepción válida, cuántos sin
+                               razón, y por qué no salió otra IA. Sale del registro: no consulta a nadie y no gasta nada
   portero_control.py medir [<archivo> …] [<cuántos>]   la medida completa, con las dos elecciones a la vez y en las condiciones de una sesión; gasta dos
-                               consultas por pedido (una si trae charla previa: ahí se mide si distingue seguir de empezar) y no toca el último resultado
+                               consultas por pedido (una si trae charla previa: ahí se mide si distingue seguir de empezar; o si dice «puede»: ahí se mide quién va y si
+                               puede hacerlo, y el detalle de cada caso queda en state/portero/medida-casos.json) y no toca el último resultado
   portero_control.py auto      lo que llama el hook: salvo que esté apagado, avisa si el último dio mal y lo lanza suelto si pasaron 7 días
 
 Disparador: automático (SessionStart → `auto`), salvo que esté apagado; a pedido con `correr`.
@@ -99,7 +102,7 @@ def trabajos_reales(desde):
                 if x["evento"] == "reparto":
                     d["siguen"] += motivo == "sigue-a-medias"
                     continue
-                if motivo == "sin-confirmar" or (x["evento"] == "reparto-en-sesion" and motivo != "sin-motivo" and motivo not in dict(R.CLASES)):
+                if motivo == "sin-confirmar" or (x["evento"] == "reparto-en-sesion" and motivo != "sin-motivo" and motivo not in R.VALIDOS):
                     continue             # no se sabe cómo terminó, o es de antes de la 0.99.4 y no trae clase: ni a favor ni en contra
                 d["trabajos"] += 1
                 otra_ia = motivo == "otra-ia" and str(x.get("ruteo") or "").split("/")[0] in R.OTRAS
@@ -115,11 +118,67 @@ def trabajos_reales(desde):
                     d["ayudante"][1] += hubo
                 else:
                     d["con_motivo"][motivo] = d["con_motivo"].get(motivo, 0) + 1
-                for k in ("modelo", "esfuerzo"):
+                for k in ("modelo", "esfuerzo") if motivo not in R.VALIDOS else ():         # con una excepción válida no había que usar lo elegido
                     v = x.get("con_" + k)
                     d[k][0] += v == "si"
                     d[k][1] += v in ("si", "no")
     return d
+
+
+def _renglones():
+    """El registro, con la parte que ya se corrió al archivo anterior."""
+    for n in ("elegidor.jsonl.1", "elegidor.jsonl"):
+        with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, n), encoding="utf-8", errors="replace") as f:
+            yield from f
+
+
+def uso(dias=7):
+    """De cada trabajo repartido, cómo terminó. Lo anterior a la 0.99.8 no trae el modelo de la sesión: se cuenta aparte y no se opina."""
+    desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat(timespec="seconds")
+    d, porque, sin_otras, ias, viejos = {"bien": 0, "otra": 0, "sin": 0, "duda": 0, "nose": 0}, {}, {}, {}, 0
+    for r in _renglones():
+        with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+            x = json.loads(r)
+            if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion"):
+                continue
+            motivo = str(x.get("motivo") or "")
+            if x.get("medida") != 2:
+                viejos += x["evento"] != "reparto" or motivo in ("chico", "sigue-a-medias")
+                continue
+            if x["evento"] == "reparto":
+                if x.get("ruteo"):
+                    ia = str(x["ruteo"]).split("/")[0]
+                    if ia in ("Claude Code",) + R.OTRAS:
+                        ias[ia] = ias.get(ia, 0) + 1
+                    for k in [k for k in R.SIN_OTRAS if k in (x.get("sin_otras") or [])]:
+                        sin_otras[k] = sin_otras.get(k, 0) + 1
+                if motivo in ("chico", "sigue-a-medias"):
+                    porque[motivo] = porque.get(motivo, 0) + 1
+            elif x["evento"] == "reparto-en-sesion":
+                if motivo in R.VALIDOS:
+                    porque[motivo] = porque.get(motivo, 0) + 1
+                else:
+                    d["duda" if motivo == "no-comprobado" else "sin"] += 1
+            elif "no" in (x.get("con_ayudante"), x.get("con_modelo")):
+                d["otra"] += 1
+            else:
+                d["bien" if x.get("con_modelo") == "si" else "nose"] += 1
+    validas, criollo = sum(porque.values()), R.PORQUE
+    orden = lambda c: sorted(c.items(), key=lambda x: (-x[1], x[0]))
+    total = sum(d.values()) + validas
+    if not total:
+        return "Uso real de los últimos %d días: ningún trabajo para contar todavía%s." % (dias, " (%d son de una versión que no anotaba el modelo de la sesión)" % viejos if viejos else "")
+    return "\n".join(x for x in (
+        "Uso real de los últimos %d días. De %d trabajos:" % (dias, total),
+        "- %d con lo elegido (ayudante y modelo)" % d["bien"],
+        "- %d los hizo la sesión por una excepción válida%s" % (validas, ": " + ", ".join("%d %s" % (n, criollo[k]) for k, n in orden(porque)) if porque else ""),
+        "- %d los hizo la sesión sin una razón válida" % d["sin"],
+        "- %d los hizo la sesión y no se pudo comprobar si correspondía" % d["duda"] if d["duda"] else "",
+        "- %d salieron con otro ayudante o modelo que el elegido" % d["otra"],
+        "- %d salieron, pero no se sabe con qué modelo" % d["nose"] if d["nose"] else "",
+        "IA elegida: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(ias)) if ias else "",
+        "Por qué no salió otra IA (puede haber más de una causa por trabajo): %s." % ", ".join("%s %d" % (k, n) for k, n in orden(sin_otras)) if sin_otras else "",
+        "Aparte, %d trabajos de una versión que no anotaba el modelo de la sesión: no se cuentan." % viejos if viejos else "") if x)
 
 
 def sin_respuesta(desde):
@@ -185,10 +244,52 @@ def medir_reparto():
     return d
 
 
+CASOS = os.path.join(P.ESTADO, "medida-casos.json")          # el detalle de la última medida a pedido
+DEL_PAQUETE = [os.path.dirname(os.path.realpath(__file__)), os.path.join(os.path.dirname(os.path.realpath(__file__)), "tests")]
+
+
+def _caso(p, r, fichas):
+    """Un caso de la medida, para poder buscar la causa después sin volver a gastar. «puede»: si el elegido tiene lo que el trabajo necesita; «general» si no va
+    ninguno del oficio; «nada-que-mirar» si el pedido no necesita ninguna herramienta. El texto se guarda solo si es de un examen del paquete."""
+    pide, quien = [n for n in R.NECESITA if n in (p.get("puede", p.get("necesita")) or [])], r["ayudante"] or r.get("descartado") or ""
+    falta = R.le_falta(fichas.get(quien), pide) if quien else []
+    propio = p.get("_del_paquete") is True
+    d = {"pedido": p["pedido"] if propio else p.get("_n", 0), "grupo": str(p.get("grupo") or "") if propio else "", "esperaba": p["ayudantes"] if propio else [], "eligio": r["ayudante"], "descarto": r.get("descartado") or "", "clase": r["fila"],
+         "pide": pide, "declaro": r.get("declara") or [], "quedo": r.get("necesita") or [], "aviso": r.get("duda") or []}
+    d["puede"] = "nada-que-mirar" if not pide else "general" if not r["ayudante"] else "no-se-sabe" if falta is None else "si" if not falta else "avisado" if set(falta) <= set(d["aviso"]) else "no"
+    # el mismo elegido con la regla de la 0.99.4: solo lo declarado, incluido que haya que tocar archivos
+    d["sin_deducir"] = "no" if falta and not R.le_falta(fichas.get(quien), d["declaro"]) else d["puede"]
+    return d
+
+
+def medir_quien(pedidos):
+    """Los pedidos con «puede»: una consulta cada uno. Si el elegido es del oficio y si PUEDE hacer el trabajo, que es lo que importa: no si se adivinó la lista."""
+    casos, sin, fichas = [], 0, R.herramientas()
+    P.escribir_privado(CASOS, "[]")      # si no contesta nadie, no queda el detalle de otra medida
+    for i, p in enumerate(pedidos):
+        r = R.repartir(p["pedido"], con_ruteo=True, tope=45, cuenta="control-")
+        if not r["ok"]:
+            sin += 1
+            print("%d/%d · no contestó" % (i + 1, len(pedidos)), flush=True)
+            continue
+        d = _caso(p, r, fichas)
+        d["bien"] = corto(d["eligio"]) in p["ayudantes"]
+        d["clase_bien"] = d["clase"] in p["filas"]
+        casos.append(d)
+        P.escribir_privado(CASOS, json.dumps(casos, ensure_ascii=False, indent=1))           # de a uno: si se corta, lo gastado no se pierde
+        print("%d/%d · %s · %s · puede: %s%s" % (i + 1, len(pedidos), d["eligio"] or "—", d["clase"], d["puede"], " · descartó a " + d["descarto"] if d["descarto"] else ""), flush=True)
+    cuantos = lambda campo, valor: sum(d[campo] == valor for d in casos)
+    grupos = ", ".join("%s %d de %d" % (g or "sin grupo", sum(d["bien"] for d in casos if d["grupo"] == g), cuantos("grupo", g)) for g in sorted({d["grupo"] for d in casos}))
+    piden = len(casos) - cuantos("puede", "nada-que-mirar")
+    return ("Quién lo hace: ayudante correcto %d de %d (%s) · clase correcta %d de %d · de %d que necesitan una herramienta, el elegido la tiene en %d, se avisó que quizás no en %d, no se sabe en %d, no la tiene en %d y fue uno general en %d (con la regla de la 0.99.4 habría ido uno que no puede en %d) · sin respuesta %d.\n"
+            "Caso por caso: %s" % (cuantos("bien", True), len(casos), grupos, cuantos("clase_bien", True), len(casos), piden, cuantos("puede", "si"), cuantos("puede", "avisado"),
+                                  cuantos("puede", "no-se-sabe"), cuantos("puede", "no"), cuantos("puede", "general"), cuantos("sin_deducir", "no"), sin, CASOS))
+
+
 def medir_seguir(pedidos):
     """Con una charla previa: si distingue seguir lo empezado de un trabajo nuevo, y si en los nuevos elige a uno que sepa y pueda. Una consulta por pedido."""
-    d = {"siguen": [0, 0], "nuevos": [0, 0], "ayudante": 0, "necesita": 0, "sin": 0}
-    mal = []
+    d = {"siguen": [0, 0], "nuevos": [0, 0], "ayudante": 0, "sin": 0}
+    mal, puede, fichas = [], [0, 0], R.herramientas()
     for i, p in enumerate(pedidos):
         with tempfile.TemporaryDirectory(prefix="metodo-medida-") as t:
             ruta = os.path.join(t, "charla.jsonl")
@@ -204,12 +305,17 @@ def medir_seguir(pedidos):
             d[cual][0] += bien
             d[cual][1] += 1
             d["ayudante"] += bool(sabe and not p["sigue"])
-            d["necesita"] += bool(not p["sigue"] and set(p["necesita"]) <= set(r.get("necesita") or []))
+            if not p["sigue"]:
+                caso = _caso(p, r, fichas)
+                puede[0] += bool(bien and caso["puede"] == "si")
+                puede[1] += bool(p["necesita"])
             if not sabe:
                 mal.append({"pedido": i + 1, "sigue": dijo, "ayudante": r["ayudante"], "sin_herramientas": r.get("descartado") or ""})
+            elif not p["sigue"] and caso["puede"] not in ("si", "nada-que-mirar"):
+                mal.append({k: caso[k] for k in ("eligio", "pide", "declaro", "puede")})
         print("%d/%d · con charla · %s" % (i + 1, len(pedidos), "no contestó" if not r["ok"] else "sigue" if r["a_medias"] else r["ayudante"] or "—"), flush=True)
-    return ("Con charla previa: seguir lo empezado, bien %d de %d · trabajo nuevo, bien %d de %d (en esos, ayudante correcto %d y herramientas necesarias %d) · sin respuesta %d.\nNo acertó: %s" % (
-        *d["siguen"], *d["nuevos"], d["ayudante"], d["necesita"], d["sin"], json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
+    return ("Con charla previa: seguir lo empezado, bien %d de %d · trabajo nuevo, bien %d de %d (en esos, ayudante correcto %d y el elegido tiene lo que hace falta en %d de %d que necesitan una herramienta) · sin respuesta %d.\nNo acertó: %s" % (
+        *d["siguen"], *d["nuevos"], d["ayudante"], *puede, d["sin"], json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
 
 
 def medir(archivos=(PEDIDOS_REPARTO,), cuantos=0):
@@ -217,10 +323,14 @@ def medir(archivos=(PEDIDOS_REPARTO,), cuantos=0):
     pedidos = []
     for a in archivos:
         with open(a, encoding="utf-8") as f:
-            pedidos += json.load(f)
+            propio = os.path.dirname(os.path.realpath(a)) in DEL_PAQUETE
+            pedidos += [dict(p, _n=i + 1, _del_paquete=propio) for i, p in enumerate(json.load(f))]
     pedidos = medibles_reparto(pedidos, E.piezas_instaladas())
     con_charla, pedidos = [p for p in pedidos if p.get("previa")][:cuantos or None], [p for p in pedidos if not p.get("previa")][:cuantos or None]
     seguir = medir_seguir(con_charla) if con_charla else ""
+    quien, pedidos = [p for p in pedidos if "puede" in p], [p for p in pedidos if "puede" not in p]
+    if quien:
+        seguir += ("\n" if seguir else "") + medir_quien(quien)
     if not pedidos:
         return seguir or "No hay pedidos que se puedan medir."
     bien, tardes, mal, skill_ok, a_tiempo, skill_bien, con_skill = [0, 0], [], [], 0, 0, 0, 0
@@ -330,7 +440,8 @@ def _no_se_sigue(d):
     return [k for k in ("ayudante", "modelo", "esfuerzo") if t.get(k, [0, 0])[1] >= MINIMO_REAL and t[k][0] < PISO_SEGUIDO * t[k][1]]
 
 
-MOTIVO_EN_CRIOLLO = {"sigue-a-medias": "porque seguía algo a medias", "chico": "porque era chico", "sin-herramientas": "porque el ayudante no tenía las herramientas"}
+MOTIVO_EN_CRIOLLO = {"sigue-a-medias": "porque seguía algo a medias", "chico": "porque era chico", "sin-herramientas": "porque el ayudante no tenía las herramientas",
+                     "lo-pidio": "porque así lo decía el pedido", "ya-es-el-elegido": "porque ya trabajaba con lo elegido", "ya-encargada": "porque otra sesión se lo encargó"}
 
 
 def _del_reparto(d):
@@ -414,6 +525,8 @@ if __name__ == "__main__":
             auto()
         elif que in ("ver", "correr"):
             print(contar(correr() if que == "correr" else leer()))
+        elif que == "uso":
+            print(uso(next((int(x) for x in sys.argv[2:] if x.isdigit() and 0 < int(x) < 1000), 7)))
         elif que == "medir":
             resto = sys.argv[2:]
             n = next((int(x) for x in resto if x.isdigit()), 0)

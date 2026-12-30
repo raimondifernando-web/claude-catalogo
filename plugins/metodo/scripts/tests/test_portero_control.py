@@ -8,7 +8,9 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 CONTROL = SCRIPTS / "portero_control.py"
@@ -122,8 +124,35 @@ class TestControl(unittest.TestCase):
                                    {"previa": antes, "pedido": "armá el plan de ventas", "sigue": False, "ayudantes": ["planner"], "necesita": []}]), encoding="utf-8")
         comunes.write_text(json.dumps([{"pedido": "armá el plan", "ayudantes": ["planner"], "filas": ["planear"]}]), encoding="utf-8")
         out = self.correr("medir", str(ped), str(comunes))
-        self.assertIn("seguir lo empezado, bien 0 de 1 · trabajo nuevo, bien 1 de 1 (en esos, ayudante correcto 1 y herramientas necesarias 1) · sin respuesta 0", out)
+        self.assertIn("seguir lo empezado, bien 0 de 1 · trabajo nuevo, bien 1 de 1 (en esos, ayudante correcto 1 y el elegido tiene lo que hace falta en 0 de 0 que necesitan una herramienta) · sin respuesta 0", out)
         self.assertIn("ayudante correcto 1 de 1", out, "las dos medidas salen de la misma corrida")
+
+    def test_la_medida_dice_si_el_elegido_puede_hacerlo(self):
+        self.con_ayudantes()
+        ped = self.tmp / "ped.json"
+        ped.write_text(json.dumps([{"pedido": "armá el plan", "grupo": "a", "_del_paquete": True, "ayudantes": ["planner"], "filas": ["planear"], "puede": []},
+                                   {"pedido": "escribí el programa", "grupo": "b", "ayudantes": ["python-pro"], "filas": ["implementar"], "puede": ["editar"]}]), encoding="utf-8")
+        out = self.correr("medir", str(ped))
+        self.assertIn("ayudante correcto ", out)
+        casos = json.loads((self.estado / "medida-casos.json").read_text(encoding="utf-8"))
+        self.assertEqual([c["pide"] for c in casos], [[], ["editar"]])
+        self.assertEqual([(c["pedido"], c["grupo"], c["esperaba"]) for c in casos], [(1, "", []), (2, "", [])], "un archivo de afuera no deja su texto, aunque diga que es del paquete")
+        self.assertIn("de 1 que necesitan una herramienta", out)
+        self.assertTrue(all(k in c for c in casos for k in ("esperaba", "eligio", "declaro", "quedo", "puede", "sin_deducir")), casos)
+
+    def test_un_caso_de_la_medida(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_control as K
+        fichas = {"lee": (["Read"], []), "todo": ([], [])}
+        r = lambda **k: dict({"ayudante": "", "fila": "implementar", "declara": [], "necesita": ["editar"], "duda": []}, **k)
+        p = {"pedido": "x", "ayudantes": ["a"], "puede": ["editar"], "_n": 7}
+        self.assertEqual(K._caso(p, r(), fichas)["pedido"], 7)
+        self.assertEqual(K._caso(dict(p, _del_paquete=True), r(), fichas)["pedido"], "x")
+        self.assertEqual(K._caso(dict(p, puede=[]), r(ayudante="lee"), fichas)["puede"], "nada-que-mirar")
+        for resp, puede, antes in ((r(ayudante="todo"), "si", "si"), (r(descartado="lee"), "general", "no"), (r(ayudante="lee"), "no", "no"), (r(ayudante="lee", duda=["editar"]), "avisado", "no"),
+                                   (r(ayudante="otro"), "no-se-sabe", "no-se-sabe"), (r(descartado="lee", declara=["editar"]), "general", "general")):
+            d = K._caso(p, resp, fichas)
+            self.assertEqual((d["puede"], d["sin_deducir"]), (puede, antes), resp)
 
     def test_los_pedidos_con_charla_estan_bien_armados(self):
         sys.path.insert(0, str(SCRIPTS))
@@ -132,6 +161,14 @@ class TestControl(unittest.TestCase):
         self.assertEqual(sorted(p["sigue"] for p in ped), [False] * 12 + [True] * 12)
         for p in ped:
             self.assertTrue(p["previa"][-1][0] == "Claude" and set(p["necesita"]) <= set(R.NECESITA) and bool(p["ayudantes"]) != p["sigue"], p["pedido"])
+
+    def test_los_pedidos_de_quien_puede_estan_bien_armados(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_reparto as R
+        ped = json.loads((SCRIPTS / "tests" / "pedidos-quien-puede.json").read_text(encoding="utf-8"))
+        self.assertEqual({g: sum(p["grupo"] == g for p in ped) for g in ("herramientas", "ninguno", "especialista")}, {"herramientas": 12, "ninguno": 6, "especialista": 6})
+        for p in ped:
+            self.assertTrue(p["ayudantes"] and set(p["puede"]) <= set(R.NECESITA) and set(p["filas"]) <= set(R.FILAS), p["pedido"])
 
     def test_los_pedidos_del_reparto_estan_bien_armados(self):
         ped = json.loads((SCRIPTS / "portero-pedidos-reparto.json").read_text(encoding="utf-8"))
@@ -218,6 +255,31 @@ class TestControl(unittest.TestCase):
         self.correr("correr")
         self.assertTrue(list((self.estado / "elegidor").glob("control-2*")))
         self.assertFalse(list((self.estado / "elegidor").glob("fondo-*")), "la prueba de piezas nuevas y el control no se sacan consultas")
+
+
+class TestUso(unittest.TestCase):
+    def test_el_uso_real_se_resume_sin_consultar_a_nadie(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_control as C
+        fecha = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        bien = {"evento": "reparto-delegado", "con_ayudante": "si", "con_modelo": "si"}
+        filas = [bien] * 3 + [dict(bien, con_modelo="no"), dict(bien, con_modelo="no-medido"), {"evento": "reparto-en-sesion", "motivo": "lo-pidio"},
+                 {"evento": "reparto-en-sesion", "motivo": "sin-motivo", "dijo": "chico"}, {"evento": "reparto-en-sesion", "motivo": "sin-motivo"},
+                 {"evento": "reparto-en-sesion", "motivo": "no-comprobado", "dijo": "sigue-a-medias"}, {"evento": "reparto", "ruteo": "texto raro/x/y", "sin_otras": ["texto raro"]},
+                 {"evento": "reparto", "motivo": "chico"}, {"evento": "reparto", "motivo": "charla"}, {"evento": "reparto", "ruteo": "Claude Code/opus/high", "sin_otras": ["charla-muy-larga"]}]
+        filas = [dict(x, fecha=fecha, medida=2) for x in filas] + [{"evento": "reparto-en-sesion", "motivo": "", "fecha": fecha}, {"evento": "reparto", "motivo": "chico", "fecha": fecha},
+                                                                  dict(bien, fecha="2020-01-01T00:00:00+00:00", medida=2)]
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(C.P, "ESTADO", t), mock.patch.object(C.E, "preguntar", side_effect=AssertionError("no gasta")):
+            self.assertIn("ningún trabajo para contar", C.uso())
+            (Path(t) / "elegidor.jsonl").write_text("roto\n" + "".join(json.dumps(x) + "\n" for x in filas), encoding="utf-8")
+            (Path(t) / "elegidor.jsonl.1").write_text(json.dumps(dict(bien, fecha=fecha, medida=2)) + "\n", encoding="utf-8")
+            out = C.uso()
+            semana = C.trabajos_reales("2026-01-01")
+        self.assertNotIn("texto raro", out)
+        self.assertEqual(semana["modelo"], [3, 4], "una excepción válida no cuenta en contra; lo no medido, tampoco")
+        for si in ("De 11 trabajos", "- 4 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 es chico, 1 así lo dice el pedido",
+                   "- 2 los hizo la sesión sin una razón válida", "- 1 los hizo la sesión y no se pudo comprobar si correspondía", "- 1 salieron con otro", "- 1 salieron, pero no se sabe", "charla-muy-larga 1", "Aparte, 2 trabajos"):
+            self.assertIn(si, out)
 
 
 if __name__ == "__main__":
