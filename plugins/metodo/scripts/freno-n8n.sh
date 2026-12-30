@@ -4,11 +4,13 @@
 # programa falta, frena SOLO los pedidos que tocan ejecuciones de n8n; todo lo demás pasa.
 # Disparador: automático (hooks/hooks.json, antes de la herramienta). Apagar: FRENO_N8N=0.
 [ "$FRENO_N8N" = "0" ] && exit 0
+# La entrada se lee una sola vez. Si no menciona «execution» (todo lo que este freno mira lo contiene), sale sin arrancar Python.
+if command -v cat >/dev/null 2>&1; then ENTRADA=$(cat); else IFS= read -r -d '' ENTRADA || true; fi
+shopt -s nocasematch
+case "$ENTRADA" in *execution*) ;; *) exit 0 ;; esac
 sin_programa() {
-  local ENTRADA=""
-  IFS= read -r -d '' ENTRADA || true
   case "$ENTRADA" in
-    *__n8n_executions*|*__get_workflow_execution*|*api/v1/executions*includeData*|*rest/executions/*)
+    *__n8n_executions*|*__get_workflow_execution*|*api/v1/executions*includeData*|*rest/executions/*|*execution_data*)
       echo "[freno n8n] Frenado por las dudas: no puedo revisar este pedido de ejecuciones de n8n ($1). Para apagar el freno: FRENO_N8N=0." >&2
       exit 2 ;;
   esac
@@ -21,7 +23,7 @@ case "${METODO_SO_PRUEBA:-$(uname -s 2>/dev/null)}" in
   MINGW*|MSYS*|CYGWIN*)
     . "$DIR/_python-windows.sh" 2>/dev/null || sin_programa "falta una parte del paquete"
     elegir_python_windows || sin_programa "no encontré Python"
-    PYTHONUTF8=1 "${PYC[@]}" "$DIR/freno-n8n.py"
+    printf '%s' "$ENTRADA" | PYTHONUTF8=1 "${PYC[@]}" "$DIR/freno-n8n.py"
     exit $? ;;
 esac
 PY=$(command -v python3 2>/dev/null)
@@ -31,4 +33,4 @@ PY=$(command -v python3 2>/dev/null)
 if [ "$PY" = "/usr/bin/python3" ] && command -v xcode-select >/dev/null 2>&1 && ! xcode-select -p >/dev/null 2>&1; then
   sin_programa "faltan las herramientas de Apple que traen Python"
 fi
-"$PY" "$DIR/freno-n8n.py"
+printf '%s' "$ENTRADA" | "$PY" "$DIR/freno-n8n.py"

@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -58,6 +59,27 @@ class FrenoN8n(Base):
         self.decide(OFICIAL, {"includeData": True, "nodeNames": ["Procesar"]}, 0)
         self.decide(OFICIAL, {"includeData": True, "nodeNames": [1]}, 2)
         self.decide("mcp__otro__buscar", {"includeData": True}, 0)
+
+    def test_nombres_de_nodo_y_preview(self):
+        ver = lambda n: {"action": "get", "mode": "filtered", "nodeNames": [n]}
+        for nombre in ("Transformar datos", "Information", "Chatwoot"):
+            self.decide(CONECTOR, ver(nombre), 0)
+        for nombre in ("On form submission", "When chat message received", "Webhook1", "formTrigger"):
+            self.decide(CONECTOR, ver(nombre), 2)
+        self.decide(CONECTOR, {"action": "get", "mode": "preview"}, 0)
+        self.decide(CONECTOR, {"action": "get", "mode": "preview", "includeInputData": True}, 2)
+
+    def test_el_mensaje_dice_la_salida(self):
+        r = self.correr(N8N, {"tool_name": CONECTOR, "tool_input": {"action": "get", "id": "1"}})
+        for texto in ('mode="filtered"', "nodeNames", "leer el flujo (no la ejecución)"):
+            self.assertIn(texto, json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_base_en_varias_lineas_y_http_client(self):
+        for c in ("psql n8n <<'F'\nselect *\nfrom execution_data;\nF", "mariadb n8n -e 'select * from execution_data'",
+                  "pg_dump -t execution_data n8n",
+                  "python3 -c \"import http.client; c.request('GET','/api/v1/executions?includeData=true')\""):
+            with self.subTest(c=c):
+                self.assertEqual(self.correr(N8N, orden("Bash", c)).returncode, 2)
 
     def test_bash_y_powershell(self):
         malas = [("Bash", f'curl -s "{API}?includeData=true"'),
@@ -113,6 +135,16 @@ class LanzadorN8n(Base):
     def test_normal(self):
         self.assertEqual(self.sh(self.MALO).returncode, 2)
         self.assertEqual(self.sh(orden("Bash", "ls")).returncode, 0)
+
+    def test_sale_antes_de_python_si_no_hay_nada_que_mirar(self):
+        env = self.falsos(True)
+        registro = Path(self.cfg) / "llamadas"
+        py = Path(self.cfg) / "bin" / "py"
+        py.write_text(py.read_text().replace("#!/bin/bash\n", f'#!/bin/bash\necho x >> "{registro}"\n'))
+        self.assertEqual(self.sh(orden("Bash", "ls -la " + "a" * 200000), env).returncode, 0)
+        self.assertFalse(registro.exists())
+        self.assertEqual(self.sh(orden("Bash", f"CURL {API.upper()}?includeData=true"), env).returncode, 2)
+        self.assertTrue(registro.exists())
 
     def test_windows_con_py_3(self):
         env = self.falsos(True)
@@ -178,6 +210,16 @@ class FrenoUx(Base):
         for i, (tool, c) in enumerate(solo_leen):
             with self.subTest(c=c):
                 self.assertFalse(self.frena(orden(tool, c, session_id=f"l{i}")))
+
+    def test_borra_marcas_de_mas_de_30_dias(self):
+        carpeta = Path(self.cfg) / "metodo" / "freno-ux-estado"
+        carpeta.mkdir(parents=True)
+        for nombre, dias in (("vieja.json", 40), ("nueva.json", 2), ("otra.txt", 40)):
+            (carpeta / nombre).write_text("{}")
+            t = time.time() - dias * 86400
+            os.utime(carpeta / nombre, (t, t))
+        self.frena(self.write("web/a.css", "marca"))
+        self.assertEqual(sorted(p.name for p in carpeta.iterdir()), ["marca.json", "nueva.json", "otra.txt"])
 
     def test_roto_apagado_y_sin_poder_anotar_dejan_pasar(self):
         for mala in ("{roto", "[1]", '{"tool_name":"Edit","tool_input":"x"}'):

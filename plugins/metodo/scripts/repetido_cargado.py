@@ -27,6 +27,11 @@ def carpeta_config():
     return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 
 
+def limpio(texto):
+    """Nombres y rutas vienen de archivos que puede escribir un tercero: sin signos raros y cortos antes de mostrarlos."""
+    return re.sub(r"[^\w@.:/\\~ -]", "?", str(texto))[:80]
+
+
 def apagado():
     return os.environ.get("REPETIDO_CARGADO_OFF") == "1"
 
@@ -58,14 +63,14 @@ def piezas(cfg, prendidos, sueltas):
     for clave in prendidos:
         for e in instalados.get(clave, []):
             if e.get("scope") == "user" and e.get("installPath"):
-                agregar(f"el paquete «{clave}»", clave.split("@")[0], e["installPath"])
+                agregar(f"el paquete «{limpio(clave)}»", clave.split("@")[0], e["installPath"])
     casa = os.path.expanduser("~")
     for s in sueltas:
         try:
             nombre = leer_json(os.path.join(os.path.expanduser(s), ".claude-plugin", "plugin.json"))["name"]
         except (OSError, ValueError, KeyError):
             nombre = os.path.basename(s.rstrip("/\\"))
-        agregar(f"la copia suelta «{s.replace(casa, '~')}»", nombre, s)
+        agregar(f"la copia suelta «{limpio(s.replace(casa, '~'))}»", nombre, s)
     return salida
 
 
@@ -100,7 +105,7 @@ def repetidos(lista, sin_leer):
     for nombre, quienes in por_nombre.items():
         if len(quienes) > 1:
             grupos.setdefault(tuple(sorted(quienes)), [])
-    return [f"  • {' y '.join(quienes)}" + (f" (comparten {', '.join(sorted(cs))})" if cs else " (mismo nombre)")
+    return [f"  • {' y '.join(quienes)}" + (f" (comparten {limpio(', '.join(sorted(cs)))})" if cs else " (mismo nombre)")
             for quienes, cs in sorted(grupos.items())]
 
 
@@ -134,7 +139,7 @@ def main(argv=None):
         print("\n".join(lineas))
     if sin_leer:
         casa = os.path.expanduser("~")
-        print("Cargado dos veces (aviso): no pude revisar " + ", ".join(c.replace(casa, "~") for c in sin_leer) + ".")
+        print("Cargado dos veces (aviso): no pude revisar " + ", ".join(limpio(c.replace(casa, "~")) for c in sin_leer) + ".")
         return 1
     return 0
 

@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 PERMITIDOS = {"frontend-developer", "email-designer"}
 EXT_UI = {".css", ".scss", ".html", ".htm", ".jsx", ".tsx", ".vue", ".svelte"}
@@ -27,6 +28,7 @@ IGNORAR = {"node_modules", ".git", "graphify-out", "tests", "test", "__pycache__
 TEMPORALES = ("/tmp/", "/private/tmp/", "/private/var/folders/", "/var/folders/")
 MAX_LINEAS = 2
 MAX_RETOQUES = 6
+DIAS_MARCA = 30
 
 PIEZAS = re.compile(r'"[^"]*"|\'[^\']*\'|>>?|[;&|\n]+|[^\s"\';&|<>]+')
 ULTIMO_ES_DESTINO = {"cp", "mv", "copy", "move", "cpi", "mi", "copy-item", "move-item"}
@@ -125,6 +127,22 @@ def guardar_estado(ruta, estado):
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     with open(ruta, "w", encoding="utf-8") as f:
         json.dump(estado, f)
+    limpiar_viejas(os.path.dirname(ruta))
+
+
+def limpiar_viejas(carpeta):
+    """Borra las marcas propias (*.json de esta carpeta) de más de DIAS_MARCA días. Un fallo no importa."""
+    corte = time.time() - DIAS_MARCA * 86400
+    try:
+        for n in os.listdir(carpeta):
+            p = os.path.join(carpeta, n)
+            try:
+                if n.endswith(".json") and os.path.getmtime(p) < corte:
+                    os.remove(p)
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def mensaje(nombre):

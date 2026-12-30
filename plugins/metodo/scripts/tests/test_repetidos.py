@@ -119,6 +119,17 @@ class Cargado(Base):
         self.assertEqual(r.returncode, 1)
         self.assertIn("no pude revisar", r.stdout)
 
+    def test_ruta_con_signos_raros_se_limpia(self):
+        self.armar()
+        rara = self.cfg / "mods" / "a`$(x)<b>"
+        self.pieza(rara, "rara", "pendientes")
+        escribir(self.cfg / "settings.json", json.dumps({"env": {"CLAUDE_CODE_PLUGIN_DIRS": os.pathsep.join(
+            [str(rara), str(self.cfg / "mods" / "sueltos")])}}))
+        salida = self.correr("repetido_cargado.py").stdout
+        for signo in "`$<>(":
+            self.assertNotIn(signo, salida.split("•", 1)[1].split(" (comparten")[0])
+        self.assertEqual(len(rc.limpio("x" * 500)), 80)
+
     def test_mismo_nombre(self):
         lista = rc.repetidos([("a", "x", str(self.cfg)), ("b", "x", str(self.cfg))], [])
         self.assertIn("(mismo nombre)", lista[0])
@@ -137,7 +148,7 @@ class EnElAviso(Base):
         self.preparar()
         lineas = salud.aviso_lineas("/x")
         self.assertEqual(len(lineas), 1)
-        self.assertIn("conectados dos veces: firecrawl (esta computadora) y otro (esta computadora)", lineas[0][0])
+        self.assertIn("conectados dos veces: «firecrawl» (esta computadora) y «otro» (esta computadora)", lineas[0][0])
         self.assertEqual(salud.aviso_lineas("/x"), [])
 
     def test_interruptor_vale_sobre_lo_ya_medido(self):

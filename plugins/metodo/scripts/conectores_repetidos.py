@@ -154,7 +154,7 @@ def nombre_visible(r, c):
 
 def pares_para_aviso(r):
     """["X (cuenta de Claude) y Y (Mac)", …] para la línea de apertura."""
-    return [f"{nombre_visible(r, p[0])} ({donde(p[0])}) y {nombre_visible(r, p[1])} ({donde(p[1])})" for p in r["pares"]]
+    return [f"«{nombre_visible(r, p[0])}» ({donde(p[0])}) y «{nombre_visible(r, p[1])}» ({donde(p[1])})" for p in r["pares"]]
 
 
 def informe(r):

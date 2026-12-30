@@ -380,7 +380,7 @@ def linea_repetidos(rep):
     partes, ctx = [], []
     if conectores:
         partes.append(f"conectores conectados dos veces: {conectores[0]}" + (f" y {len(conectores) - 1} caso(s) más" if len(conectores) > 1 else ""))
-        ctx.append(f"El detalle está en {conectores_repetidos.ruta_informe()}.")
+        ctx.append(f"El detalle está en {repetido_cargado.limpio(conectores_repetidos.ruta_informe())}.")
     if cargado:
         partes.append(f"cargado dos veces: {cargado[0][:200]}" + (f" y {len(cargado) - 1} caso(s) más" if len(cargado) > 1 else ""))
     if not partes:
