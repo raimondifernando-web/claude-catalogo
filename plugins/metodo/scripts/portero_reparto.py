@@ -670,7 +670,7 @@ def linea(d, skills, cwd):
     elif quien and nombra("duda"):
         como += " A %s le puede faltar cómo %s: si el trabajo lo pide y no puede, esa parte la hace esta sesión, o va general-purpose." % (quien, " y ".join(nombra("duda")))
     return ("Quién hace este pedido y con qué IA, decidido mirando todos los ayudantes instalados y el radar de hoy. %s %s Así se hace: "
-            "esta sesión no se lo queda por comodidad. Solo lo hace ella si la persona lo pidió, o si se cumple y se dice con estas palabras: «sigue algo a medias», «es chico» "
+            "esta sesión no se lo queda por comodidad. Solo lo hace ella si se cumple y se dice con estas palabras: «lo pidió la persona», «sigue algo a medias», «es chico» "
             "(hasta 2 archivos y unas 20 líneas) o «no tiene las herramientas». Se comprueba, y la persona ve en pantalla quién lo hizo y por qué." % (como, guia)).replace("  ", " ")
 
 
@@ -1000,7 +1000,7 @@ def despues(datos, sesion, nombre, ti, inicio, frenada):
         if como and not generico:
             if frenada:
                 return True              # falta la skill: se cuenta cuando el encargo salga de verdad
-            aviso = _lo_hace(d, como, tipo, ti)
+            aviso = _lo_hace(d, como, nombre, tipo, ti)
             if aviso:
                 F.salida("PreToolUse", aviso=aviso)
             if como == "otra-ia":        # se cuenta cuando termine bien (tras_el_comando); si falla no se lo vuelve a frenar
@@ -1022,19 +1022,19 @@ def despues(datos, sesion, nombre, ti, inicio, frenada):
             if not frenada:              # ya se dijo una vez: sigue como decidió la sesión
                 if como:
                     sacar(sesion)
-                    F.salida("PreToolUse", aviso=_lo_hace(d, como, tipo, ti))
+                    F.salida("PreToolUse", aviso=_lo_hace(d, como, nombre, tipo, ti))
                     anotar(datos, sesion, "reparto-delegado", d, "generico", **cumplio(d, como, tipo, ti))
                     _comparar(d, tipo, ti, como)
                 else:
                     dijo, toca = por_que_no(datos), _le_toca(d, datos, yo)
-                    vale = True if toca else _es_cierto(dijo, d, nombre, ti)
+                    vale = True if toca else _es_cierto(dijo, d, nombre, ti, str(datos.get("cwd") or ""))
                     if dijo == "sin-motivo" and not os.path.isfile(str(datos.get("transcript_path") or "")):
                         vale = None      # sin la charla no se sabe si dijo algo
                     if vale is False and not d.get("insistio"):           # el segundo y último: solo si se sabe que la razón no vale
                         _guardar(sesion, dict(d, frenado=time.time(), insistio=1))
                         anotar(datos, sesion, "reparto-freno", d, "insistio", dijo=dijo if dijo != "sin-motivo" else "")
                         return F.negar("Último aviso por este pedido: %s. Le toca a %s. %s" % (POR_QUE_NO_VALE.get(dijo, "no dijiste ninguna razón para quedártelo"), _elegido(d), texto))
-                    _en_sesion(datos, sesion, d, toca or (dijo if vale else "sin-motivo"), dijo, yo)
+                    _en_sesion(datos, sesion, d, toca or (dijo if vale else "sin-motivo" if vale is False else "no-comprobado"), dijo, yo)
                 if nuevo:
                     F.salida("PreToolUse", texto)            # se frenó por lo mismo antes de que la persona contestara: esta vez va como dato
             return frenada
@@ -1051,13 +1051,24 @@ def despues(datos, sesion, nombre, ti, inicio, frenada):
 # ---------------------------------------------------------------- lo que ve la persona, y si la sesión tenía razón en quedárselo
 
 ESFUERZO = {"low": "bajo", "medium": "medio", "high": "alto", "xhigh": "muy alto", "max": "máximo"}
-PORQUE = {"sigue-a-medias": "sigue algo que ya estaba empezado", "chico": "es chico", "lo-pidio": "se lo pediste", "sin-herramientas": "el elegido no tiene con qué hacerlo",
+PORQUE = {"sigue-a-medias": "sigue algo que ya estaba empezado", "chico": "es chico", "lo-pidio": "así lo dice el pedido", "sin-herramientas": "el elegido no tiene con qué hacerlo",
           "ya-es-el-elegido": "ya trabaja con lo que corresponde", "ya-encargada": "otra sesión se lo encargó"}
 VALIDOS = tuple(PORQUE)
-# La persona pide que lo haga esta misma sesión. «No lo hagas vos» no.
-PIDE_ACA = re.compile(r"(?i)(?<!no )\b(?:hac|resolv|encarg|ocup)\w{0,6}(?:lo|la|los|las|te)? (?:vos|t[uú] mism[oa]|en esta (?:misma )?sesi[oó]n)\b|"
-                      r"\bno (?:se )?(?:lo |la )?(?:delegues|derives)\b|\bsin (?:delegar|(?:abrir |usar )?(?:ayudantes|agentes|subagentes))\b|"
-                      r"\bno (?:uses|abras|llames) (?:a )?(?:ning[uú]n |otr[oa] )?(?:ayudante|agente|subagente)s?\b|\bdo it yourself\b|\bdon'?t delegate\b|\bwithout (?:sub)?agents\b")
+# La persona pide que lo haga esta misma sesión. Solo formas claras: con la duda no se lo da por pedido, y la sesión puede decir «lo pidió la persona».
+_VERBO_ACA = r"(?:h[aá]c|haz|resolv|resu[eé]lv|encarg|ocup|escrib|arregl|arm|cambi|corr[eé]|termin|prob|edit|cre[aá])\w{0,8}"
+PIDE_ACA = re.compile(r"(?i)\b%s (?:vos|t[uú] mism[oa]|en esta (?:misma )?sesi[oó]n|(?<=(?:lo|la|os|as|te) )ac[aá](?: mismo)?(?=\s*(?:[.,;:!?)]|$|y\b)))(?!\w)|"
+                      r"\bno (?:se )?(?:lo |la )?(?:delegues|derives)\b|\bsin (?:delegar|(?:abrir|usar|llamar a) (?:ayudantes|agentes|subagentes))\b|"
+                      r"\bno (?:uses|abras|llames) (?:a )?(?:ning[uú]n |otr[oa] )?(?:ayudante|agente|subagente)s?\b|\bdo it yourself\b|\bdon'?t delegate\b|\bwithout using (?:sub)?agents\b" % _VERBO_ACA)
+_NEGADO = re.compile(r"(?i)\b(?:no|ni|nunca|not|don'?t|never)\b[^.,;:\n]{0,20}$")
+_CITADO = re.compile(r"```.*?(?:```|\Z)|«[^»]{0,2000}»|“[^”]{0,2000}”|\"[^\"\n]{0,2000}\"|^[ \t]*>[^\n]*", re.S | re.M)
+
+
+def pide_aca(texto):
+    """¿La persona pide que lo haga esta sesión? No cuentan lo negado, lo citado ni el medio de un texto largo, que suele ser algo pegado."""
+    t = _CITADO.sub(" ", texto)
+    if len(t) > 1500:
+        t = t[:400] + "\n" + t[-400:]
+    return any(not _NEGADO.search(t[max(0, m.start() - 40):m.start()]) for m in PIDE_ACA.finditer(t))
 
 
 def de_la_sesion(datos):
@@ -1068,9 +1079,16 @@ def de_la_sesion(datos):
     with contextlib.suppress(OSError, TypeError, ValueError):
         with open(str(datos.get("transcript_path") or ""), "rb") as f:
             f.seek(max(0, f.seek(0, 2) - 2_000_000))
-            hallados = re.findall(rb'"model": ?"claude-([a-z]{3,10})-', f.read())
-            modelo = hallados[-1].decode() if hallados else ""
-    return modelo if modelo in ("haiku", "sonnet", "opus", "fable") else "", nivel if nivel in ESFUERZO else ""
+            for renglon in reversed(f.read().split(b"\n")):
+                if b'"assistant"' not in renglon:
+                    continue
+                with contextlib.suppress(ValueError, AttributeError, TypeError, KeyError):
+                    x = json.loads(renglon.decode("utf-8", "replace"))
+                    m = re.match(r"claude-([a-z]{3,10})-", str(x["message"]["model"])) if x.get("type") == "assistant" and not x.get("isSidechain") else None
+                    if m:
+                        modelo = m.group(1)
+                        break
+    return modelo if modelo in ("haiku", "sonnet", "opus", "fable") else "", nivel if isinstance(nivel, str) and nivel in ESFUERZO else ""
 
 
 def _con_que(ia, modelo, esfuerzo):
@@ -1095,20 +1113,28 @@ def _se_queda(d, datos):
     return "Lo hace %s: %s." % (_la_sesion(de_la_sesion(datos)), PORQUE[motivo]) if d.get("trabajo") and motivo and d.get("estado") == "listo" else ""
 
 
-def _lo_hace(d, como, tipo, ti):
-    """El renglón cuando el trabajo sale. '' si salió como se dijo al frenar."""
-    r = d.get("ruteo") or {}
+def _lo_hace(d, como, nombre, tipo, ti):
+    """El renglón cuando el trabajo sale (todavía no terminó). Afirma con qué solo si se comprobó todo. '' si ya se había dicho al frenar."""
+    r, era = d.get("ruteo") or {}, "Lo elegido era %s" % _elegido(d)
     if como == "sesion":
-        return "Este trabajo pasa a otra sesión. Lo elegido era %s." % _elegido(d)
-    if como == "otra-ia" or r.get("ia") in OTRAS:
-        bien = como == "otra-ia" and cumplio(d, como, tipo, ti)["con_modelo"] != "no"
-        return ("" if d.get("frenado") else "Lo hace otra IA: %s." % _con_que(r["ia"], r["modelo"], r["esfuerzo"])) if bien else "Este trabajo salió con otra cosa. Lo elegido era %s." % _elegido(d)
+        return "Sale para otra sesión. %s." % era
+    if nombre == "Workflow":
+        return "Sale como un flujo de varios ayudantes. %s." % era
     c = cumplio(d, como, tipo, ti)
-    if c["con_ayudante"] != "no" and c["con_modelo"] != "no" and c["con_esfuerzo"] != "no":
-        return "" if d.get("frenado") else "Lo hace %s." % _elegido(d)
-    modelo = next((x for x in ("haiku", "sonnet", "opus", "fable") if x in str(ti.get("model") or "").lower()), "")
-    return "Lo hace %s%s. Lo elegido era %s." % ("el ayudante " + tipo.split(":")[-1] if P.seguro(tipo) else "otro ayudante",
-                                                " (%s)" % _con_que("Claude Code", modelo, str(ti.get("effort") or "")) if modelo else "", _elegido(d))
+    if como == "otra-ia":
+        if r.get("ia") not in OTRAS or c["con_modelo"] == "no" or c["con_esfuerzo"] == "no":
+            return "Sale para otra IA, distinta de la elegida. %s." % era
+        if "no-medido" in (c["con_modelo"], c["con_esfuerzo"]):
+            return "Sale para otra IA. %s; no se pudo confirmar si es la misma." % era
+        return "" if d.get("frenado") else "Sale para otra IA: %s." % _con_que(r["ia"], r["modelo"], r["esfuerzo"])
+    para = "un ayudante general" if tipo.lower() in GENERICOS else "el ayudante " + tipo.split(":")[-1] if P.seguro(tipo) else "otro ayudante"
+    if "no" in c.values():
+        modelo = next((x for x in ("haiku", "sonnet", "opus", "fable") if x in str(ti.get("model") or "").lower()), "")
+        return "Sale para %s%s. %s." % (para, " (%s)" % _con_que("Claude Code", modelo, str(ti.get("effort") or "")) if modelo else "", era)
+    faltan = [q for q, k in (("el modelo", "con_modelo"), ("el esfuerzo", "con_esfuerzo")) if c[k] != "si"]
+    if faltan:
+        return "Sale para %s. %s; no se pudo confirmar %s." % (para, era, " ni ".join(faltan))
+    return "" if d.get("frenado") else "Sale para %s (%s)." % (para, _con_que(r["ia"], r["modelo"], r["esfuerzo"]))
 
 
 def _le_toca(d, datos, yo):
@@ -1117,7 +1143,7 @@ def _le_toca(d, datos, yo):
     if not d.get("ayudante") and r.get("ia") == "Claude Code" and yo[0] == r["modelo"] and yo[1] in ("", r["esfuerzo"]):
         return "ya-es-el-elegido"
     primero, ultimo = _primero_y_ultimo(str(datos.get("transcript_path") or ""))
-    if PIDE_ACA.search(P.quitar_etiquetas(ultimo, None)):
+    if "<cross-session-message" not in ultimo and pide_aca(P.quitar_etiquetas(ultimo, None)):
         return "lo-pidio"
     return "ya-encargada" if "<cross-session-message" in ultimo and CON_RUTEO.search(primero) else ""
 
@@ -1126,12 +1152,17 @@ def _primero_y_ultimo(ruta):
     """El primer mensaje que recibió la sesión y el último que no es un «dale», tal como llegaron. Solo se miran acá."""
     def dichos(crudo):
         for renglon in crudo.split(b"\n"):
-            if b'"user"' in renglon:
-                with contextlib.suppress(ValueError, AttributeError, TypeError):
+            if b'"user"' in renglon or b'"queued_command"' in renglon:
+                with contextlib.suppress(ValueError, AttributeError, TypeError, KeyError):
                     x = json.loads(renglon.decode("utf-8", "replace"))
-                    c = x["message"]["content"] if x.get("type") == "user" and not x.get("isMeta") and not x.get("isSidechain") and not x.get("isCompactSummary") else ""
+                    a = x.get("attachment")
+                    if isinstance(a, dict) and a.get("type") == "queued_command" and a.get("commandMode") == "prompt" and not a.get("isMeta"):
+                        c = a.get("prompt")          # lo que la persona escribió con Claude trabajando
+                    else:
+                        c = x["message"]["content"] if x.get("type") == "user" and not x.get("isMeta") and not x.get("isSidechain") and not x.get("isCompactSummary") else ""
                     t = c if isinstance(c, str) else "\n".join(b.get("text") or "" for b in c if isinstance(b, dict) and b.get("type") == "text")
-                    if t.strip() and not P.es_confirmacion(P.quitar_etiquetas(t, None).strip()):
+                    limpio = P.quitar_etiquetas(t, None).strip()        # un aviso del sistema queda vacío: no es la persona
+                    if "<cross-session-message" in t or (limpio and not P.es_confirmacion(limpio)):
                         yield t
     try:
         with open(ruta, "rb") as f:
@@ -1143,16 +1174,19 @@ def _primero_y_ultimo(ruta):
     return next(dichos(principio), ""), (list(dichos(cola)) or [""])[-1]
 
 
-POR_QUE_NO_VALE = {"chico": "lo que estás por escribir pasa las 20 líneas, así que no es chico", "sin-herramientas": "el elegido sí tiene las herramientas para esto"}
+POR_QUE_NO_VALE = {"chico": "lo que estás por escribir pasa las 20 líneas o los 2.000 caracteres, así que no es chico", "sin-herramientas": "el que corresponde sí tiene las herramientas para esto"}
 
 
-def _es_cierto(dijo, d, nombre, ti):
+def _es_cierto(dijo, d, nombre, ti, cwd=""):
     """Lo que la sesión dio como razón, ¿se sostiene con lo que se ve? True, False, o None si no se puede saber."""
     if dijo == "sin-herramientas":
-        return bool(d.get("duda") or d.get("sin_ficha") or not d.get("ayudante"))
+        if not d.get("ayudante"):
+            return False                 # va uno general, que las tiene todas
+        return None if d.get("duda") or d.get("sin_ficha") or le_falta(herramientas(cwd).get(d["ayudante"]), NECESITA) != [] else False
     if dijo == "chico":
-        return max(str(ti.get(k) or "").count("\n") + 1 for k in ("old_string", "new_string", "content", "new_source")) <= 20 if nombre in ("Edit", "Write", "NotebookEdit") else None
-    if dijo == "sigue-a-medias":         # quien repartió dijo que era nuevo, y a veces se equivoca
+        partes = [str(ti.get(k) or "") for k in ("old_string", "new_string", "content", "new_source")]
+        return max(len(x.splitlines()) for x in partes) <= 20 and max(map(len, partes)) <= 2000 if nombre in ("Edit", "Write", "NotebookEdit") else None
+    if dijo in ("sigue-a-medias", "lo-pidio"):       # quien repartió dijo que era nuevo, y a veces se equivoca; y la persona lo puede haber pedido con otras palabras
         return None
     return None if d.get("duda") or d.get("sin_ficha") or not d.get("ruteo") else False          # sin razón dicha; con un elegido que quizás no pueda, no se insiste
 
@@ -1161,20 +1195,21 @@ def _en_sesion(datos, sesion, d, motivo, dijo, yo):
     """Se lo queda la sesión: se anota con qué modelo y por qué, y la persona lo ve. Siempre sigue."""
     sacar(sesion)
     anotar(datos, sesion, "reparto-en-sesion", d, motivo, dijo=dijo if dijo != "sin-motivo" else "", modelo_sesion=yo[0], esfuerzo_sesion=yo[1], **cumplio(d, "", "", {}, yo))
-    F.salida("PreToolUse", aviso="Lo hace %s: %s." % (_la_sesion(yo), PORQUE[motivo]) if motivo in PORQUE else
-             "Lo hace %s sin una razón válida. Lo elegido era %s." % (_la_sesion(yo), _elegido(d)))
+    F.salida("PreToolUse", aviso="Lo hace %s: %s." % (_la_sesion(yo), PORQUE[motivo]) if motivo in PORQUE else "Lo hace %s%s. Lo elegido era %s." % (
+        _la_sesion(yo), " sin una razón válida" if motivo == "sin-motivo" else " y dio una razón que no se pudo comprobar" if dijo != "sin-motivo" else ": no se pudo comprobar si correspondía", _elegido(d)))
     return False
 
 
 # Por qué lo hizo la sesión: una clase fija, nunca lo que dijo.
 # Vale solo lo que el freno pidió con esas palabras: con patrones más amplios, «el archivo ya estaba roto» contaba como un motivo.
-CLASES = (("sin-herramientas", re.compile(r"(?i)\bno tienen? (?:las |esas )?herramientas\b")),
+CLASES = (("lo-pidio", re.compile(r"(?i)(?<!no )(?<!no me )\blo pidi[oó] la persona\b")),
+          ("sin-herramientas", re.compile(r"(?i)\bno tienen? (?:las |esas )?herramientas\b")),
           ("sigue-a-medias", re.compile(r"(?i)(?<!no )\b(?:sigue|sigo|es seguir) algo (?:que (?:est[aá]|qued[oó]) )?a medias\b")),
           ("chico", re.compile(r"(?i)(?:^|[.:;,(«\"—–-]\s{0,2}|\b(?:porque|pues|ya que|que|esto|y) )es chico\b(?! (?:el|la|los|las)\b)")))
 
 
 def por_que_no(datos):
-    """Lo que la sesión dijo desde el último mensaje de la persona, reducido a una de las clases. «sin-motivo» si no dio ninguna de las tres."""
+    """Lo que la sesión dijo desde el último mensaje de la persona, reducido a una de las clases. «sin-motivo» si no dio ninguna."""
     charla = E.leer_charla(str(datos.get("transcript_path") or ""), entera=True)[0] if datos.get("transcript_path") else []
     desde = max([i for i, (q, _) in enumerate(charla) if q == "Persona"] or [-1])
     dicho = " ".join(t for q, t in charla[desde + 1:] if q == "Claude")[-4000:]

@@ -259,20 +259,26 @@ class TestControl(unittest.TestCase):
 
 class TestUso(unittest.TestCase):
     def test_el_uso_real_se_resume_sin_consultar_a_nadie(self):
+        sys.path.insert(0, str(SCRIPTS))
         import portero_control as C
         fecha = datetime.now(timezone.utc).isoformat(timespec="seconds")
         bien = {"evento": "reparto-delegado", "con_ayudante": "si", "con_modelo": "si"}
         filas = [bien] * 3 + [dict(bien, con_modelo="no"), dict(bien, con_modelo="no-medido"), {"evento": "reparto-en-sesion", "motivo": "lo-pidio"},
                  {"evento": "reparto-en-sesion", "motivo": "sin-motivo", "dijo": "chico"}, {"evento": "reparto-en-sesion", "motivo": "sin-motivo"},
+                 {"evento": "reparto-en-sesion", "motivo": "no-comprobado", "dijo": "sigue-a-medias"}, {"evento": "reparto", "ruteo": "texto raro/x/y", "sin_otras": ["texto raro"]},
                  {"evento": "reparto", "motivo": "chico"}, {"evento": "reparto", "motivo": "charla"}, {"evento": "reparto", "ruteo": "Claude Code/opus/high", "sin_otras": ["charla-muy-larga"]}]
         filas = [dict(x, fecha=fecha, medida=2) for x in filas] + [{"evento": "reparto-en-sesion", "motivo": "", "fecha": fecha}, {"evento": "reparto", "motivo": "chico", "fecha": fecha},
                                                                   dict(bien, fecha="2020-01-01T00:00:00+00:00", medida=2)]
         with tempfile.TemporaryDirectory() as t, mock.patch.object(C.P, "ESTADO", t), mock.patch.object(C.E, "preguntar", side_effect=AssertionError("no gasta")):
             self.assertIn("ningún trabajo para contar", C.uso())
             (Path(t) / "elegidor.jsonl").write_text("roto\n" + "".join(json.dumps(x) + "\n" for x in filas), encoding="utf-8")
+            (Path(t) / "elegidor.jsonl.1").write_text(json.dumps(dict(bien, fecha=fecha, medida=2)) + "\n", encoding="utf-8")
             out = C.uso()
-        for si in ("De 9 trabajos", "- 3 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 es chico, 1 lo pidió la persona",
-                   "- 2 los hizo la sesión sin una razón válida (en 1 dio una que no se pudo comprobar)", "- 1 salieron con otro", "- 1 salieron, pero no se sabe", "charla-muy-larga 1", "Aparte, 2 trabajos"):
+            semana = C.trabajos_reales("2026-01-01")
+        self.assertNotIn("texto raro", out)
+        self.assertEqual(semana["modelo"], [3, 4], "una excepción válida no cuenta en contra; lo no medido, tampoco")
+        for si in ("De 11 trabajos", "- 4 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 es chico, 1 lo pidió la persona",
+                   "- 2 los hizo la sesión sin una razón válida", "- 1 los hizo la sesión y no se pudo comprobar si correspondía", "- 1 salieron con otro", "- 1 salieron, pero no se sabe", "charla-muy-larga 1", "Aparte, 2 trabajos"):
             self.assertIn(si, out)
 
 

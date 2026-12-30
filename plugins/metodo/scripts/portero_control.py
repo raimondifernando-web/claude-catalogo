@@ -118,45 +118,51 @@ def trabajos_reales(desde):
                     d["ayudante"][1] += hubo
                 else:
                     d["con_motivo"][motivo] = d["con_motivo"].get(motivo, 0) + 1
-                for k in ("modelo", "esfuerzo"):
+                for k in ("modelo", "esfuerzo") if motivo not in R.VALIDOS else ():         # con una excepción válida no había que usar lo elegido
                     v = x.get("con_" + k)
                     d[k][0] += v == "si"
                     d[k][1] += v in ("si", "no")
     return d
 
 
+def _renglones():
+    """El registro, con la parte que ya se corrió al archivo anterior."""
+    for n in ("elegidor.jsonl.1", "elegidor.jsonl"):
+        with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, n), encoding="utf-8", errors="replace") as f:
+            yield from f
+
+
 def uso(dias=7):
-    """De cada trabajo repartido, cómo terminó. Lo anterior a la 0.99.7 no trae el modelo de la sesión: se cuenta aparte y no se opina."""
+    """De cada trabajo repartido, cómo terminó. Lo anterior a la 0.99.8 no trae el modelo de la sesión: se cuenta aparte y no se opina."""
     desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat(timespec="seconds")
-    d, porque, sin_otras, ias, viejos, dichas = {"bien": 0, "otra": 0, "sin": 0, "nose": 0}, {}, {}, {}, 0, 0
-    with contextlib.suppress(OSError), open(os.path.join(P.ESTADO, "elegidor.jsonl"), encoding="utf-8", errors="replace") as f:
-        for r in f:
-            with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
-                x = json.loads(r)
-                if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion"):
-                    continue
-                motivo = str(x.get("motivo") or "")
-                if x.get("medida") != 2:
-                    viejos += x["evento"] != "reparto" or motivo in ("chico", "sigue-a-medias")
-                    continue
-                if x["evento"] == "reparto":
-                    if x.get("ruteo"):
-                        ia = str(x["ruteo"]).split("/")[0]
+    d, porque, sin_otras, ias, viejos = {"bien": 0, "otra": 0, "sin": 0, "duda": 0, "nose": 0}, {}, {}, {}, 0
+    for r in _renglones():
+        with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+            x = json.loads(r)
+            if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion"):
+                continue
+            motivo = str(x.get("motivo") or "")
+            if x.get("medida") != 2:
+                viejos += x["evento"] != "reparto" or motivo in ("chico", "sigue-a-medias")
+                continue
+            if x["evento"] == "reparto":
+                if x.get("ruteo"):
+                    ia = str(x["ruteo"]).split("/")[0]
+                    if ia in ("Claude Code",) + R.OTRAS:
                         ias[ia] = ias.get(ia, 0) + 1
-                        for k in x.get("sin_otras") or []:
-                            sin_otras[k] = sin_otras.get(k, 0) + 1
-                    if motivo in ("chico", "sigue-a-medias"):
-                        porque[motivo] = porque.get(motivo, 0) + 1
-                elif x["evento"] == "reparto-en-sesion":
-                    if motivo in R.VALIDOS:
-                        porque[motivo] = porque.get(motivo, 0) + 1
-                    else:
-                        d["sin"] += 1
-                        dichas += bool(x.get("dijo"))
-                elif "no" in (x.get("con_ayudante"), x.get("con_modelo")):
-                    d["otra"] += 1
+                    for k in [k for k in R.SIN_OTRAS if k in (x.get("sin_otras") or [])]:
+                        sin_otras[k] = sin_otras.get(k, 0) + 1
+                if motivo in ("chico", "sigue-a-medias"):
+                    porque[motivo] = porque.get(motivo, 0) + 1
+            elif x["evento"] == "reparto-en-sesion":
+                if motivo in R.VALIDOS:
+                    porque[motivo] = porque.get(motivo, 0) + 1
                 else:
-                    d["bien" if x.get("con_modelo") == "si" else "nose"] += 1
+                    d["duda" if motivo == "no-comprobado" else "sin"] += 1
+            elif "no" in (x.get("con_ayudante"), x.get("con_modelo")):
+                d["otra"] += 1
+            else:
+                d["bien" if x.get("con_modelo") == "si" else "nose"] += 1
     validas, criollo = sum(porque.values()), dict(R.PORQUE, **{"lo-pidio": "lo pidió la persona"})
     orden = lambda c: sorted(c.items(), key=lambda x: (-x[1], x[0]))
     total = sum(d.values()) + validas
@@ -166,7 +172,8 @@ def uso(dias=7):
         "Uso real de los últimos %d días. De %d trabajos:" % (dias, total),
         "- %d con lo elegido (ayudante y modelo)" % d["bien"],
         "- %d los hizo la sesión por una excepción válida%s" % (validas, ": " + ", ".join("%d %s" % (n, criollo[k]) for k, n in orden(porque)) if porque else ""),
-        "- %d los hizo la sesión sin una razón válida%s" % (d["sin"], " (en %d dio una que no se pudo comprobar)" % dichas if dichas else ""),
+        "- %d los hizo la sesión sin una razón válida" % d["sin"],
+        "- %d los hizo la sesión y no se pudo comprobar si correspondía" % d["duda"] if d["duda"] else "",
         "- %d salieron con otro ayudante o modelo que el elegido" % d["otra"],
         "- %d salieron, pero no se sabe con qué modelo" % d["nose"] if d["nose"] else "",
         "IA elegida: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(ias)) if ias else "",

@@ -115,6 +115,9 @@ class Base(T.Base):
         return self.hook("PreToolUse", tool_name=nombre, tool_input=ti or {"file_path": "a.txt", "content": "x"}, **k)
 
 
+COMANDO_OTRA = 'python3 "/x/metodo/scripts/delegar.py" desarrollo "/repo" "/tmp/p.txt" --archivo --ruteo Antigravity/gemini-x/medium'
+
+
 class TestElige(Base):
     def test_antes_de_la_primera_accion_dice_quien_y_con_que(self):
         self.pedir_y_esperar()
@@ -394,7 +397,7 @@ class TestElige(Base):
 
     def test_por_que_lo_hizo_la_sesion_queda_con_una_clase_y_nunca_el_texto(self):
         casos = (("Lo hago acá: sigue algo a medias, privadisimo.", "sigue-a-medias"), ("Es chico, lo hago yo.", "chico"), ("Ese ayudante no tiene las herramientas.", "sin-herramientas"),
-                 ("Ahora edito el archivo.", "sin-motivo"), ("", "sin-motivo"))
+                 ("Lo hago yo: lo pidió la persona.", "lo-pidio"), ("No lo pidió la persona.", "sin-motivo"), ("Ahora edito el archivo.", "sin-motivo"), ("", "sin-motivo"))
         clase_de = lambda t: next((n for n, p in R.CLASES if p.search(t)), "sin-motivo")
         for t in ("No es chico.", "Agregué una línea de productos", "es un cortafuegos", "El archivo ya estaba roto", "No dejo nada a medias", "El programa solo lee el archivo", "El logo es chico", "no sigue algo a medias"):
             self.assertEqual(clase_de(t), "sin-motivo", t)
@@ -409,7 +412,7 @@ class TestElige(Base):
                 self.envejecer(s)
                 self.assertEqual(self.accion(sesion=s, transcript_path=t), "")
             u = self.registro()[-1]          # el cambio era chico de verdad; «a medias» lo desmintió quien repartió, y el ayudante sí tenía las herramientas
-            self.assertEqual((u["evento"], u["motivo"], u.get("dijo", "sin-motivo")), ("reparto-en-sesion", "chico" if clase == "chico" else "sin-motivo", clase), dijo)
+            self.assertEqual((u["evento"], u["motivo"], u.get("dijo", "sin-motivo")), ("reparto-en-sesion", {"chico": "chico", "sigue-a-medias": "no-comprobado", "sin-herramientas": "no-comprobado", "lo-pidio": "no-comprobado"}.get(clase, "sin-motivo"), clase), dijo)
         self.assertNotIn("privadisimo", (self.estado / "elegidor.jsonl").read_text(encoding="utf-8"))
 
     def sesion_con(self, *turnos, modelo="claude-opus-5-6"):
@@ -446,7 +449,9 @@ class TestElige(Base):
         largo, corto, comando = ("Write", {"file_path": "a", "content": "x\n" * 60}), ("Edit", {"file_path": "a", "old_string": "x", "new_string": "y"}), ("Bash", {"command": "make publicar"})
         for i, (dijo, accion, reparto, insiste) in enumerate((
                 ("Es chico.", largo, {}, "pasa las 20 líneas"), ("Es chico.", corto, {}, ""), ("Es chico.", comando, {}, ""), ("Sigue algo a medias.", largo, {}, ""),
-                ("No tiene las herramientas.", largo, {}, "sí tiene las herramientas"), ("No tiene las herramientas.", largo, {"ayudante": "lector", "fila": "calcular", "edita": False}, ""),
+                ("No tiene las herramientas.", largo, {}, ""), ("No tiene las herramientas.", largo, {"ayudante": ""}, "sí tiene las herramientas"),
+                ("Es chico.", ("Write", {"file_path": "a", "content": "x" * 5000}), {}, "2.000 caracteres"), ("Es chico.", ("Write", {"file_path": "a", "content": "x\n" * 20}), {}, ""),
+                ("Lo pidió la persona.", largo, {}, ""), ("No tiene las herramientas.", largo, {"ayudante": "lector", "fila": "calcular", "edita": False}, ""),
                 ("Voy.", largo, {}, "ninguna razón"), ("Voy.", largo, {"ayudante": "lector", "fila": "calcular", "edita": False}, ""))):
             s, t = "i%d" % i, self.sesion_con(("P", "armá el tablero"), ("C", dijo))
             self.pedir_y_esperar(sesion=s, transcript_path=t, env={"FALSO_REPARTO": dice(**reparto)})
@@ -458,13 +463,40 @@ class TestElige(Base):
                 self.envejecer(s)
                 self.assertEqual(self.accion(*accion, sesion=s, transcript_path=t), "", "nunca un tercero")
             self.assertEqual(self.registro()[-1]["evento"], "reparto-en-sesion")
+            if not insiste and dijo != "Es chico.":
+                self.assertEqual(self.registro()[-1]["motivo"], "no-comprobado", dijo)
+
+    def test_se_reconoce_a_la_persona_que_pide_que_lo_haga_la_sesion(self):
+        for t in ("hacelo vos", "hazlo vos", "hazlo tú mismo", "arreglalo vos", "escribilo vos", "hacelo acá", "resolvelo en esta sesión", "dale, no delegues", "no hace falta, hacelo vos", "No abras agentes", "do it yourself"):
+            self.assertTrue(R.pide_aca(t), t)
+        for t in ("no te encargues vos", "no te ocupes vos", "no lo hagas vos", "nunca lo hagas vos", "ni lo hagas vos", "no quiero que lo hagas vos", "la lista de equipos sin agentes", "armá el tablero sin ayudantes",
+                  "El aviso dice «hacelo vos» y está mal", "> hacelo vos\nesto lo dijo él", "```\nhacelo vos\n```", "x " * 900 + "hacelo vos" + " x" * 900, "cambialo acá abajo", "ajustá la correa acá", "don't do it yourself"):
+            self.assertFalse(R.pide_aca(t), t)
+
+    def test_lo_escrito_mientras_se_trabaja_cuenta_y_un_aviso_del_sistema_no_lo_tapa(self):
+        fila = lambda x: {"type": "user", "message": {"content": x}}
+        cola = lambda x, **k: {"type": "attachment", "attachment": dict({"type": "queued_command", "commandMode": "prompt", "prompt": x}, **k)}
+        aviso = fila("<system-reminder>terminó una tarea de fondo</system-reminder>")
+        t = self.tmp / "cola.jsonl"
+        for filas, esperado in (([fila("armá el tablero"), cola("hacelo vos")], "hacelo vos"), ([fila("hacelo vos"), aviso], "hacelo vos"), ([fila("hacelo vos"), cola("ahora otra cosa")], "ahora otra cosa"),
+                                ([fila("hacelo vos"), cola("terminó", commandMode="task-notification")], "hacelo vos"), ([fila("hacelo vos"), fila("dale")], "hacelo vos")):
+            t.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in filas), encoding="utf-8")
+            self.assertEqual(R._primero_y_ultimo(str(t))[1], esperado)
+
+    def test_el_modelo_de_la_sesion_sale_de_su_ultima_respuesta(self):
+        t = self.tmp / "m.jsonl"
+        resp = lambda m, **k: dict({"type": "assistant", "message": {"model": m, "content": "x"}}, **k)
+        filas = [resp("claude-sonnet-5-6"), resp("claude-opus-5-6", isSidechain=True), {"type": "user", "message": {"content": [{"type": "tool_result", "content": {"model": "claude-haiku-5-5"}}]}}, resp("<synthetic>")]
+        t.write_text("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in filas), encoding="utf-8")
+        self.assertEqual(R.de_la_sesion({"transcript_path": str(t), "effort": {"level": ["x"]}}), ("sonnet", ""))
+        self.assertEqual(R.de_la_sesion({"transcript_path": str(self.tmp / "no-hay"), "effort": "high"}), ("", ""))
 
     def test_lo_que_le_toca_a_la_sesion_no_se_frena_y_se_dice(self):
         encargo = "Hacé esto.\nRuteo: Claude Code/opus/high porque toca"
         otra = "Another Claude session sent a message:\n<cross-session-message from=\"x\">Sumá esto</cross-session-message>"
         for i, (turnos, reparto, modelo, motivo, dice_) in enumerate((
-                ((("P", "armá el tablero, hacelo vos"), ("C", "Voy.")), {}, "claude-opus-5-6", "lo-pidio", "se lo pediste"),
-                ((("P", "armá el tablero sin ayudantes"), ("C", "¿Sigo?"), ("P", "dale")), {}, "claude-opus-5-6", "lo-pidio", "se lo pediste"),
+                ((("P", "armá el tablero, hacelo vos"), ("C", "Voy.")), {}, "claude-opus-5-6", "lo-pidio", "así lo dice el pedido"),
+                ((("P", "armá el tablero, no delegues"), ("C", "¿Sigo?"), ("P", "dale")), {}, "claude-opus-5-6", "lo-pidio", "así lo dice el pedido"),
                 ((("P", "armá el tablero"), ("C", "Voy.")), {"ayudante": ""}, "claude-sonnet-5-6", "ya-es-el-elegido", "ya trabaja con lo que corresponde"),
                 ((("P", encargo), ("C", "Listo."), ("P", otra)), {}, "claude-opus-5-6", "ya-encargada", "otra sesión se lo encargó"),
                 ((("P", "armá el tablero, no lo hagas vos"), ("C", "Voy.")), {}, "claude-opus-5-6", "", ""),
@@ -490,10 +522,27 @@ class TestElige(Base):
 
     def test_al_salir_con_otro_se_ve_que_no_era_el_elegido(self):
         self.pedir_y_esperar()
-        self.assertEqual(self.aviso("Agent", {"subagent_type": "analista", "model": "sonnet", "effort": "medium", "prompt": "x"}), "Lo hace el ayudante analista (Claude Sonnet, esfuerzo medio).")
+        self.assertEqual(self.aviso("Agent", {"subagent_type": "analista", "model": "sonnet", "effort": "medium", "prompt": "x"}), "Sale para el ayudante analista (Claude Sonnet, esfuerzo medio).")
         self.pedir_y_esperar(sesion="s2")
-        self.assertIn("Lo hace el ayudante lector (Claude Opus). Lo elegido era el ayudante analista (Claude Sonnet, esfuerzo medio).",
+        self.assertIn("Sale para el ayudante lector (Claude Opus). Lo elegido era el ayudante analista (Claude Sonnet, esfuerzo medio).",
                       self.aviso("Agent", {"subagent_type": "lector", "model": "opus", "prompt": "x"}, sesion="s2"))
+
+    def test_no_se_afirma_un_modelo_ni_un_esfuerzo_que_no_se_comprobo(self):
+        ruteo = {"ia": "Claude Code", "modelo": "sonnet", "esfuerzo": "medium"}
+        d, era = {"ayudante": "analista", "ruteo": ruteo}, "Lo elegido era el ayudante analista (Claude Sonnet, esfuerzo medio)"
+        with mock.patch.object(R, "modelo_de_la_ficha", return_value="inherit"):
+            for como, nombre, ti, texto in (
+                    ("ayudante", "Agent", {"model": "sonnet"}, "Sale para el ayudante analista. %s; no se pudo confirmar el esfuerzo." % era),
+                    ("ayudante", "Agent", {}, "Sale para el ayudante analista. %s; no se pudo confirmar el modelo ni el esfuerzo." % era),
+                    ("ayudante", "Agent", {"model": "sonnet", "effort": "medium"}, ""),
+                    ("ayudante", "Workflow", {}, "Sale como un flujo de varios ayudantes. %s." % era), ("sesion", "x__start_session", {}, "Sale para otra sesión. %s." % era)):
+                self.assertEqual(R._lo_hace(dict(d, frenado=1), como, nombre, "analista", ti), texto)
+            self.assertEqual(R._lo_hace({"ayudante": "", "ruteo": ruteo}, "ayudante", "Agent", "lector", {"model": "sonnet", "effort": "medium"}), "Sale para el ayudante lector (Claude Sonnet, esfuerzo medio).",
+                             "se nombra al que sale, aunque no hubiera un elegido")
+        self.assertIn("distinta de la elegida", R._lo_hace({"ayudante": "analista", "ruteo": None}, "otra-ia", "Bash", "general-purpose", {"command": COMANDO_OTRA}))
+        otra = {"ayudante": "", "ruteo": {"ia": "Antigravity", "modelo": "gemini-x", "esfuerzo": "medium"}}
+        self.assertEqual(R._lo_hace(otra, "otra-ia", "Bash", "", {"command": COMANDO_OTRA}), "Sale para otra IA: Antigravity gemini-x, esfuerzo medio.")
+        self.assertIn("no se pudo confirmar", R._lo_hace(otra, "otra-ia", "Bash", "", {"command": COMANDO_OTRA.replace(" --ruteo Antigravity/gemini-x/medium", "")}))
 
     def test_queda_anotado_por_que_no_salio_otra_ia_y_nunca_que_se_encontro(self):
         self.con_otra_ia()
