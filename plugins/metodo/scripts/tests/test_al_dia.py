@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -285,11 +286,16 @@ class AlDiaAjustesL5(unittest.TestCase):
             s = cc / "settings.json"
             s.write_text(json.dumps({"deniedMcpServers": [{"serverName": "otro"}], "nota": "ñandú"}))
 
-            def sesiones(n, *conectores):
-                shutil.rmtree(cc / "projects", ignore_errors=True); (cc / "projects/p").mkdir(parents=True)
+            reloj = [time.time() - 5000]
+
+            def sesiones(n, *conectores):               # se suman a las anteriores, como en la vida real
+                (cc / "projects/p").mkdir(parents=True, exist_ok=True)
                 for i in range(n):
-                    (cc / ("projects/p/%d.jsonl" % i)).write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
+                    reloj[0] += 1
+                    ruta = cc / ("projects/p/%d.jsonl" % reloj[0])
+                    ruta.write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
                         "mcp__%s__%s" % (c, f) for c in conectores for f in ("search_files", "read_file", "create_file")]}}) + "\n")
+                    os.utime(ruta, (reloj[0], reloj[0]))
 
             def correr():
                 with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(cc)}):
@@ -308,12 +314,36 @@ class AlDiaAjustesL5(unittest.TestCase):
             self.assertNotIn("conectores repetidos", correr())      # segunda corrida: nada
             sesiones(3, "otra_cosa")                    # pocas sesiones: todavía no se da por desconectado
             correr(); self.assertIn(drive, frenados())
-            sesiones(6, "otra_cosa")                    # el de la cuenta ya no está: vuelve el del paquete
+            sesiones(2, "otra_cosa")                    # cinco sin verlo, aunque haya viejas con los dos: vuelve el del paquete
             correr(); self.assertEqual(frenados(), ["otro"])
             sesiones(6, paquete, cuenta)
             correr(); self.assertIn(drive, frenados())
             s.write_text(json.dumps(dict(json.loads(s.read_text()), deniedMcpServers=[])))   # la persona lo sacó a mano: se respeta
             correr(); self.assertEqual(frenados(), [])
+            s.write_text(json.dumps(dict(json.loads(s.read_text()), deniedMcpServers=[{"serverName": drive}])))   # y lo puso ella
+            sesiones(6, "otra_cosa")
+            correr(); self.assertEqual(frenados(), [drive])         # ese freno es suyo: no se suelta
+
+    def test_conectores_repetidos_con_estado_roto_o_apagado_no_tocan_nada(self):
+        cr = Path(__file__).resolve().parents[1] / "conectores_repetidos.py"
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); (d / "vigia").mkdir(); (d / "projects/p").mkdir(parents=True)
+            s = d / "settings.json"; s.write_text("{}")
+            (d / "projects/p/a.jsonl").write_text(json.dumps({"attachment": {"type": "deferred_tools_delta", "addedNames": [
+                "mcp__%s__%s" % (c, f) for c in ("plugin_healthcare_PubMed", "claude_ai_PubMed") for f in ("search_articles", "get_full_text")]}}) + "\n")
+
+            def pedir(**env):
+                return subprocess.run([sys.executable, str(cr), "--cambios", str(s)], capture_output=True, text=True, timeout=60,
+                                      env=dict(os.environ, CLAUDE_CONFIG_DIR=str(d), **env)).stdout.split()
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), ["+plugin:healthcare:PubMed"])
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="1"), [])
+            for roto in ("[1, {}", '["x"]', '{"plugin:pubmed:PubMed": 3}'):
+                (d / "vigia/conectores-frenados.json").write_text(roto)
+                self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), ["+plugin:healthcare:PubMed"])
+            s.write_text('{"deniedMcpServers": "raro"}')
+            self.assertEqual(pedir(CONECTORES_REPETIDOS_OFF="0"), [])
+            r = subprocess.run([sys.executable, str(cr), "--aplicar", str(s), "+plugin:otro:ajeno"], timeout=60)
+            self.assertEqual((r.returncode, s.read_text()), (1, '{"deniedMcpServers": "raro"}'))
 
     def test_archivo_roto_no_se_reemplaza(self):
         with tempfile.TemporaryDirectory() as d:

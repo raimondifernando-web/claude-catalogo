@@ -43,7 +43,7 @@ FRENABLES = {
     "plugin_healthcare_PubMed": ("plugin:healthcare:PubMed", "pubmed"),
     "plugin_pubmed_PubMed": ("plugin:pubmed:PubMed", "pubmed"),
 }
-SESIONES_MINIMAS = 5   # para dar por desconectado el de la cuenta hacen falta al menos estas sesiones sin verlo
+SESIONES_MINIMAS = 5   # frenar y soltar se deciden con las 5 sesiones más nuevas: así, al desconectar el de la cuenta, el del paquete vuelve pronto
 MARCAS = ('"deferred_tools_delta"', '"mcp_instructions_delta"', '"api-request-shape"', '"usage"')
 
 
@@ -176,23 +176,34 @@ def leer_json(ruta, defecto):
         return defecto
 
 
-def propios():
-    return {n for n in leer_json(estado_frenos(), []) if isinstance(n, str)}
+def leer_estado():
+    """{nombre: "puesto" (lo frenó este programa) | "respetado" (la persona sacó ese freno: no se toca nunca más)}."""
+    return {n: e for n, e in leer_json(estado_frenos(), {}).items() if e in ("puesto", "respetado")}
 
 
-def cambios(proyectos, ajustes, dias=14, max_sesiones=40):
+def guardar_estado(estado):
+    ruta = estado_frenos()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_name(f"{ruta.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(estado, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, ruta)
+
+
+def cambios(proyectos, ajustes, dias=14):
     """["+nombre", "-nombre"]: qué conector de paquete frenar o soltar.
 
     Se frena solo si en UNA misma sesión reciente estaban los dos con funciones en común: así consta que el de la cuenta
     anda. Se suelta solo lo que frenó este programa, cuando el de la cuenta ya no aparece: nadie se queda sin el servicio.
-    Si la persona sacó el freno a mano, no se vuelve a poner."""
+    Si la persona sacó el freno a mano, ese nombre queda respetado: ni se pone ni se saca."""
     lista = leer_json(ajustes, {}).get("deniedMcpServers", [])
     if not isinstance(lista, list):
         return []
     desde = time.time() - dias * 86400
-    recientes = sorted((p for p in Path(proyectos).glob("*/*.jsonl") if _fecha(p) > desde), key=lambda p: -_fecha(p))[:max_sesiones]
+    recientes = sorted((p for p in Path(proyectos).glob("*/*.jsonl") if _fecha(p) > desde), key=lambda p: -_fecha(p))
     juntos, vistos, sesiones = set(), set(), 0
-    for ruta in recientes:
+    for ruta in recientes[:40]:
+        if sesiones == SESIONES_MINIMAS:
+            break
         try:
             conectores, nombres, _ = leer_apertura(ruta)
         except (OSError, AttributeError, TypeError, ValueError):
@@ -206,8 +217,13 @@ def cambios(proyectos, ajustes, dias=14, max_sesiones=40):
             if len(cuenta.get(serv, set()) & {norma(f) for f in conectores.get(c, ())}) >= 2:
                 juntos.add(nombre)
     puestos = {e.get("serverName") for e in lista if isinstance(e, dict)}
-    mios, servicios = propios(), dict(FRENABLES.values())
-    out = ["+" + n for n in sorted(juntos - puestos - mios)]
+    estado, servicios = leer_estado(), dict(FRENABLES.values())
+    sacados = {n for n, e in estado.items() if e == "puesto" and n not in puestos}
+    if sacados:
+        estado.update(dict.fromkeys(sacados, "respetado"))
+        guardar_estado(estado)
+    mios = {n for n, e in estado.items() if e == "puesto"}
+    out = ["+" + n for n in sorted(juntos - puestos - set(estado))]
     if sesiones >= SESIONES_MINIMAS:
         out += ["-" + n for n in sorted(mios & puestos & set(servicios)) if servicios[n] not in vistos]
     return out
@@ -240,10 +256,13 @@ def aplicar(archivo, pedidos):
 
 def confirmar(pedidos):
     """Anota qué frenó este programa, después de que settings.json quedó cambiado."""
-    mios = propios()
+    estado = leer_estado()
     for p in validos(pedidos):
-        (mios.add if p[0] == "+" else mios.discard)(p[1:])
-    escribir_informe(json.dumps(sorted(mios)), estado_frenos())
+        if p[0] == "+":
+            estado[p[1:]] = "puesto"
+        else:
+            estado.pop(p[1:], None)
+    guardar_estado(estado)
     return 0
 
 
@@ -307,7 +326,7 @@ def main(argv=None):
     if apagado():
         return 0
     if a.cambios:
-        print("\n".join(cambios(a.proyectos, a.cambios, a.dias, a.max_sesiones)))
+        print("\n".join(cambios(a.proyectos, a.cambios, a.dias)))
         return 0
     r = analizar(a.proyectos, a.dias, a.max_sesiones)
     if not r["con_conectores"]:
