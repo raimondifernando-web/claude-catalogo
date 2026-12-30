@@ -296,6 +296,24 @@ class TestElige(Base):
         self.pedir_y_esperar(sesion="s2", env={"FALSO_REPARTO": dice(ayudante="lector", edita=False, fila="leer")})
         self.assertIn("subagent_type lector", self.accion(sesion="s2"), "para leer sí sirve")
 
+    def test_lo_que_se_deduce_de_la_clase_no_depende_de_lo_declarado(self):
+        """El modelo no declara nada: por la clase se sabe que hay que crear un archivo, y uno que solo lee no va."""
+        for i, (fila, va) in enumerate((("implementar", False), ("probar", False), ("documentar", True), ("revisar", True), ("calcular", True), ("investigar", True))):
+            s = "d%d" % i
+            self.pedir_y_esperar(sesion=s, env={"FALSO_REPARTO": dice(ayudante="lector", edita=False, necesita=[], fila=fila)})
+            motivo = self.accion(sesion=s)
+            self.assertEqual("subagent_type lector" in motivo, va, fila)
+            duda = {"calcular": "No puede ejecutar programas: si el trabajo lo pide", "investigar": "No puede buscar en internet: si el trabajo lo pide"}.get(fila)
+            self.assertIn(duda, motivo) if duda else self.assertNotIn("si el trabajo lo pide", motivo)
+
+    def test_al_que_nombro_la_skill_tambien_se_le_mira_lo_deducido(self):
+        env = {"FALSO_PIEZAS": '["lector"]', "FALSO_REPARTO": dice(ayudante="", edita=False, necesita=[])}
+        self.pedir_y_esperar(env=env)
+        self.assertIn("Del tema sabe lector, pero no puede crear o cambiar archivos", self.accion(env=env))
+        env["FALSO_REPARTO"] = dice(ayudante="", edita=False, necesita=[], fila="investigar")
+        self.pedir_y_esperar(sesion="s2", env=env)
+        self.assertIn("No puede buscar en internet: si el trabajo lo pide", self.accion(sesion="s2", env=env))
+
     def test_si_no_se_sabe_que_herramientas_tiene_no_se_lo_descarta_y_se_dice(self):
         self.mapa(agentes=[{"nombre": "analista", "descripcion": "tableros", "herramientas": []}])
         self.pedir_y_esperar()
@@ -829,13 +847,13 @@ class TestConLaSkill(Base):
         d = self.cfg / "skills" / "xlsx"
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text("---\nname: xlsx\ndescription: x\n---\n", encoding="utf-8")
-        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["xlsx"]', "FALSO_REPARTO": dice(ayudante="lector", edita=False)})
+        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["xlsx"]', "FALSO_REPARTO": dice(ayudante="lector", edita=False, fila="leer")})
         motivo = self.accion()
         self.assertIn("lea con Read " + str(d / "SKILL.md"), motivo)
         self.assertEqual(self.accion("Agent", {"subagent_type": "lector", "model": "sonnet", "prompt": "Leé %s y armá la planilla" % (d / "SKILL.md")}), "")
 
     def test_si_a_la_skill_le_gano_un_ayudante_es_ese(self):
-        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["lector"]', "FALSO_REPARTO": dice(edita=False)})
+        self.pedir_y_esperar(env={"FALSO_PIEZAS": '["lector"]', "FALSO_REPARTO": dice(edita=False, fila="leer")})
         self.assertIn("subagent_type lector", self.accion())
 
     def test_si_el_que_gano_no_puede_con_el_trabajo_no_se_lo_exige(self):

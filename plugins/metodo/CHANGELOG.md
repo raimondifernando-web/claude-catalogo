@@ -1,5 +1,13 @@
 # metodo — qué cambia para vos
 
+## 0.99.5 — 2026-12-30
+**Que el ayudante elegido pueda hacer el trabajo ya no depende de que Claude se acuerde de decir qué hace falta.** Llega solo con el paquete.
+- **Lo que prometía la 0.99.4 y no era tan así:** decía que se mira si el ayudante puede hacer lo que el trabajo pide. Se miraba solo lo que Claude declaraba, y en la medida con el Claude verdadero declaró todo lo que el examen esperaba en 4 de 12. El efecto fue menor que ese número: de los 12 elegidos, 9 tenían las herramientas, 2 las tienen todas según su ficha y 1 podía revisar pero no ejecutar programas.
+- **Ahora también se deduce de la clase de trabajo:** para crear o arreglar algo hay que poder cambiar archivos, y para correr pruebas hay que poder ejecutar programas. Uno que no puede no va, aunque Claude no lo haya declarado. Si la falta es dudosa (ejecutar programas para hacer cuentas, buscar en internet para averiguar algo), se lo nombra igual y se avisa.
+- **Antes de elegir se lee qué entrega cada uno y para quién,** no a qué suena su nombre. Con la duda, se lo nombra.
+- **La medida de la 0.99.4,** que faltaba: reconoció 12 de 12 trabajos nuevos y 11 de 12 que seguían algo empezado. Acertó el ayudante en 34 de 40, la clase de trabajo en 39 y la skill en 35. Dos de los seis fallos de ayudante eran del examen: el nombrado sí servía. Corregido, da 36 de 40.
+- **Todavía no se midió** con el Claude verdadero lo que cambia en esta versión.
+
 ## 0.99.4 — 2026-12-30
 **Seguir algo empezado ya no se frena, y no se elige un ayudante que no puede hacer el trabajo.** Llega solo con el paquete.
 - **Seguir o empezar:** si tu pedido corrige, termina o da el paso que falta de algo que Claude ya empezó en la charla, sigue él: no se lo frena ni se nombra un ayudante. Los trabajos nuevos se reparten como antes. Con la duda, cuenta como nuevo.

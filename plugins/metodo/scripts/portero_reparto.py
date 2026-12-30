@@ -82,7 +82,8 @@ INSTRUCCION = (
     "- ayudante: el nombre exacto del que está hecho para ese oficio. Mirá toda la lista; muchas explicaciones están en inglés. Los hay de dos clases: los que "
     "saben de un tema (una profesión, un área, una tecnología) y los que dominan un método que sirve para cualquier tema (buscar, analizar, depurar, "
     "redactar, revisar, planear). Si hay uno que sabe del tema, es ese: el verbo del pedido dice cómo se hace, no de qué se trata. El del método va cuando lo que se pide "
-    "es el método mismo o cuando nadie de la lista sabe del tema. El que sabe de otro tema no sirve, aunque su método se parezca. Elegí el más justo para el "
+    "es el método mismo o cuando nadie de la lista sabe del tema. El que sabe de otro tema no sirve, aunque su método se parezca. Antes de decidirte, leé en su explicación qué entrega y para quién: "
+    "un nombre que suena parecido no alcanza si lo que entrega es otra cosa o es para otro público. Si después de leerla te queda la duda, nombralo igual. Elegí el más justo para el "
     "resultado que se pide, no uno más general ni uno que solo reparte a otros. Nunca uno cuya explicación diga que es interno o que no se llama directo. "
     "Si ninguno es del oficio, \"\". Si el pedido tiene varias partes, el de la parte principal. Lo que dice [no: …] al final es lo que ese ayudante NO puede hacer: "
     "si el trabajo lo necesita, no sirve; elegí otro que sepa del tema y pueda.\n"
@@ -139,6 +140,10 @@ def ayudantes(piezas, cerrados=frozenset()):
 
 # Lo que un trabajo puede necesitar, y con qué herramientas de Claude Code se hace.
 NECESITA = ("editar", "correr", "internet", "navegador", "conectores")
+# Lo que se deduce de la clase de trabajo, sin depender de que el modelo se acuerde de declararlo. SEGURO: sin eso no hay nada que entregar, y descarta.
+# QUIZA: casi siempre hace falta, pero no siempre (una página sencilla se escribe sin ejecutar nada; la clase puede estar mal): no descarta, se avisa.
+SEGURO = {"implementar": ("editar",), "probar": ("correr",)}
+QUIZA = {"implementar": ("correr",), "calcular": ("correr",), "investigar": ("internet",)}
 EN_CRIOLLO = {"editar": "crear o cambiar archivos", "correr": "ejecutar programas", "internet": "buscar en internet", "navegador": "usar el navegador", "conectores": "usar cuentas conectadas"}
 _CON = {"editar": re.compile(r"(?:Multi|Notebook)?Edit|Write"), "correr": re.compile(r"Bash|PowerShell"), "internet": re.compile(r"Web(?:Search|Fetch)|mcp__.*(?:web|firecrawl|perplex|fetch|brows|chrome).*", re.I),
         "navegador": re.compile(r".*(?:browser|chrome|playwright|puppeteer|devtools).*", re.I), "conectores": re.compile(r"mcp__.+")}
@@ -178,6 +183,11 @@ def le_falta(ficha, necesita):
     # hereda todas menos las negadas. Con un servidor negado se cuenta como que no puede: el texto dice a quién se dejó afuera y por qué
     nativas = {"editar": ("Write", "Edit"), "correr": ("Bash",), "internet": ("WebSearch", "WebFetch")}
     return [n for n in necesita if (all(x in sin for x in nativas[n]) if n in nativas else any(x in ("mcp__*", "mcp__") or (n == "navegador" and _CON[n].fullmatch(x)) for x in sin))]
+
+
+def _duda(ficha, d):
+    """Lo que ese ayudante no puede y quizás haga falta por la clase de trabajo."""
+    return le_falta(ficha, [n for n in QUIZA.get(d.get("fila"), ()) if n not in (d.get("necesita") or [])]) or []
 
 
 def _marca_no(ficha):
@@ -307,7 +317,7 @@ def entender(texto):
         pide = d.get("necesita") if isinstance(d.get("necesita"), list) else []
         return {"trabajo": bool(d["trabajo"]), "dicho": str(d.get("ayudante") or "")[:80], "fila": fila if fila in FILAS else "",
                 "si": si("veredicto") + si("grave") + si("mucho"), "chico": si("chico"), "edita": si("edita"), "sigue": si("sigue"),
-                "necesita": [n for n in NECESITA if n in pide or (n == "editar" and si("edita"))],
+                "necesita": [n for n in NECESITA if n in pide or (n == "editar" and si("edita")) or n in SEGURO.get(fila, ())], "declara": [n for n in NECESITA if n in pide],
                 "personas": d.get("personas") is not False, "claves": d.get("claves") is not False, "oficio": si("oficio_de_claude")}
     except (AttributeError, ValueError, KeyError, TypeError):
         return None
@@ -347,7 +357,7 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
     if d is None:
         return {"ok": False, "motivo": motivo or "respuesta-rara"}
     out = {"ok": True, "motivo": "", "trabajo": d["trabajo"], "chico": d["chico"], "fila": d["fila"], "ayudante": "", "glosa": "", "ruteo": None, "edita": d["edita"], "personas": False,
-           "necesita": d["necesita"], "a_medias": bool(d["trabajo"] and d["sigue"] and any(q == "Claude" for q, _ in charla))}         # sin nada hecho antes no hay qué seguir
+           "necesita": d["necesita"], "declara": d["declara"], "a_medias": bool(d["trabajo"] and d["sigue"] and any(q == "Claude" for q, _ in charla))}         # sin nada hecho antes no hay qué seguir
     if not d["trabajo"] or out["a_medias"]:
         return out                       # seguir lo empezado lo hace quien lo empezó: ni ayudante ni IA que decidir
     todos = dict(instalados, **propios)
@@ -359,7 +369,7 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
         if falta:
             out.update(descartado=n, falta=falta)
         else:
-            out.update(ayudante=n, glosa=P.limpiar_glosa(todos[n]), sin_ficha=falta is None)
+            out.update(ayudante=n, glosa=P.limpiar_glosa(todos[n]), sin_ficha=falta is None, duda=_duda(fichas.get(n), d))
     if d["fila"] and not d["chico"] and not con_ruteo:
         d["claves"] = d["claves"] or privado[0] or con_claves(pedido) or bool(PIN_DICHO.search(pedido))
         d["personas"] = d["personas"] or privado[1] or bool(TOCA_PERSONAS.search(pedido))
@@ -460,6 +470,7 @@ def leer(sesion):
                  motivo=re.sub(r"[^a-z\-]", "", str(d.get("motivo") or ""))[:30], sin_ia=d.get("sin_ia") if d.get("sin_ia") in ("tiempo", "radar") else "",
                  si=d["si"] if d.get("si") in (1, 2, 3) else 0)
         d.update(necesita=[n for n in NECESITA if n in (d.get("necesita") or [])], falta=[n for n in NECESITA if n in (d.get("falta") or [])],
+                 duda=[n for n in NECESITA if n in (d.get("duda") or [])],
                  descartado=d["descartado"] if P.seguro(d.get("descartado")) else "")
         if d.get("ruteo"):
             d["ruteo"] = {k: _limpio(d["ruteo"].get(k), 600) for k in ("ia", "modelo", "esfuerzo", "como", "linea", "excepcion", "fuente")} if valido(d["ruteo"]) else None
@@ -621,6 +632,8 @@ def linea(d, skills, cwd):
         como += " Del tema sabe %s, pero no puede %s, y este trabajo lo necesita: por eso no va él." % (d["descartado"], " ni ".join(EN_CRIOLLO[n] for n in d["falta"]))
     elif quien and d.get("sin_ficha") and d.get("necesita"):
         como += " No se pudo saber qué herramientas tiene: si no puede %s, va general-purpose." % " o ".join(EN_CRIOLLO[n] for n in d["necesita"])
+    if quien and d.get("duda"):
+        como += " No puede %s: si el trabajo lo pide, esa parte la hace esta sesión, o va general-purpose." % " ni ".join(EN_CRIOLLO[n] for n in d["duda"])
     return ("Quién hace este pedido y con qué IA, decidido mirando todos los ayudantes instalados y el radar de hoy. %s %s Si conviene que lo haga esta sesión, "
             "se dice en una frase con una de estas tres razones, con estas palabras, y se sigue: «sigue algo a medias», «es chico» o «no tiene las herramientas»." % (como, guia)).replace("  ", " ")
 
@@ -705,13 +718,14 @@ def _presentar(datos, sesion, d):
     if d.get("a_medias"):
         _soltar_ayudantes(datos, sesion, "sigue-a-medias")
     elif d.get("otro") and P.seguro(d["otro"]):
-        falta = le_falta(herramientas(str(datos.get("cwd") or "")).get(d["otro"]), d.get("necesita") or [])
+        ficha = herramientas(str(datos.get("cwd") or "")).get(d["otro"])
+        falta = le_falta(ficha, d.get("necesita") or [])
         if falta:                        # lo nombró la elección de la skill, pero no puede con este trabajo: no se le exige a la sesión
             _soltar_ayudantes(datos, sesion, "sin-herramientas", {d["otro"]})
             if not d.get("ayudante"):
                 d.update(descartado=d["otro"], falta=falta)
         else:
-            d.update(ayudante=d["otro"], glosa="", sin_ficha=falta is None)
+            d.update(ayudante=d["otro"], glosa="", sin_ficha=falta is None, duda=_duda(ficha, d))
     texto = linea(d, _skills_de(sesion, d), str(datos.get("cwd") or ""))
     if not d.get("anotado"):
         anotar(datos, sesion, "reparto", d, "charla" if not d.get("trabajo") else "sigue-a-medias" if d.get("a_medias") else "chico" if d.get("chico") else (

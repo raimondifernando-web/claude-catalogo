@@ -122,8 +122,30 @@ class TestControl(unittest.TestCase):
                                    {"previa": antes, "pedido": "armá el plan de ventas", "sigue": False, "ayudantes": ["planner"], "necesita": []}]), encoding="utf-8")
         comunes.write_text(json.dumps([{"pedido": "armá el plan", "ayudantes": ["planner"], "filas": ["planear"]}]), encoding="utf-8")
         out = self.correr("medir", str(ped), str(comunes))
-        self.assertIn("seguir lo empezado, bien 0 de 1 · trabajo nuevo, bien 1 de 1 (en esos, ayudante correcto 1 y herramientas necesarias 1) · sin respuesta 0", out)
+        self.assertIn("seguir lo empezado, bien 0 de 1 · trabajo nuevo, bien 1 de 1 (en esos, ayudante correcto 1 y el que va puede hacerlo 1) · sin respuesta 0", out)
         self.assertIn("ayudante correcto 1 de 1", out, "las dos medidas salen de la misma corrida")
+
+    def test_la_medida_dice_si_el_elegido_puede_hacerlo(self):
+        self.con_ayudantes()
+        ped = self.tmp / "ped.json"
+        ped.write_text(json.dumps([{"pedido": "armá el plan", "grupo": "a", "ayudantes": ["planner"], "filas": ["planear"], "puede": []},
+                                   {"pedido": "escribí el programa", "grupo": "b", "ayudantes": ["python-pro"], "filas": ["implementar"], "puede": ["editar"]}]), encoding="utf-8")
+        out = self.correr("medir", str(ped))
+        self.assertIn("de 2 (a ", out)
+        casos = json.loads((self.estado / "medida-casos.json").read_text(encoding="utf-8"))
+        self.assertEqual([c["pide"] for c in casos], [[], ["editar"]])
+        self.assertTrue(all(k in c for c in casos for k in ("esperaba", "eligio", "declaro", "quedo", "puede", "sin_deducir")), casos)
+
+    def test_un_caso_de_la_medida(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_control as K
+        fichas = {"lee": (["Read"], []), "todo": ([], [])}
+        r = lambda **k: dict({"ayudante": "", "fila": "implementar", "declara": [], "necesita": ["editar"], "duda": []}, **k)
+        p = {"pedido": "x", "ayudantes": ["a"], "puede": ["editar"]}
+        for resp, puede, antes in ((r(ayudante="todo"), "si", "si"), (r(descartado="lee"), "si", "no"), (r(ayudante="lee"), "no", "no"), (r(ayudante="lee", duda=["editar"]), "avisado", "no"),
+                                   (r(ayudante="otro"), "no-se-sabe", "no-se-sabe"), (r(descartado="lee", declara=["editar"]), "si", "si")):
+            d = K._caso(p, resp, fichas)
+            self.assertEqual((d["puede"], d["sin_deducir"]), (puede, antes), resp)
 
     def test_los_pedidos_con_charla_estan_bien_armados(self):
         sys.path.insert(0, str(SCRIPTS))
@@ -132,6 +154,14 @@ class TestControl(unittest.TestCase):
         self.assertEqual(sorted(p["sigue"] for p in ped), [False] * 12 + [True] * 12)
         for p in ped:
             self.assertTrue(p["previa"][-1][0] == "Claude" and set(p["necesita"]) <= set(R.NECESITA) and bool(p["ayudantes"]) != p["sigue"], p["pedido"])
+
+    def test_los_pedidos_de_quien_puede_estan_bien_armados(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_reparto as R
+        ped = json.loads((SCRIPTS / "tests" / "pedidos-quien-puede.json").read_text(encoding="utf-8"))
+        self.assertEqual({g: sum(p["grupo"] == g for p in ped) for g in ("herramientas", "ninguno", "especialista")}, {"herramientas": 12, "ninguno": 6, "especialista": 6})
+        for p in ped:
+            self.assertTrue(p["ayudantes"] and set(p["puede"]) <= set(R.NECESITA) and set(p["filas"]) <= set(R.FILAS), p["pedido"])
 
     def test_los_pedidos_del_reparto_estan_bien_armados(self):
         ped = json.loads((SCRIPTS / "portero-pedidos-reparto.json").read_text(encoding="utf-8"))
