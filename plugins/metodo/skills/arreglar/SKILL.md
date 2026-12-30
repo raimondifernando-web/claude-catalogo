@@ -10,7 +10,7 @@ description: "Arregla un error con pruebas y no acepta un «ya está arreglado»
 **Disparador:** por intención (las frases de la descripción).
 
 ## El ciclo, sin saltear pasos
-1. **Reproducir antes de tocar nada.** Conseguí la falla a la vista: la orden que falla, el mensaje, la pantalla, el número errado. Guardá cómo la reprodujiste: es la prueba del paso 4. Si no la podés reproducir, investigá hasta lograrlo o hasta demostrar que ya no pasa y por qué pasaba.
+1. **Reproducir antes de tocar nada.** Conseguí la falla a la vista: la orden que falla, el mensaje, la pantalla, el número errado. Guardá cómo la reprodujiste: es la prueba del paso 4. Si reproducirla manda mensajes, cobra, borra o gasta, usá datos de prueba o pedí el sí. Si no la podés reproducir, investigá hasta lograrlo o hasta demostrar que ya no pasa y por qué pasaba.
 2. **Encontrar la causa, no el síntoma.** Completá la frase «falla X porque Y», con evidencia a favor y en contra. Donde el error aparece rara vez es donde nace.
 3. **Cambiar lo mínimo** que corrige la causa. Nada de «ya que estoy»: lo que viste de más se anota aparte. Sin claves en el cambio (regla 2).
 4. **Probar el mismo caso del paso 1**, y además que lo de al lado siga andando. «Debería funcionar» no vale: o corriste la prueba y mostrás el resultado, o decís «arreglo sin verificar».

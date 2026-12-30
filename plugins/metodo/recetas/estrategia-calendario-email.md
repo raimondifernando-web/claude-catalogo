@@ -24,4 +24,4 @@ Orden de trabajo (cada paso deja un archivo antes de pasar al siguiente):
 - **Cada paso con dato verificado:** tamaños de segmento y resultados salen de tu plataforma de envío y de tu sistema de gestión, no de la memoria. Si el dato no está, el paso lo dice.
 - **El envío real no es de esta receta:** el último botón lo aprieta una persona.
 - **Cifras de referencia** (aperturas, frecuencia) que traigan las skills: sirven como dirección, no como meta.
-- **Calendario:** `ecommerce-email-marketing-builder` trae fechas de Estados Unidos. Leé antes su `NOTA-LOCAL.md` y pasalo a las fechas de tu mercado.
+- **Calendario:** `ecommerce-email-marketing-builder` trae fechas de Estados Unidos. Pasalo a las fechas de tu mercado antes de armar el calendario.
