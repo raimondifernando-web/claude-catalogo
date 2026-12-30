@@ -1522,16 +1522,18 @@ Disparador: encadenado (lo pide el freno de `radar.py recordar` al abrir una ses
     texto = " ".join(a.tarea or []).strip()
     if not texto:
         print("\n".join(tabla_etapas(radar)))
-        print("Uso: radar.py ruteo <fila> --si 0-3 [--personas] [--edita] [--repo <carpeta>] [--cupo-sesion <usado>,<renovación>] [--sin <IA>] [--subir] [--a-fondo] [--json]  → IA, modelo, esfuerzo y la línea «Ruteo:» para el pedido.")
+        print("Uso: radar.py ruteo <fila> --si 0-3 [--personas] [--edita] [--repo <carpeta>] [--cupo-sesion <usado>,<renovación>] [--sin <IA>] [--chico] [--delicado] [--charla-privada] [--subir] [--a-fondo] [--json]  → IA, modelo, esfuerzo y la línea «Ruteo:» para el pedido.")
         return 0
-    r = RR.resolver_seguro(sys.modules[__name__], radar, texto, si=a.si, personas=(a.personas or a.sensible), edita=a.edita, repo=a.repo,
-                           cupo_sesion=a.cupo_sesion, sin=a.sin or "", subir=a.subir, a_fondo=a.a_fondo)
+    opciones = dict(si=a.si, personas=(a.personas or a.sensible), edita=a.edita, repo=a.repo, cupo_sesion=a.cupo_sesion, sin=a.sin or "", subir=a.subir, a_fondo=a.a_fondo,
+                    chico=a.chico, charla_privada=a.charla_privada, delicado=a.delicado)
+    r = RR.resolver_seguro(sys.modules[__name__], radar, texto, **opciones)
     if r is None:
         print("No reconozco la fila de «%s». Las que hay: %s, %s" % (_limpio(texto), ", ".join(x["id"] for x in etapas_validas(radar)),
               ", ".join(f["id"] for f in (radar.get("ruteo_claude") or {}).get("producir") or [])))
         return 2
     if a.json:
-        print(json.dumps({**{k: r[k] for k in ("fila", "nivel", "ia", "modelo", "esfuerzo", "como", "motivo", "avisos", "linea")},
+        sube = None if a.subir else RR.si_no_alcanza(sys.modules[__name__], radar, texto, r, **opciones)
+        print(json.dumps({**({"sube": sube} if sube else {}), **{k: r[k] for k in ("fila", "nivel", "ia", "modelo", "esfuerzo", "como", "motivo", "avisos", "linea")},
                           **({"excepcion": excepcion_18()} if excepcion_18() else {})},
                          ensure_ascii=False))
         return 0
@@ -2629,6 +2631,7 @@ def main(argv=None):
     s.add_argument("--json", action="store_true"); s.add_argument("--si", type=int, default=None)
     s.add_argument("--personas", action="store_true"); s.add_argument("--edita", action="store_true")
     s.add_argument("--repo"); s.add_argument("--cupo-sesion", dest="cupo_sesion"); s.add_argument("--sin")
+    s.add_argument("--chico", action="store_true"); s.add_argument("--delicado", action="store_true"); s.add_argument("--charla-privada", dest="charla_privada", action="store_true")
     s.add_argument("--subir", action="store_true"); s.add_argument("--a-fondo", dest="a_fondo", action="store_true")
     s.set_defaults(f=cmd_ruteo)
     sub.add_parser("medidas").set_defaults(f=cmd_medidas)

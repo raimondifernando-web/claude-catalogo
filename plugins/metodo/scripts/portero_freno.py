@@ -765,7 +765,9 @@ def antes_de_actuar(datos, sesion, inicio):
     ti = datos.get("tool_input") if isinstance(datos.get("tool_input"), dict) else {}
     hay = not quien and reparto(lambda R: R.antes(datos, sesion, nombre, ti), False)
     freno = _antes_de_actuar(datos, sesion, inicio, quien, nombre, ti)
-    return reparto(lambda R: R.despues(datos, sesion, nombre, ti, inicio, freno), freno) if hay else freno
+    if hay:
+        freno = reparto(lambda R: R.despues(datos, sesion, nombre, ti, inicio, freno), freno)
+    return reparto(lambda R: R.TAM.mirar(datos, sesion, nombre, ti, quien, freno), freno)
 
 
 def _la_del_ayudante(datos, sesion, quien, pend, inicio):
@@ -970,8 +972,7 @@ def al_cerrar(datos, sesion, inicio):
     quien = str(datos.get("agent_id") or "")
     if datos.get("hook_event_name") == "SubagentStop" and not quien:
         return                 # un ayudante interno de Claude Code: no es el cierre de la sesión
-    if not quien:
-        reparto(lambda R: R.al_cerrar(datos, sesion))
+    reparto(lambda R: R.TAM.al_cerrar(datos, sesion, quien) if quien else R.al_cerrar(datos, sesion))
     pend = leer_pendiente(sesion, quien)
     if not pend:
         return

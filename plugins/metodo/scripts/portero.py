@@ -860,6 +860,8 @@ def pedir_ayudante(datos, sesion, inicio):
 
 def arranca_ayudante(datos, sesion):
     """SubagentStart: entrega la línea más vieja preparada para ese tipo de ayudante, una sola vez."""
+    if con_elegidor():
+        freno().reparto(lambda R: R.TAM.nace(datos, sesion))
     for ruta in sorted(glob.glob(glob.escape(_sala(sesion, str(datos.get("agent_type") or ""))) + "*.json")):
         mia = ruta + ".mia%d" % os.getpid()
         try:
