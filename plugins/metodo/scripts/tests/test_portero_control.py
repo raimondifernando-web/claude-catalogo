@@ -76,12 +76,18 @@ class TestControl(unittest.TestCase):
     def test_mide_el_ayudante_y_la_clase_de_trabajo_y_avisa_si_baja(self):
         self.con_ayudantes()
         hoy = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
-        filas = [{"evento": "reparto-delegado", "con_ayudante": "si", "con_modelo": "si", "con_esfuerzo": "no-medido"}] * 4 + [
-            {"evento": "reparto-en-sesion", "con_ayudante": "no", "con_modelo": "no-medido", "con_esfuerzo": "no-medido"}] * 6
+        filas = [{"evento": "reparto-delegado", "motivo": "el-elegido", "quien": "a", "con_modelo": "si", "con_esfuerzo": "no-medido"}] * 3 + [
+            {"evento": "reparto-delegado", "motivo": "otra-ia", "ruteo": "Codex/x/medium", "con_modelo": "si"}, {"evento": "reparto-delegado", "motivo": "generico", "quien": "a"}, {"evento": "reparto-delegado", "motivo": "otro"},
+            {"evento": "reparto-delegado", "motivo": "sin-confirmar"}, {"evento": "reparto-en-sesion", "motivo": ""}] + [
+            {"evento": "reparto-en-sesion", "motivo": m, "quien": "a", "con_modelo": "no-medido"} for m in ["sin-motivo"] * 5 + ["sigue-a-medias"] * 2 + ["chico"]] + [
+            {"evento": "reparto", "motivo": m} for m in ["sigue-a-medias"] * 3 + ["", "chico", "charla"]] + [
+            {"evento": "ayudante-no-va", "motivo": m} for m in ["no-contesto"] * 2 + ["sin-herramientas"]]
         (self.estado / "elegidor.jsonl").write_text("".join(json.dumps(dict(f, piezas=[], fecha=hoy)) + "\n" for f in filas))
         out = self.correr("correr")
         self.assertRegex(out, r"acertó el ayudante en 1 de \d+ y la clase de trabajo en \d de \d+, por debajo del 80 %")
-        self.assertIn("De 10 trabajos de esa semana, 4 se delegaron. Se trabajó con lo elegido: ayudante 4 de 10, modelo 4 de 4, esfuerzo no medido; ayudante por debajo del 50 %", out)
+        self.assertIn("De 14 trabajos nuevos de esa semana: 4 los hizo el ayudante elegido, 1 otro, 1 uno cualquiera porque no había del oficio y 5 esta sesión sin decir por qué; con motivo, 1 porque era chico, 2 porque seguía algo a medias. "
+                      "Lo elegido se usó en: ayudante 4 de 10, modelo 4 de 4, esfuerzo no medido; ayudante por debajo del 50 %. Otros 3 pedidos seguían algo ya empezado. "
+                      "En 2 pedidos no se exigió el ayudante porque el reparto no contestó antes de terminar.", out)
         self.assertFalse(list((self.estado / "elegidor").glob("reparto-2*")), "no gasta el tope de las sesiones")
         d = json.loads((self.estado / "control.json").read_text())
         (self.estado / "control.json").write_text(json.dumps(dict(d, bien=8, medidos=8, mal=[])))
@@ -107,6 +113,25 @@ class TestControl(unittest.TestCase):
         self.assertIn("ayudante correcto 2 de 3 · clase de trabajo correcta 2 de 3 · skill correcta no medida · la elección de la skill contestó en 3 de 3", out)
         self.assertFalse(list((self.estado / "pendientes").glob("medida-*")), "no deja nada atrás")
         self.assertIn("todavía no se corrió", self.correr("ver"))
+
+    def test_la_medida_con_charla_previa(self):
+        self.con_ayudantes()
+        ped, comunes = self.tmp / "seguir.json", self.tmp / "ped.json"
+        antes = [["Persona", "armame la web"], ["Claude", "Hice la mitad."]]
+        ped.write_text(json.dumps([{"previa": antes, "pedido": "dale", "sigue": True, "ayudantes": [], "necesita": []},
+                                   {"previa": antes, "pedido": "armá el plan de ventas", "sigue": False, "ayudantes": ["planner"], "necesita": []}]), encoding="utf-8")
+        comunes.write_text(json.dumps([{"pedido": "armá el plan", "ayudantes": ["planner"], "filas": ["planear"]}]), encoding="utf-8")
+        out = self.correr("medir", str(ped), str(comunes))
+        self.assertIn("seguir lo empezado, bien 0 de 1 · trabajo nuevo, bien 1 de 1 (en esos, ayudante correcto 1 y herramientas necesarias 1) · sin respuesta 0", out)
+        self.assertIn("ayudante correcto 1 de 1", out, "las dos medidas salen de la misma corrida")
+
+    def test_los_pedidos_con_charla_estan_bien_armados(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import portero_reparto as R
+        ped = json.loads((SCRIPTS / "tests" / "pedidos-seguir.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(p["sigue"] for p in ped), [False] * 12 + [True] * 12)
+        for p in ped:
+            self.assertTrue(p["previa"][-1][0] == "Claude" and set(p["necesita"]) <= set(R.NECESITA) and bool(p["ayudantes"]) != p["sigue"], p["pedido"])
 
     def test_los_pedidos_del_reparto_estan_bien_armados(self):
         ped = json.loads((SCRIPTS / "portero-pedidos-reparto.json").read_text(encoding="utf-8"))
