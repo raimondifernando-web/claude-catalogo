@@ -121,7 +121,7 @@ class Cargado(Base):
 
     def test_ruta_con_signos_raros_se_limpia(self):
         self.armar()
-        rara = self.cfg / "mods" / "a`$(x)<b>"
+        rara = self.cfg / "mods" / ("a`$(x)b" if os.name == "nt" else "a`$(x)<b>")   # Windows no admite < ni > en un nombre
         self.pieza(rara, "rara", "pendientes")
         escribir(self.cfg / "settings.json", json.dumps({"env": {"CLAUDE_CODE_PLUGIN_DIRS": os.pathsep.join(
             [str(rara), str(self.cfg / "mods" / "sueltos")])}}))
