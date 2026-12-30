@@ -36,6 +36,7 @@ import portero_tamano as TAM
 GRACIA = 1.0             # lo que el mensaje espera de más cuando la skill ya está elegida
 TOPE = 20.0              # lo que puede durar suelto; nadie lo espera más que E.ESPERA
 TOPE_RADAR = 5.0
+TOPE_CRECE = 1.5         # la segunda pregunta al radar, por si crece: si no llega, el trabajo sale igual y no se lo frena después
 VIVE = 30.0              # un «en curso» más viejo que esto es de un proceso que murió
 CUENTA = "reparto-"      # su propia cuenta de consultas: no le saca nada a la elección de la skill
 FILAS = ("explorar", "investigar", "planear", "implementar", "probar", "leer", "calcular", "revisar", "seguridad", "documentar", "cierre")
@@ -345,7 +346,7 @@ def entender(texto):
         return {"trabajo": bool(d["trabajo"]), "dicho": str(d.get("ayudante") or "")[:80], "fila": fila if fila in FILAS else "",
                 "si": si("veredicto") + si("grave") + si("mucho"), "mucho": si("mucho"), "chico": si("chico"), "aca": d.get("aca") is not False, "edita": si("edita") or "editar" in SEGURO.get(fila, ()), "sigue": si("sigue"),
                 "necesita": [n for n in NECESITA if n in pide or (n == "editar" and si("edita")) or n in SEGURO.get(fila, ())], "declara": [n for n in NECESITA if n in pide or (n == "editar" and si("edita"))],
-                "personas": d.get("personas") is not False, "personas_aca": d.get("personas_aca", d.get("personas")) is not False, "claves": d.get("claves") is not False, "oficio": si("oficio_de_claude")}
+                "personas": d.get("personas") is not False or d.get("personas_aca", False) is not False, "personas_aca": d.get("personas_aca", d.get("personas")) is not False, "claves": d.get("claves") is not False, "oficio": si("oficio_de_claude")}
     except (AttributeError, ValueError, KeyError, TypeError):
         return None
 
@@ -423,7 +424,7 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
             out.update(sin_ia="tiempo" if queda < 0.5 or time.time() >= fin else "radar", si=d["si"])
     if d["fila"] and not con_ruteo and (out["chico"] or out["a_medias"] or (out["ruteo"] or {}).get("ia") == "Claude Code"):
         # con qué se sigue si resulta más grande: la misma pregunta al radar, sin «chico» y contando que hay mucho para leer. Siempre Claude: hay algo a medio hacer
-        r = radar(dict(d, simple=False, claves=True, si=min(3, d["si"] + (not d["mucho"]))), cwd, min(fin - time.time(), TOPE_RADAR))
+        r = radar(dict(d, simple=False, claves=True, si=min(3, d["si"] + (not d["mucho"]))), cwd, min(fin - time.time(), TOPE_CRECE))
         out["crece"] = {"quien": puede, "ruteo": r} if r else None
     return out
 
@@ -711,15 +712,24 @@ def _skills_de(sesion, d):
 
 # ---------------------------------------------------------------- mensaje nuevo
 
+def _cerrar_cuenta(datos, sesion, **k):
+    """La cuenta de tamaño, aparte: si falla, ni el pedido se queda sin reparto ni el estado sin limpiar."""
+    try:
+        return TAM.al_cerrar(datos, sesion, **k)
+    except Exception as e:
+        P.log_error("tamaño: %s" % P.donde(e))
+        return 0
+
+
 def al_mensaje(datos, sesion, pedido):
     """Antes de elegir la skill: sale la otra consulta. Lo de privacidad se mira en el mensaje ENTERO; si el modelo recibe un pedazo, cuenta como que hay."""
     try:
         entero = P.quitar_etiquetas(str(datos.get("prompt") or ""))
         largo = len(entero) > len(pedido) + 400
         antes = leer(sesion) or {}
-        TAM.al_cerrar(datos, sesion, otro_pedido=True)     # otro pedido: hasta acá llegó el anterior
+        frenado = _cerrar_cuenta(datos, sesion, otro_pedido=True)     # hasta acá llegó lo anterior. Si Claude había preguntado, esto es la respuesta: lo ya frenado cuenta
         return lanzar(datos, sesion, pedido, bool(CON_RUTEO.search(entero)), (largo or con_claves(entero), largo or bool(TOCA_PERSONAS.search(entero))),
-                      antes.get("frenado") or 0 if antes.get("pregunto") else 0)          # le contesta a Claude: por el mismo pedido no se frena de nuevo
+                      (antes.get("frenado") or 0 if antes.get("pregunto") else 0) or frenado)          # le contesta a Claude: por el mismo pedido no se frena de nuevo
     except Exception as e:
         P.log_error("reparto: %s" % P.donde(e))
 
@@ -860,7 +870,7 @@ def _soltar_ayudantes(datos, sesion, motivo, cuales=None):
         "Esto sigue algo que ya está en marcha" if motivo == "sigue-a-medias" else "No tiene las herramientas que pide este trabajo", " y ".join(p["n"] for p in van)))
 
 
-def tras_confirmar(sesion, texto=""):
+def tras_confirmar(sesion, texto="", datos=None):
     """Un «dale»: si lo anterior era un plan o una búsqueda, lo que viene es otro trabajo y se reparte de nuevo cuando empiece.
     Un mensaje corto que agrega algo («clave: …», «el de enero») cambia el pedido: lo que estaba decidido se vuelve a decidir con la charla."""
     d = leer(sesion)
@@ -869,9 +879,11 @@ def tras_confirmar(sesion, texto=""):
             os.unlink(_ruta(sesion)[:-5] + ".pide")      # ya no es el mismo pedido
     # después de una pregunta de Claude («¿cuál es la contraseña?») hasta un «listo, es …» trae algo nuevo
     if d and texto and not P.es_confirmacion(texto) and (d.get("pregunto") or not P.es_charla(texto) or con_claves(texto) or TOCA_PERSONAS.search(texto)):
+        frenado = _cerrar_cuenta(datos or {}, sesion, otro_pedido=True, mismo=True)
         with F.candado("reparto-" + sesion):
-            return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or 0})
+            return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or frenado})
     if not d and P.leer_estado(sesion)["fila"] in ("",) + PREVIAS:
+        _cerrar_cuenta(datos or {}, sesion, otro_pedido=True)         # empieza otro trabajo: lo que se contaba era del anterior
         _guardar(sesion, {"estado": "por-elegir", "ts": time.time()})
 
 
@@ -1324,7 +1336,7 @@ def aviso_caido(motivo, sigue="Claude sigue sin esa ayuda."):
 def al_cerrar(datos, sesion):
     """Terminó el turno: queda pendiente solo si Claude le está preguntando algo a la persona."""
     d, pregunta = leer(sesion), F.es_pregunta(str(datos.get("last_assistant_message") or "").strip())
-    TAM.al_cerrar(datos, sesion, sigue=pregunta)
+    _cerrar_cuenta(datos, sesion, sigue=pregunta)
     if d and pregunta:
         with F.candado("reparto-" + sesion) as mio:
             d = leer(sesion) if mio else None

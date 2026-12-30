@@ -132,7 +132,7 @@ def _renglones():
             yield from f
 
 
-CRECIO = {"se-cambio": "siguieron con otro ayudante o modelo", "siguio-igual": "los siguió la misma sesión", "ya-corresponde": "ya corrían con el modelo que correspondía",
+CRECIO = {"se-cambio": "siguieron con otro ayudante o modelo", "siguio-igual": "los terminó el mismo que los empezó", "ya-corresponde": "ya corrían con el modelo que correspondía",
           "se-paso-solo": "se delegaron sin que hiciera falta avisar", "se-paso-sin-freno": "terminaron sin aviso, porque no se supo con qué seguir o solo faltaba la última prueba"}
 
 

@@ -271,10 +271,10 @@ def adelantar(datos, sesion, pedido, solo_skills=False, otra=False):
     return k
 
 
-def esperar_a_que_trabaje(sesion, texto=""):
+def esperar_a_que_trabaje(sesion, texto="", datos=None):
     """Confirmación, charla o mensaje muy corto: no se le pregunta al elegidor. Lo pendiente sigue; si no hay nada pendiente y el tema no
     quedó resuelto, se elige recién si Claude se pone a trabajar."""
-    reparto(lambda R: R.tras_confirmar(sesion, texto))
+    reparto(lambda R: R.tras_confirmar(sesion, texto, datos))
     pend = leer_pendiente(sesion)
     if (pend and not pend["caida"]) or (not pend and P.leer_estado(sesion)["resuelto"]):
         return                 # la de una caída se regraba como común: un «gracias» no es el pedido que faltó elegir

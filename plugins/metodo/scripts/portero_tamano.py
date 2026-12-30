@@ -25,6 +25,9 @@ import portero_freno as F
 # ninguno de Haiku pasó de 16). «sigue» es un supuesto: no había ninguno anotado. Revisarlos con `portero_control.py uso`. Opus y Fable no tienen límite: no hay a quién pasarlo.
 LIMITES = {"chico": 15, "sigue": 20, "haiku": 15, "sonnet": 40}
 UN_BOCADO = 16_000_000       # bytes nuevos de charla que se leen por acción; el resto, en la que sigue
+NACE = 120                   # segundos: si el ayudante no arrancó en este rato, no salió, y la cuenta no la hereda otro
+ORDEN = ("haiku", "sonnet", "opus", "fable")          # de menor a mayor: a un ayudante nunca se le pide que lo siga uno menor
+_FALTA = re.compile(r"(?im)^\W{0,10}falta terminar\b")
 ABANDONADO = 6 * 3600        # un ayudante que se cortó sin avisar no deja su cuenta abierta para siempre
 # La última prueba o guardar lo hecho: no es momento de pasarle el trabajo a otro.
 _TERMINA = re.compile(r"(?i)(?:^|[;&|(\s/])(?:pytest|unittest|jest|vitest|tox|ctest|verificar[\w-]*|(?:npm|pnpm|yarn|make|cargo|go|swift|gradle|mvn) (?:run )?test\w*|tests?[\w/.-]*\.(?:sh|py)|git (?:add|commit|push|diff|status))\b")
@@ -41,7 +44,9 @@ def _leer(ruta):
         r = _r().ruteo_limpio(c.get("ruteo"))
         return {"previsto": st["previsto"] if st["previsto"] in ("chico", "sigue", "normal") else "normal", "fila": st.get("fila") if st.get("fila") in _r().FILAS else "",
                 "tipo": st["tipo"] if P.seguro(st.get("tipo")) else "", "pos": max(0, int(st["pos"])), "n": max(0, int(st["n"])), "ts": float(st["ts"]),
-                "modelo": st["modelo"] if st.get("modelo") in ("haiku", "sonnet", "opus", "fable") else "", "frenado": float(st.get("frenado") or 0), "dicho": st.get("dicho") is True, "volvio": st.get("volvio") is True,
+                "modelo": st["modelo"] if st.get("modelo") in ("haiku", "sonnet", "opus", "fable") else "", "frenado": float(st.get("frenado") or 0), "dicho": st.get("dicho") is True,
+                "falta": st.get("falta") is True, "pregunto": st.get("pregunto") is True,
+                "ya": float(st.get("ya") or 0),
                 "corresponde": st.get("corresponde") is True, "crece": {"quien": c["quien"] if P.seguro(c.get("quien")) else "", "ruteo": r} if r else None}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -78,6 +83,10 @@ def _charla(datos, quien=""):
     return suya if suya and os.path.isfile(suya) else os.path.join(ruta[:-6] if ruta.endswith(".jsonl") else ruta, "subagents", "agent-%s.jsonl" % quien)
 
 
+def _dejo_algo(informe):
+    return isinstance(informe, dict) and any(isinstance(x, str) and _FALTA.search(x) for x in informe.values())
+
+
 def contar(ruta, st, de_ayudante=False):
     """Suma a `st` los pasos nuevos desde donde se había quedado. Lee solo lo agregado; un renglón a medio escribir queda para la próxima."""
     try:
@@ -100,7 +109,11 @@ def contar(ruta, st, de_ayudante=False):
             fam = re.match(r"claude-([a-z]{3,10})-", str(m.get("model")))
             if fam and fam.group(1) in ("haiku", "sonnet", "opus", "fable"):
                 st["modelo"] = fam.group(1)
-            st["n"] += sum(1 for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use") if isinstance(m.get("content"), list) else 0
+            usos = [b for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_use"] if isinstance(m.get("content"), list) else []
+            st["n"] += len(usos)
+            for b in usos:               # el informe de un ayudante: se mira si dejó algo, no se guarda
+                if b.get("name") == "SubagentHandback":
+                    st["falta"] = _dejo_algo(b.get("input"))
     st["pos"] += hasta
     return st
 
@@ -114,7 +127,7 @@ def anotar(datos, sesion, st, que):
 
 def empieza_la_sesion(datos, sesion, d, previsto):
     """La sesión se queda el trabajo porque es chico o porque sigue algo."""
-    _guardar(_ruta(sesion), {"previsto": previsto, "fila": d.get("fila") or "", "crece": d.get("crece"), "pos": _largo(str(datos.get("transcript_path") or "")), "n": 0, "ts": time.time()})
+    _guardar(_ruta(sesion), {"previsto": previsto, "fila": d.get("fila") or "", "crece": d.get("crece"), "pos": _largo(str(datos.get("transcript_path") or "")), "n": 0, "ts": time.time(), "ya": d.get("frenado") or 0})
 
 
 def sale_un_ayudante(sesion, d, tipo):
@@ -130,7 +143,10 @@ def nace(datos, sesion):
         return
     for ruta in sorted(glob.glob(glob.escape(_ruta(sesion, "nace")[:-5]) + "*.json")):
         st = _leer(ruta)
-        if st and st["tipo"] and tipo in (st["tipo"], st["tipo"].split(":")[-1]):
+        if not st or time.time() - st["ts"] > NACE:
+            _sacar(ruta)
+            continue
+        if st["tipo"] and tipo in (st["tipo"], st["tipo"].split(":")[-1]):
             with contextlib.suppress(OSError):
                 os.replace(ruta, _ruta(sesion, quien))
                 return
@@ -140,15 +156,19 @@ def nace(datos, sesion):
 
 def mirar(datos, sesion, nombre, ti, quien, frenada):
     """True si esta acción queda frenada. Como mucho un freno por trabajo; si no se puede anotar, no se frena."""
-    if quien:
-        return _mirar_ayudante(datos, sesion, nombre, ti, quien, frenada)
+    if frenada:
+        return True
+    with F.candado("tamano-%s-%s" % (sesion, quien)) as mio:         # acciones a la vez: se lee y se decide de a una, así el freno no se repite
+        return (_mirar_ayudante if quien else _mirar_sesion)(datos, sesion, nombre, ti, quien) if mio else False
+
+
+def _mirar_sesion(datos, sesion, nombre, ti, _):
     como = _r().delega(nombre, ti)
-    if not frenada:
-        _tras_un_corte(datos, sesion, nombre, ti, como)
+    _tras_un_corte(datos, sesion, nombre, ti, como)
     ruta = _ruta(sesion)
     st = _leer(ruta)
-    if not st or frenada:
-        return frenada
+    if not st:
+        return False
     contar(_charla(datos), st)
     if como:                             # se lo pasó a otro: hasta acá llegó lo que hizo la sesión
         _sacar(ruta)
@@ -174,7 +194,7 @@ def _cruzo(datos, ruta, st, limite, modelo, nombre, ti, de_quien):
     if st["n"] < limite or st["corresponde"] or not r or not modelo or _termina(nombre, ti):       # sin saber con qué modelo corre no se lo frena
         _guardar(ruta, st)
         return False
-    if modelo == r["modelo"]:
+    if modelo == r["modelo"] or (de_quien == "ayudante" and ORDEN.index(modelo) > ORDEN.index(r["modelo"])):
         _guardar(ruta, dict(st, corresponde=True))
         return False
     _guardar(ruta, dict(st, frenado=time.time()))
@@ -211,15 +231,17 @@ def _quien_sigue(como, nombre, ti):
 
 # ---------------------------------------------------------------- los ayudantes
 
-def _mirar_ayudante(datos, sesion, nombre, ti, quien, frenada):
+def _mirar_ayudante(datos, sesion, nombre, ti, quien):
     ruta = _ruta(sesion, quien)
     st = _leer(ruta)
-    if not st or frenada:
-        return frenada
+    if not st:
+        return False
     contar(_charla(datos, quien), st, True)
     if st["modelo"] in ("opus", "fable"):
         _sacar(ruta)                     # no tiene límite: no se le agrega ni un instante más por acción
         return False
+    if nombre == "SubagentHandback":
+        st["falta"] = _dejo_algo(ti)
     if not F.es_trabajo(nombre, ti):
         _guardar(ruta, st)
         return False
@@ -228,54 +250,63 @@ def _mirar_ayudante(datos, sesion, nombre, ti, quien, frenada):
             return F.negar(_pedido(st, "ayudante"))
         _guardar(ruta, st)
         return False
-    freno = _cruzo(datos, ruta, st, LIMITES.get(st["modelo"], LIMITES["sonnet"]), st["modelo"], nombre, ti, "ayudante")
-    if freno:
-        _guardar(_ruta(sesion, "corte"), st)
-    return freno
+    return _cruzo(datos, ruta, st, LIMITES.get(st["modelo"], LIMITES["sonnet"]), st["modelo"], nombre, ti, "ayudante")
+
+
+def _cortes(sesion):
+    """Lo que dejaron sin terminar los ayudantes que llegaron al límite: uno por ayudante."""
+    return sorted(glob.glob(glob.escape(_ruta(sesion, "corte")[:-5]) + "*.json"))
 
 
 def _tras_un_corte(datos, sesion, nombre, ti, como):
-    """Un ayudante llegó al límite y volvió: con lo primero que haga la sesión se sabe quién sigue, y la persona lo ve."""
-    ruta = _ruta(sesion, "corte")
-    st = _leer(ruta)
-    if not st or not st["volvio"] or not (como or F.es_trabajo(nombre, ti)):
+    """Un ayudante llegó al límite, volvió y dejó algo: con lo primero que haga la sesión se sabe quién sigue, y la persona lo ve."""
+    if not (como or F.es_trabajo(nombre, ti)):
+        return
+    hay = [(r, st) for r, st in ((r, _leer(r)) for r in _cortes(sesion)) if st]
+    tipo = str(ti.get("subagent_type") or "")
+    ruta, st = next(((r, st) for r, st in hay if tipo and tipo in (st["tipo"], (st["crece"] or {}).get("quien"))), hay[0] if hay else ("", None))
+    if not st:
         return
     _sacar(ruta)
-    anotar(datos, sesion, st, "se-cambio" if como else "siguio-igual")
+    anotar(datos, sesion, st, "se-cambio")
     F.salida("PreToolUse", aviso=_quien_sigue(como, nombre, ti) if como else "Resultó más grande de lo previsto para el ayudante (%d pasos) y lo sigue %s." % (st["n"], _r()._la_sesion(_r().de_la_sesion(datos))))
 
 
 # ---------------------------------------------------------------- al terminar
 
-def al_cerrar(datos, sesion, quien="", sigue=False, otro_pedido=False):
-    """Terminó: se anota el tamaño real. `sigue`: Claude está preguntando algo y el trabajo continúa cuando le contesten. `otro_pedido`: un corte de antes ya no se cuenta en este."""
+def al_cerrar(datos, sesion, quien="", sigue=False, otro_pedido=False, mismo=False):
+    """Terminó: se anota el tamaño real. Devuelve cuándo se había frenado por este mismo trabajo, si Claude había quedado preguntando o si es el `mismo` pedido, cambiado; si no, 0. `sigue`: Claude está preguntando algo y el trabajo continúa cuando le contesten. `otro_pedido`: un corte de antes ya no se cuenta en este."""
     if otro_pedido:
-        _sacar(_ruta(sesion, "corte"))
+        for r in _cortes(sesion):
+            _sacar(r)
     ruta = _ruta(sesion, quien)
     st = _leer(ruta)
     if quien:
         _sacar(ruta)
         if st:
             contar(_charla(datos, quien), st, True)
-            corte = _leer(_ruta(sesion, "corte")) if st["frenado"] else None
-            if corte:
-                _guardar(_ruta(sesion, "corte"), dict(corte, volvio=True, n=st["n"]))
-            anotar(datos, sesion, st, "cortado" if corte else "ya-corresponde" if st["corresponde"] else "como-se-dijo")
-        return
+            falta = st["frenado"] and (st["falta"] or bool(_FALTA.search(str(datos.get("last_assistant_message") or ""))))
+            if falta:                    # solo si de verdad dejó algo; si lo terminó igual, no hay quien siga
+                _guardar(_ruta(sesion, "corte-" + quien), st)
+            anotar(datos, sesion, st, "cortado" if falta else "siguio-igual" if st["frenado"] else "ya-corresponde" if st["corresponde"] else
+                   "se-paso-sin-freno" if st["n"] >= LIMITES.get(st["modelo"], LIMITES["sonnet"]) else "como-se-dijo")
+        return 0
     for r in glob.glob(glob.escape(_ruta(sesion, "nace")[:-5]) + "*.json"):
         _sacar(r)                        # no llegó a arrancar
     for r in glob.glob(glob.escape(_ruta(sesion)[:-5]) + ".*.json"):
         if time.time() - _edad(r) > ABANDONADO:
             _sacar(r)
     if not st:
-        return
+        return 0
     contar(_charla(datos), st)
     if sigue:
-        return _guardar(ruta, st)
+        _guardar(ruta, dict(st, pregunto=True))
+        return 0
     _sacar(ruta)
     if not st["modelo"]:
         st["modelo"] = _r().de_la_sesion(datos)[0]
     anotar(datos, sesion, st, "siguio-igual" if st["frenado"] else "ya-corresponde" if st["corresponde"] else "como-se-dijo" if st["n"] < LIMITES[st["previsto"]] else "se-paso-sin-freno")
+    return (st["frenado"] or st["ya"]) if st["pregunto"] or mismo else 0
 
 
 def _edad(ruta):

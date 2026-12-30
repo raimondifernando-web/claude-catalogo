@@ -4,6 +4,7 @@ Correr desde la raíz del repo: python3 -m unittest discover -s plugins/metodo/s
 import json
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -16,6 +17,7 @@ from test_portero_reparto import dice                  # noqa: E402
 R = TR.R
 TAM = R.TAM
 SCRIPTS = TR.T.SCRIPTS
+FALTA = "Falta terminar. Lo que falta se abre con Agent.\nHecho: dos hojas."
 OPUS, SONNET, HAIKU = "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"
 ELEGIDO_CHICO = json.dumps({"ia": "Claude Code", "modelo": "haiku", "esfuerzo": "low", "linea": "Ruteo: Claude Code/haiku/low porque es chico",
                             "sube": {"ia": "Claude Code", "modelo": "sonnet", "esfuerzo": "medium", "linea": "Ruteo: Claude Code/sonnet/medium porque no alcanzó"}})
@@ -164,6 +166,10 @@ class TestTamano(TR.Base):
         self.assertNotIn("--chico", segunda)
         self.assertIn("--personas", segunda)
 
+    def test_si_el_elector_se_contradice_con_las_personas_vale_lo_mas_cuidadoso(self):
+        self.pedir_y_esperar("escribí la nota", env={"FALSO_REPARTO": dice(chico=True, aca=False, personas=False, personas_aca=True)})
+        self.assertIn("--personas", self.consultas("radar")[0])
+
     def test_con_personas_claves_o_un_texto_para_otro_en_el_pedido_se_le_dice_al_radar(self):
         for i, (pedido, k, espera) in enumerate((("anotá el mail alguien@ejemplo.com", {}, "--personas"), ("cambiá la contraseña del panel", {}, "--delicado"), ("escribí la nota", {"oficio_de_claude": True}, "--delicado"),
                                                  ("escribí la nota", {"personas": True}, "--personas"))):
@@ -197,7 +203,7 @@ class TestTamano(TR.Base):
         self.assertFalse(self.hace(agent_id="abc123")[0], "un solo freno: puede terminar")
         self.assertFalse(self.hace("SubagentHandback", {"x": 1}, agent_id="abc123")[0])
         self.assertEqual(self.hace()[2], "", "todavía no volvió: lo que haga la sesión es otra cosa")
-        self.cerrar("SubagentStop", agent_id="abc123")
+        self.cerrar("SubagentStop", FALTA, agent_id="abc123")
         _, _, ve = self.hace("Agent", {"subagent_type": "analista", "prompt": "lo que falta", "model": "sonnet"})
         self.assertIn("Resultó más grande de lo previsto: sigue el ayudante analista con Claude Sonnet.", ve)
         self.assertEqual([x["motivo"] for x in self.tamanos()], ["cortado", "se-cambio"])
@@ -208,7 +214,7 @@ class TestTamano(TR.Base):
         suya = self.ayudante()
         self.pasos(20, HAIKU, suya, isSidechain=True)
         self.assertTrue(self.hace(agent_id="abc123")[0])
-        self.cerrar("SubagentStop", agent_id="abc123")
+        self.cerrar("SubagentStop", FALTA, agent_id="abc123")
         self.pasos(1)
         self.assertIn("para el ayudante (20 pasos) y lo sigue esta sesión (Claude Opus)", self.hace()[2])
         self.assertEqual(self.hace()[2], "")
@@ -229,6 +235,115 @@ class TestTamano(TR.Base):
         self.pasos(90, HAIKU, self.tmp / "charla" / "subagents" / "agent-suelto.jsonl", isSidechain=True)
         self.assertFalse(self.hace(agent_id="suelto")[0])
         self.assertEqual(self.tamanos(), [])
+
+    def frenado(self, modelo=HAIKU, n=20):
+        """Un ayudante que ya se pasó y recibió su único freno."""
+        suya = self.ayudante()
+        self.pasos(n, modelo, suya, isSidechain=True)
+        self.assertTrue(self.hace(agent_id="abc123")[0])
+        self.atrasar(".abc123")
+        return suya
+
+    def test_si_el_ayudante_frenado_lo_termino_igual_no_se_dice_que_lo_sigue_otro(self):
+        self.frenado()
+        self.cerrar("SubagentStop", "Listo, quedó todo. No falta terminar nada.", agent_id="abc123")
+        self.assertEqual(self.hace()[2], "")
+        self.assertEqual([x["motivo"] for x in self.tamanos()], ["siguio-igual"])
+
+    def test_lo_que_dejo_un_ayudante_se_lee_tambien_en_su_informe(self):
+        suya = self.frenado()
+        with open(suya, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "assistant", "isSidechain": True, "message": {"model": HAIKU, "content": [{"type": "tool_use", "name": "SubagentHandback", "input": {"informe": FALTA}}]}}) + "\n")
+        self.cerrar("SubagentStop", "", agent_id="abc123")
+        self.assertIn("lo sigue esta sesión", self.hace()[2])
+        self.assertEqual([x["motivo"] for x in self.tamanos()], ["cortado", "se-cambio"])
+
+    def test_con_dos_ayudantes_que_dejaron_algo_cada_uno_tiene_su_renglon(self):
+        for quien in ("uno", "dos"):
+            suya = self.ayudante(quien=quien)
+            self.pasos(20, HAIKU, suya, isSidechain=True)
+            self.assertTrue(self.hace(agent_id=quien)[0])
+        for quien in ("uno", "dos"):
+            self.cerrar("SubagentStop", FALTA, agent_id=quien)
+        self.assertEqual([bool(self.hace()[2]) for _ in range(3)], [True, True, False])
+
+    def test_acciones_a_la_vez_dan_un_solo_freno(self):
+        self.chico()
+        self.pasos(20)
+        escritos, de_verdad = [], TAM._guardar
+        def lento(ruta, st):
+            if st.get("frenado"):
+                escritos.append(st["frenado"])
+            time.sleep(0.15)
+            de_verdad(ruta, st)
+        datos = {"transcript_path": str(self.t), "cwd": str(self.cwd)}
+        with mock.patch.object(R.P, "ESTADO", str(self.estado)), mock.patch.object(TAM, "_guardar", lento), mock.patch.object(R.F, "negar", return_value=True):
+            hilos = [threading.Thread(target=TAM.mirar, args=(datos, "s1", "Write", {"file_path": "a"}, "", False)) for _ in range(4)]
+            for h in hilos:
+                h.start()
+            for h in hilos:
+                h.join()
+        self.assertEqual(len(escritos), 1)
+
+    def test_a_un_ayudante_no_se_le_pide_que_lo_siga_uno_menor(self):
+        suya = self.ayudante()
+        f = self.estado / "pendientes" / "s1--tamano.abc123.json"
+        d = self.cuenta(".abc123")
+        d["crece"]["ruteo"].update(modelo="haiku", esfuerzo="low", linea="Ruteo: Claude Code/haiku/low porque creció")
+        f.write_text(json.dumps(d), encoding="utf-8")
+        self.pasos(TAM.LIMITES["sonnet"] + 1, SONNET, suya, isSidechain=True)
+        self.assertFalse(self.hace(agent_id="abc123")[0])
+        self.cerrar("SubagentStop", agent_id="abc123")
+        self.assertEqual([x["motivo"] for x in self.tamanos()], ["ya-corresponde"])
+
+    def test_si_le_contestan_a_claude_despues_del_freno_no_se_frena_otra_vez(self):
+        for mensaje in ("el de enero", "clave: la de siempre"):
+            self.chico()
+            self.pasos(20)
+            self.assertTrue(self.hace()[0])
+            self.atrasar()
+            self.cerrar(dice_="¿Cuál uso?")
+            self.pedir(mensaje, transcript_path=str(self.t))
+            for _ in range(3):
+                self.assertFalse(self.hace()[0], mensaje)
+                self.quieto("s1")
+
+    def test_si_se_vuelve_a_repartir_se_cierra_la_cuenta_y_vale_el_freno_ya_dado(self):
+        cuenta = {"previsto": "chico", "fila": "", "crece": None, "pos": 0, "n": 20, "ts": time.time(), "frenado": 5.0}
+        with mock.patch.object(R.P, "ESTADO", str(self.estado)):
+            TAM._guardar(TAM._ruta("s1"), cuenta)
+            R._guardar("s1", {"estado": "por-elegir", "ts": time.time()})
+            R.tras_confirmar("s1", "cambiá la clave por la de enero")
+            self.assertIsNone(self.cuenta())
+            self.assertEqual(R.leer("s1")["frenado"], 5.0)
+            R.sacar("s1")
+            TAM._guardar(TAM._ruta("s1"), cuenta)
+            R.tras_confirmar("s1", "dale")                  # lo anterior era un plan: empieza otro trabajo
+            self.assertIsNone(self.cuenta())
+            self.assertEqual(R.leer("s1")["estado"], "por-elegir")
+
+    def test_si_no_se_abrio_el_ayudante_la_cuenta_no_la_hereda_otro(self):
+        with mock.patch.object(R.P, "ESTADO", str(self.estado)):
+            TAM._guardar(TAM._ruta("s1", "nace1"), {"previsto": "chico", "fila": "", "tipo": "analista", "crece": None, "pos": 0, "n": 0, "ts": time.time() - TAM.NACE - 5})
+        self.hook("SubagentStart", agent_id="otro", agent_type="analista", transcript_path=str(self.t))
+        self.assertIsNone(self.cuenta(".otro"))
+        self.assertIsNone(self.cuenta(".nace1"))
+
+    def test_uno_que_se_paso_sin_freno_se_anota_asi(self):
+        suya = self.ayudante()
+        self.pasos(20, HAIKU, suya, isSidechain=True)
+        self.cerrar("SubagentStop", agent_id="abc123")
+        self.assertEqual([x["motivo"] for x in self.tamanos()], ["se-paso-sin-freno"])
+
+    def test_si_falla_al_cerrar_la_cuenta_el_pedido_igual_se_reparte_y_el_estado_se_limpia(self):
+        salio = []
+        with mock.patch.object(R.P, "ESTADO", str(self.estado)), mock.patch.object(TAM, "al_cerrar", side_effect=RuntimeError("x")), \
+                mock.patch.object(R, "lanzar", side_effect=lambda *a, **k: salio.append(1)):
+            R.al_mensaje({"prompt": "armá la planilla"}, "s1", "armá la planilla")
+            self.assertEqual(salio, [1])
+            R._guardar("s1", {"estado": "por-elegir", "ts": time.time()})
+            R.al_cerrar({"last_assistant_message": "Listo.", "transcript_path": str(self.t)}, "s1")
+            self.assertIsNone(R.leer("s1"))
 
     # ------------------------------------------------------------ nunca traba
     def test_contar_no_repite_ni_cuenta_lo_ajeno_y_aguanta_un_renglon_a_medias(self):
