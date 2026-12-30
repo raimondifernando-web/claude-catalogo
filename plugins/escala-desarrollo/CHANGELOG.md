@@ -1,5 +1,10 @@
 # escala-desarrollo
 
+## 0.18.0 — 2026-12-30
+**Usá OpenRouter y Scrapingdog con tu propia llave.** Llega solo con el paquete; hoy funciona solo en Mac.
+- **Qué cambia:** `usar-openrouter` le pregunta a otros modelos de IA (entre ellos Perplexity, con fuentes) y `usar-scrapingdog` lee páginas que no abren, busca negocios en Google Maps y mira perfiles de Instagram. Los dos frenan solos al llegar a un tope de gasto.
+- **Qué tenés que hacer:** nada si no las usás. Si las querés, creá tu llave en cada servicio y pegá en tu Terminal el comando que te va a mostrar Claude (una vez). La llave no va en el chat. [manual-ok: la llave la crea y la guarda la persona; no se puede automatizar]
+
 ## 0.16.2 — 2026-12-15
 **Probar tu app, también en Windows.** Llega solo con el paquete.
 - `webapp-testing`: al terminar, en Windows el servidor de prueba quedaba prendido y ocupaba el puerto. Ahora se corta entero. Y busca los programas donde están instalados, no en la carpeta del proyecto.

@@ -1,0 +1,1005 @@
+#!/usr/bin/env -S python3 -I
+# -*- coding: utf-8 -*-
+"""scrapingdog — puente a la API de Scrapingdog (scraping web, con saldo real por créditos).
+
+Uso (se corre con «python3 -I <ruta de este archivo>»; solo Mac, usa el llavero):
+  scrapingdog <url> [--dinamico] [--salida <archivo>] [--max-bytes N]
+  scrapingdog --saldo [--json]
+  scrapingdog --estado
+  scrapingdog <pedido> --ok-gasto N      (solo con el sí de la persona: hoy se puede llegar a N créditos)
+  scrapingdog --ensayo <url> [--dinamico] [--salida <archivo>]
+  scrapingdog --probar
+
+Qué hace: realiza una llamada GET a https://api.scrapingdog.com/scrape para obtener el HTML
+  crudo de la página solicitada. El HTML se imprime por stdout (o se guarda en --salida).
+  Todo lo demás (estado, avisos, «listo ✓» / «Falta: … ✗») va por stderr, para que stdout
+  se pueda redirigir limpiamente sin ensuciar el contenido.
+
+Créditos y costos:
+  - El saldo lo dice Scrapingdog (GET /account). La última lectura queda en ~/.claude/scrapingdog/saldo.json y vale
+    10 minutos para el freno; a esa lectura se le resta lo gastado desde esta Mac después de leerla.
+  - Si el saldo no se puede leer, se dice y vale un tope local de 100 créditos por mes calendario, contando lo ya
+    gastado ese mes desde esta Mac. Si además la última lectura estaba agotada, vencida o no alcanza, frena.
+  - Freno diario: más de 500 créditos en un día desde esta Mac pide --ok-gasto N (tope de ese día).
+  - Pedido simple: 1 crédito. Con --dinamico (renderizado de JavaScript): 5 créditos.
+  - Registro local de llamadas en ~/.claude/scrapingdog/gasto.jsonl (permisos 600). Los pedidos en curso se
+    reservan bajo un candado, para que varios en paralelo no salteen los frenos.
+  - Se anota el costo por prudencia ante un error 5xx, una redirección o cualquier corte después de enviar. No se
+    anota ante un 4xx ni si el pedido no salió (DNS o conexión rechazada).
+  - Todas las variables SCRAPINGDOG_* (registro, saldo, tope, llave, llavero y direcciones) solo valen en modo prueba
+    (llave falsa y API en 127.0.0.1). Fuera de ese modo la llave sale solo de /usr/bin/security.
+
+Llave:
+  - Se lee únicamente del llavero de macOS en el último momento con:
+    security find-generic-password -s local.claude.scrapingdog -a api -w
+  - Si falta, sale con código 66 indicando cómo guardarla con security add-generic-password.
+  - La llave jamás se imprime, nunca va a un archivo ni aparece en mensajes de error o registro.
+
+Seguridad:
+  - Solo páginas públicas; no mandes URLs con datos privados ni de clientes.
+  - Solo esquemas http/https.
+  - Rechaza (código 64): localhost, 127.*, 10.*, 172.16-31.*, 192.168.*, 169.254.*, [::1],
+    nombres sin punto y URLs con usuario o contraseña incrustados.
+
+Salidas:
+  0 ok · 64 uso/argumentos/URL rechazados o sistema que no es Mac · 65 créditos insuficientes o freno diario · 66 sin llave · 67 error de API/red
+Disparador: por intención: la skill usar-scrapingdog lo corre ante una página que no abre o bloquea robots.
+Prueba: scripts/tests/test_scrapingdog_saldo.py
+"""
+
+import sys
+
+if sys.platform != "darwin":   # antes de importar fcntl y pwd: en Windows no existen y saldría una traza
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    sys.stderr.write("Falta: Scrapingdog desde este paquete funciona por ahora solo en Mac (guarda tu llave en el Llavero de macOS); "
+                     "en Windows y Linux todavía no. No se llamó a nada ni se gastó nada ✗\n")
+    sys.exit(64)
+
+import argparse
+import datetime
+import fcntl
+import http.client
+import ipaddress
+import json
+import math
+import os
+import pwd
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PROGRAMA = os.path.realpath(__file__)
+COMANDO = "python3 -I " + shlex.quote(PROGRAMA)     # la ruta real, para todo lo que se le dice a la persona
+SECURITY = "/usr/bin/security"
+GUARDAR_LLAVE = "security add-generic-password -s local.claude.scrapingdog -a api -U -w"
+CREDITO_PLAN = 100
+MAX_BYTES_DEF = 5 * 1024 * 1024  # 5 MB por defecto
+TIMEOUT_DEF = 90                 # 90 segundos de espera máxima
+TIMEOUT_SALDO = 15
+SALDO_VIGENTE_S = 600            # cuánto vale una lectura de saldo para el freno
+FRENO_DIA = 500                  # créditos por día desde esta Mac sin --ok-gasto
+RESERVA = None                   # id del pedido en curso de este proceso
+
+
+class Salida(Exception):
+    def __init__(self, codigo, mensaje):
+        self.codigo = codigo
+        self.mensaje = mensaje
+        super().__init__(mensaje)
+
+
+def err(*partes):
+    print(*partes, file=sys.stderr)
+
+
+def limpiar(texto, llave=None):
+    """Limpia cualquier rastro de la llave o de parámetros api_key de la salida."""
+    if not texto:
+        return ""
+    t = str(texto)
+    if llave and isinstance(llave, str) and llave.strip():
+        t = t.replace(llave.strip(), "[LLAVE_OCULTA]")
+    t = re.sub(r'([?&]api_key=)[^& \t\r\n"\'<>]+', r'\1[LLAVE_OCULTA]', t)
+    return t
+
+
+def sanitizar_url_registro(url_texto):
+    """Quita parámetros sensibles (token, pass, key, secret) de la URL antes de registrarla."""
+    try:
+        u = urllib.parse.urlsplit(url_texto)
+        if not u.query:
+            return url_texto
+        qs = urllib.parse.parse_qsl(u.query, keep_blank_values=True)
+        limpios = []
+        sensibles = {"token", "key", "api_key", "apikey", "pass", "password", "secret", "auth", "access_token", "credential"}
+        for k, v in qs:
+            k_baja = k.lower()
+            if k_baja in sensibles or any(s in k_baja for s in ("token", "secret", "password", "pass")):
+                limpios.append((k, "[REDACTADO]"))
+            else:
+                limpios.append((k, v))
+        nueva_query = urllib.parse.urlencode(limpios)
+        return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, nueva_query, u.fragment))
+    except Exception:
+        return url_texto
+
+
+def validar_url(url_texto):
+    """Valida que la URL sea http/https y que no apunte a la red interna o local.
+    Rechaza (código 64): localhost, 127.*, 10.*, 172.16-31.*, 192.168.*, 169.254.*,
+    [::1], nombres sin punto y URLs con usuario o contraseña incrustados."""
+    if not url_texto or not isinstance(url_texto, str):
+        raise Salida(64, "Falta: indicá una URL válida ✗")
+
+    try:
+        u = urllib.parse.urlsplit(url_texto.strip())
+    except Exception:
+        raise Salida(64, "Falta: URL mal formada «%s» ✗" % url_texto)
+
+    if u.scheme.lower() not in ("http", "https"):
+        raise Salida(64, "Falta: la URL debe usar http o https («%s») ✗" % url_texto)
+
+    if u.username or u.password or "@" in u.netloc:
+        raise Salida(64, "Falta: no se permiten URLs con usuario o contraseña incrustados ✗")
+
+    host = u.hostname
+    if not host:
+        raise Salida(64, "Falta: URL sin nombre de host («%s») ✗" % url_texto)
+
+    host_limpio = host.lower().strip("[]")
+
+    if host_limpio == "localhost":
+        raise Salida(64, "Falta: URL no permitida (apunta a localhost: «%s») ✗" % host)
+
+    # Revisar si es una dirección IP (IPv4 o IPv6)
+    try:
+        ip = ipaddress.ip_address(host_limpio)
+        if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved:
+            raise Salida(64, "Falta: URL no permitida (apunta a dirección IP privada o local: «%s») ✗" % host)
+        return
+    except ValueError:
+        pass
+
+    # Chequeos explícitos de prefijos de red interna / loopback / link-local
+    if (host_limpio.startswith("127.") or host_limpio.startswith("10.") or
+        host_limpio.startswith("192.168.") or host_limpio.startswith("169.254.") or
+        re.match(r"^172\.(1[6-9]|2[0-9]|3[01])\.", host_limpio)):
+        raise Salida(64, "Falta: URL no permitida (apunta a red privada o local: «%s») ✗" % host)
+
+    # Nombres sin punto (no son dominios públicos)
+    if "." not in host_limpio:
+        raise Salida(64, "Falta: URL no permitida (nombre de host sin punto «%s»; solo se permiten dominios públicos) ✗" % host)
+
+
+def es_local(base):
+    try:
+        return urllib.parse.urlsplit(base).hostname == "127.0.0.1"
+    except ValueError:
+        return False
+
+
+def modo_prueba():
+    """Llave falsa y API en esta Mac. Fuera de este modo, ninguna variable mueve el registro, el saldo ni los topes."""
+    bases = [b for b in (os.environ.get("SCRAPINGDOG_API_BASE"), os.environ.get("SCRAPINGDOG_URL_BASE")) if b]
+    falsa = "SCRAPINGDOG_LLAVE" in os.environ or "SCRAPINGDOG_SECURITY_BIN" in os.environ
+    return bool(bases) and falsa and all(es_local(b) for b in bases)
+
+
+def variable_prueba(nombre):
+    return os.environ.get(nombre) if modo_prueba() else None
+
+
+def en_casa(ruta):
+    """Ruta dentro de la carpeta del usuario según el sistema, no según $HOME."""
+    return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ruta)
+
+
+def fijar_hora_local():
+    """El día y el mes de los frenos son los de la Mac: con la llave real se ignora $TZ."""
+    if not modo_prueba():
+        os.environ.pop("TZ", None)
+        time.tzset()
+
+
+def ruta_registro():
+    """Devuelve la ruta del registro de gasto (inyectable solo en modo prueba)."""
+    return variable_prueba("SCRAPINGDOG_REGISTRO") or en_casa(".claude/scrapingdog/gasto.jsonl")
+
+
+def obtener_credito_plan():
+    """Tope local mensual (SCRAPINGDOG_CREDITO lo cambia solo en modo prueba)."""
+    val = variable_prueba("SCRAPINGDOG_CREDITO")
+    if val:
+        try:
+            c = int(val)
+            if c >= 0:
+                return c
+        except ValueError:
+            pass
+    return CREDITO_PLAN
+
+
+def leer_registro():
+    """Líneas válidas de gasto.jsonl. Si el archivo existe y no se puede leer, frena (no se puede saber lo gastado)."""
+    ruta = ruta_registro()
+    if not os.path.exists(ruta):
+        return []
+    filas = []
+    try:
+        with open(ruta, "r", encoding="utf-8", errors="replace") as f:
+            for linea in f:
+                try:
+                    reg = json.loads(linea)
+                    reg["creditos"] = max(0, int(reg.get("creditos", 0)))
+                    filas.append(reg)
+                except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
+                    continue
+    except OSError as e:
+        raise Salida(65, "Falta: no puedo leer el registro de gasto (%s), así que no sé cuánto se gastó ✗" % e.__class__.__name__)
+    return filas
+
+
+def gastado(filas, prefijo=""):
+    """Créditos de las filas cuya fecha empieza con `prefijo`."""
+    return sum(r["creditos"] for r in filas if str(r.get("fecha", "")).startswith(prefijo))
+
+
+def hoy_y_mes():
+    hoy = datetime.date.today().isoformat()
+    return hoy, hoy[:7]
+
+
+def carpeta_registro():
+    return os.path.dirname(os.path.abspath(ruta_registro()))
+
+
+def ruta_saldo():
+    """Última lectura del saldo. En modo prueba con registro redirigido queda junto al registro."""
+    if variable_prueba("SCRAPINGDOG_SALDO"):
+        return variable_prueba("SCRAPINGDOG_SALDO")
+    if variable_prueba("SCRAPINGDOG_REGISTRO"):
+        return os.path.join(carpeta_registro(), "scrapingdog-saldo.json")
+    return en_casa(".claude/scrapingdog/saldo.json")
+
+
+def leer_json(ruta):
+    try:
+        with open(ruta, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def guardar_json(ruta, datos):
+    """Atómico y nacido en 0600."""
+    os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
+    tmp = "%s.%d.tmp" % (ruta, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(datos, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, ruta)
+
+
+def url_api(ruta):
+    """Base de la API. Las redirecciones de prueba solo pueden apuntar a esta Mac: la llave no sale a otro servidor."""
+    base = os.environ.get("SCRAPINGDOG_API_BASE")
+    if not base and os.environ.get("SCRAPINGDOG_URL_BASE"):
+        u = urllib.parse.urlsplit(os.environ["SCRAPINGDOG_URL_BASE"])
+        base = "%s://%s" % (u.scheme, u.netloc)
+    if not base:
+        return API_BASE_DEF + ruta
+    validar_base(base)
+    return base.rstrip("/") + ruta
+
+
+def validar_base(base):
+    if not (es_local(base) and modo_prueba()):
+        raise Salida(64, "Falta: las direcciones de prueba de la API solo pueden apuntar a 127.0.0.1 y con llave falsa ✗")
+
+
+class _SinRedirecciones(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+ABRIR = urllib.request.build_opener(_SinRedirecciones).open   # la llave va en la dirección: no se reenvía
+
+
+def numero(valor):
+    """Entero >= 0 a partir de un número o texto numérico; None si falta o es basura."""
+    if isinstance(valor, bool):
+        return None
+    try:
+        x = float(valor)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return int(x) if math.isfinite(x) and x >= 0 else None
+
+
+def interpretar_cuenta(d):
+    """De la respuesta de /account toma solo números y el nombre del plan: trae además el correo y la llave."""
+    if not isinstance(d, dict):
+        return None
+    limite, usados = numero(d.get("requestLimit")), numero(d.get("requestUsed"))
+    crudo = d.get("remainingApiCredits")
+    if crudo is None:
+        if limite is None or usados is None:
+            return None
+        restantes = max(0, limite - usados)
+    else:   # si el proveedor lo informa, manda: negativo es 0 y basura es «no sé»
+        if isinstance(crudo, bool):
+            return None
+        try:
+            restantes = max(0, int(float(crudo)))
+        except (TypeError, ValueError, OverflowError):
+            return None
+    vigencia = d.get("validity")
+    if vigencia is not None:
+        try:
+            vigencia = int(float(vigencia))
+        except (TypeError, ValueError, OverflowError):
+            vigencia = None
+    plan = d.get("pack")
+    if not (isinstance(plan, str) and re.fullmatch(r"[A-Za-z0-9 _.\-]{1,30}", plan)):
+        plan = None
+    if vigencia is not None and vigencia <= 0:
+        activo, restantes = False, 0
+    elif plan and plan.lower() == "free":
+        activo = False
+    else:
+        activo = True if vigencia is not None else None
+    return {"restantes": restantes, "limite": limite, "usados": usados, "vigencia_dias": vigencia,
+            "plan": plan, "plan_activo": activo,
+            "campos": sorted(k for k in d if re.fullmatch(r"[A-Za-z_]{1,40}", str(k)))}
+
+
+def consultar_saldo(llave):
+    """Pregunta el saldo y guarda la lectura. Devuelve (lectura | None, motivo, código HTTP).
+    La llave viaja en la dirección: ningún error muestra la dirección, el cuerpo ni el texto de la excepción."""
+    url = url_api("/account") + "?" + urllib.parse.urlencode({"api_key": llave})
+    codigo, lectura, motivo = None, None, ""
+    anotado = gastado(leer_registro())   # lo que se anote después de acá se le descuenta a esta lectura
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "scrapingdog/1.0"})
+        with ABRIR(req, timeout=TIMEOUT_SALDO) as resp:
+            codigo = resp.status
+            cuerpo = resp.read(65536)
+        lectura = interpretar_cuenta(json.loads(cuerpo.decode("utf-8", "replace")))
+        if lectura is None:
+            motivo = "la respuesta no trae los números esperados"
+        else:
+            lectura["registro_al_leer"] = anotado
+    except urllib.error.HTTPError as e:
+        codigo = e.code
+        motivo = "Scrapingdog respondió HTTP %d" % e.code
+    except ValueError:
+        motivo = "la respuesta no se entiende"
+    except Exception as e:
+        motivo = "sin conexión (%s)" % e.__class__.__name__
+    guardar_lectura(lectura, motivo, codigo)
+    return lectura, motivo, codigo
+
+
+def guardar_lectura(lectura, motivo, codigo):
+    ahora = int(time.time())
+    d = leer_json(ruta_saldo())
+    d["sonda"] = {"epoch": ahora, "http": codigo, "resultado": "sin dato" if lectura is None else
+                  ("ok" if lectura["restantes"] > 0 else "agotado"), "motivo": motivo}
+    if lectura is not None:
+        d.update(saldo_creditos=lectura["restantes"], leido_ts=ahora,
+                 leido=time.strftime("%Y-%m-%d %H:%M", time.localtime(ahora)),
+                 fuente="API oficial GET /account", unidad="créditos",
+                 **{k: lectura[k] for k in ("limite", "usados", "vigencia_dias", "plan", "plan_activo", "campos", "registro_al_leer")})
+    try:
+        guardar_json(ruta_saldo(), d)
+    except OSError as e:
+        err("Aviso: no pude guardar la lectura del saldo (%s)" % e.__class__.__name__)
+
+
+def lectura_vigente():
+    """La lectura guardada si tiene menos de SALDO_VIGENTE_S; si no, None."""
+    d = leer_json(ruta_saldo())
+    ts, saldo = numero(d.get("leido_ts")), numero(d.get("saldo_creditos"))
+    if ts is None or saldo is None or numero(d.get("registro_al_leer")) is None or not 0 <= time.time() - ts <= SALDO_VIGENTE_S:
+        return None
+    return {**d, "restantes": saldo, "leido_ts": ts}
+
+
+class Candado:
+    """Exclusión entre procesos para mirar lo gastado y reservar en el mismo paso."""
+
+    def __enter__(self):
+        os.makedirs(carpeta_registro(), exist_ok=True)
+        self.fd = os.open(os.path.join(carpeta_registro(), "gasto.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+        return False
+
+
+def ruta_reservas():
+    return os.path.join(carpeta_registro(), "reservas.json")
+
+
+def proceso_vivo(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError, TypeError):
+        return True
+    return True
+
+
+def reservas_vivas():
+    """Con el candado tomado. Un pedido cuyo proceso murió sin cerrar se anota como gastado, por prudencia."""
+    todas = leer_json(ruta_reservas())
+    vivas = {}
+    for clave, r in todas.items():
+        if proceso_vivo(r.get("pid")):
+            vivas[clave] = r
+        elif not escribir_linea({"fecha": r.get("fecha"), "url": r.get("etiqueta"), "creditos": r.get("creditos", 0),
+                                 "estado_http": "sin cierre"}):
+            vivas[clave] = r
+    if len(vivas) != len(todas):
+        guardar_json(ruta_reservas(), vivas)
+    return vivas
+
+
+def liberar():
+    """Saca la reserva de este proceso: el pedido no se cobró o ya quedó anotado. Una cobrada que no se pudo anotar
+    la suelta antes anotar_gasto, para que quede en el archivo y siga contando."""
+    global RESERVA
+    if RESERVA is None:
+        return
+    with Candado():
+        r = leer_json(ruta_reservas())
+        r.pop(RESERVA, None)
+        guardar_json(ruta_reservas(), r)
+    RESERVA = None
+
+
+def queda_de_ultima_lectura(filas):
+    """Lo que quedaría según la última lectura buena, aunque sea vieja; None si no hay ninguna."""
+    d = leer_json(ruta_saldo())
+    saldo, ts, al_leer = numero(d.get("saldo_creditos")), numero(d.get("leido_ts")), numero(d.get("registro_al_leer"))
+    if saldo is None:
+        return None
+    dias = d.get("vigencia_dias")
+    if isinstance(dias, int) and (dias <= 0 or (ts is not None and time.time() >= ts + dias * 86400)):
+        return 0
+    return saldo if al_leer is None else saldo - max(0, gastado(filas) - al_leer)
+
+
+def estado_saldo(lectura, filas, en_curso):
+    """(disponible, texto del tope) según haya lectura real o no."""
+    hoy, mes = hoy_y_mes()
+    if lectura is None:
+        tope = obtener_credito_plan()
+        local, ultima = tope - gastado(filas, mes), queda_de_ultima_lectura(filas)
+        if ultima is not None and ultima < local:
+            return ultima - en_curso, "última lectura, sin poder renovarla"
+        return local - en_curso, "tope local de %d por mes" % tope
+    despues = max(0, gastado(filas) - (numero(lectura.get("registro_al_leer")) or 0))
+    return lectura["restantes"] - despues - en_curso, "saldo real"
+
+
+def revisar_dia(costo, ok_gasto, filas, en_curso):
+    total = gastado(filas, hoy_y_mes()[0]) + en_curso + costo
+    tope = max(FRENO_DIA, ok_gasto or 0)
+    if total > tope:
+        raise Salida(65, "Falta: con este pedido serían %d créditos hoy desde esta Mac y el freno es %d. "
+                         "Preguntale a la persona; solo con su sí, repetí el pedido agregando --ok-gasto %d (%s) ✗" % (total, tope, total, COMANDO))
+
+
+def reservar(costo, etiqueta, ok_gasto):
+    """Aplica el freno diario y el de saldo y reserva el costo. Devuelve lo disponible antes de este pedido."""
+    global RESERVA
+    revisar_dia(costo, ok_gasto, leer_registro(), 0)   # corta antes de leer la llave o salir a la red
+    llave = leer_llave()
+    lectura = lectura_vigente()
+    if lectura is None or estado_saldo(lectura, leer_registro(), 0)[0] < costo:
+        nueva, motivo, _ = consultar_saldo(llave)      # sin lectura, o dice que no alcanza (quizá hubo recarga)
+        lectura = lectura_vigente() if nueva is not None else None
+        if nueva is not None and lectura is None:      # no se pudo guardar: se usa la de memoria
+            lectura = {**nueva, "leido_ts": int(time.time())}
+        if nueva is None:
+            err("Aviso: no sé cuánto saldo queda (%s); uso el tope local de %d créditos por mes" % (motivo, obtener_credito_plan()))
+    with Candado():
+        vivas = reservas_vivas()
+        en_curso = sum(numero(r.get("creditos")) or 0 for r in vivas.values())
+        filas = leer_registro()
+        revisar_dia(costo, ok_gasto, filas, en_curso)
+        disponible, cual = estado_saldo(lectura, filas, en_curso)
+        if disponible < costo:
+            ayuda = "" if cual.startswith("tope local") else ". Si se acabó, hay que decirle a la persona que habría que volver a contratar"
+            raise Salida(65, "Falta: créditos insuficientes (%s: quedan %d, este pedido cuesta %d)%s ✗"
+                             % (cual, max(0, disponible), costo, ayuda))
+        RESERVA = "%d-%d" % (os.getpid(), time.time_ns())
+        vivas[RESERVA] = {"pid": os.getpid(), "creditos": costo, "etiqueta": sanitizar_url_registro(etiqueta),
+                          "fecha": datetime.datetime.now().isoformat(timespec="seconds")}
+        guardar_json(ruta_reservas(), vivas)
+    return llave, disponible, cual
+
+
+def escribir_linea(registro, llave=None):
+    """Agrega una línea a gasto.jsonl (0600). Devuelve False si no pudo."""
+    ruta = ruta_registro()
+    linea = limpiar(json.dumps(registro, ensure_ascii=False) + "\n", llave)
+    try:
+        os.makedirs(carpeta_registro(), exist_ok=True)
+        fd = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with open(fd, "a", encoding="utf-8", closefd=True) as f:
+            f.write(linea)
+        os.chmod(ruta, 0o600)
+    except OSError as e:
+        err("Aviso: no pude guardar el registro de gasto (%s)" % e.__class__.__name__)
+        return False
+    return True
+
+
+def anotar_gasto(url, creditos, estado_http, llave=None):
+    """Anota el gasto y, en el mismo paso, cierra la reserva. Si no se puede escribir, la reserva queda contando."""
+    global RESERVA
+    with Candado():
+        anotado = escribir_linea({
+            "fecha": datetime.datetime.now().isoformat(timespec="seconds"),
+            "url": sanitizar_url_registro(url),
+            "creditos": creditos,
+            "estado_http": estado_http,
+        }, llave)
+    if anotado or not creditos:
+        liberar()
+    else:
+        RESERVA = None   # queda en reservas.json; cuando este proceso termine se anota como «sin cierre»
+
+
+def no_salio(e):
+    """Solo si se sabe que no salió: no se resolvió el nombre o rechazaron la conexión."""
+    return isinstance(e, urllib.error.URLError) and isinstance(e.reason, (socket.gaierror, ConnectionRefusedError))
+
+
+def fallo_sin_respuesta(e, etiqueta, costo, llave):
+    """Corte de red o de protocolo: anota el costo salvo que el pedido no haya salido. Devuelve la Salida."""
+    if no_salio(e):
+        liberar()
+        return Salida(67, limpiar("Falta: error de red al conectar con Scrapingdog (%s); no se cobró ✗" % e.reason, llave))
+    anotar_gasto(etiqueta, costo, 0, llave)
+    err("Aviso: el pedido pudo haber llegado; por prudencia se anotaron %d crédito(s) gastados" % costo)
+    if isinstance(getattr(e, "reason", e), TimeoutError):
+        return Salida(67, "Falta: tiempo de espera agotado al conectar con Scrapingdog (%d s) ✗" % TIMEOUT_DEF)
+    # solo el tipo: el texto de algunas excepciones incluye la dirección con la llave
+    return Salida(67, "Falta: la conexión con Scrapingdog se cortó (%s) ✗" % type(getattr(e, "reason", e)).__name__)
+
+
+def revisar_bases():
+    """Antes de tocar la llave: una dirección de prueba sin modo prueba frena acá."""
+    for nombre in ("SCRAPINGDOG_API_BASE", "SCRAPINGDOG_URL_BASE"):
+        if os.environ.get(nombre):
+            validar_base(os.environ[nombre])
+
+
+def leer_llave():
+    """Lee la llave del llavero de macOS en el último momento.
+    Si falta, sale con código 66 y explica en una línea cómo guardarla."""
+    falta = "Falta: guardá tu llave una vez, en tu Terminal, con: %s ✗" % GUARDAR_LLAVE
+    cmd_sec = SECURITY
+    if modo_prueba():
+        # Llave simulada o llavero falso. La llave real nunca sale hacia un servidor local.
+        llave_env = os.environ.get("SCRAPINGDOG_LLAVE")
+        if llave_env is not None:
+            if not llave_env.strip():
+                raise Salida(66, falta)
+            return llave_env.strip()
+        cmd_sec = os.environ.get("SCRAPINGDOG_SECURITY_BIN") or SECURITY
+        if os.path.realpath(shutil.which(cmd_sec) or cmd_sec) == os.path.realpath(SECURITY):
+            raise Salida(64, "Falta: en modo prueba hace falta un llavero falso; la llave real no sale a un servidor local ✗")
+
+    try:
+        proc = subprocess.run(
+            [cmd_sec, "find-generic-password", "-s", "local.claude.scrapingdog", "-a", "api", "-w"],
+            capture_output=True,
+            text=True,
+            check=False
+        )
+    except Exception as e:
+        raise Salida(66, "Falta: no pude leer la llave del llavero (%s); guardala una vez con: %s ✗" % (e.__class__.__name__, GUARDAR_LLAVE))
+
+    llave = proc.stdout.strip() if proc.returncode == 0 else ""
+    if not llave:
+        raise Salida(66, falta)
+    return llave
+
+
+def escribir_salida(contenido_bytes, ruta_salida):
+    """Escribe los bytes devueltos en ruta_salida (sin sobrescribir, con permisos 600) o en stdout."""
+    if ruta_salida:
+        carpeta = os.path.dirname(os.path.abspath(ruta_salida))
+        if carpeta:
+            os.makedirs(carpeta, exist_ok=True)
+        fd = os.open(ruta_salida, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with open(fd, "wb", closefd=True) as f:
+                f.write(contenido_bytes)
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+    else:
+        sys.stdout.buffer.write(contenido_bytes)
+        sys.stdout.buffer.flush()
+
+
+def edad_txt(seg):
+    if seg < 90 * 60:
+        return "%d min" % max(0, round(seg / 60))
+    return "%d h" % round(seg / 3600) if seg < 48 * 3600 else "%d días" % round(seg / 86400)
+
+
+def fecha_txt(ts):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+
+
+def linea_saldo(lectura, motivo):
+    """Una línea en criollo. Sin lectura nueva, se dice que no se sabe y cuál fue la última."""
+    if lectura is None:
+        d = leer_json(ruta_saldo())
+        ts, saldo = numero(d.get("leido_ts")), numero(d.get("saldo_creditos"))
+        ult = "sin lecturas anteriores" if ts is None or saldo is None else \
+            "última lectura: %d créditos el %s (hace %s)" % (saldo, fecha_txt(ts), edad_txt(time.time() - ts))
+        return "ScrapingDog: no sé cuánto queda (%s) · %s" % (motivo, ult)
+    queda = "quedan %d créditos (no informa el total)" % lectura["restantes"] if lectura["limite"] is None \
+        else "quedan %d de %d créditos" % (lectura["restantes"], lectura["limite"])
+    dias = lectura["vigencia_dias"]
+    nombre = " «%s»" % lectura["plan"] if lectura["plan"] else ""
+    if dias is not None and dias <= 0:
+        plan = "plan%s vencido: habría que volver a contratar" % nombre
+    elif (lectura["plan"] or "").lower() == "free":
+        plan = "sin plan pago (cuenta gratis)" + ("" if dias is None else ", el saldo vence en %d días" % dias)
+    elif dias is None:
+        plan = "no informa si el plan%s está activo" % nombre
+    else:
+        plan = "plan%s activo, le quedan %d días" % (nombre, dias)
+    if lectura["restantes"] == 0 and "contratar" not in plan:
+        plan += " · sin saldo: habría que volver a contratar"
+    return "ScrapingDog: %s · %s · leído %s" % (queda, plan, fecha_txt(time.time()))
+
+
+def cmd_saldo(como_json):
+    """Consulta el saldo real ahora (no hace ningún pedido de scraping)."""
+    lectura, motivo, _ = consultar_saldo(leer_llave())
+    if como_json:
+        d = {"sabe": lectura is not None, "motivo": motivo, "leido_ts": int(time.time()), "unidad": "créditos"}
+        d.update({k: v for k, v in (lectura or {}).items() if k not in ("campos", "registro_al_leer")})
+        print(json.dumps(d, ensure_ascii=False))
+    else:
+        print(linea_saldo(lectura, motivo))
+    return 0 if lectura is not None else 67
+
+
+def cmd_estado():
+    """Saldo real y, aparte, lo gastado desde esta Mac según el registro local."""
+    try:
+        lectura, motivo, _ = consultar_saldo(leer_llave())
+    except Salida as e:
+        lectura, motivo = None, "sin llave" if e.codigo == 66 else "no se pudo consultar"
+    err(linea_saldo(lectura, motivo))
+    filas = leer_registro()
+    hoy, mes = hoy_y_mes()
+    err("Gastado desde esta Mac: hoy %d · este mes %d · desde que hay registro %d créditos" %
+        (gastado(filas, hoy), gastado(filas, mes), gastado(filas)))
+    if lectura is None:
+        disponible, cual = estado_saldo(None, filas, 0)
+        err("Freno mientras no se sepa el saldo: quedan %d (%s)" % (max(0, disponible), cual))
+    if filas:
+        u = filas[-1]
+        err("Último uso: %s · %s · %d crédito(s) · HTTP %s" % (
+            u.get("fecha", "desconocida"), u.get("url", "sin url"), u["creditos"], u.get("estado_http", "desconocido")))
+    else:
+        err("Último uso: (ninguno)")
+    err("listo ✓")
+    return 0
+
+
+def saldo_guardado_txt():
+    """Para --ensayo: lo último sabido, sin salir a la red ni leer la llave."""
+    disponible, cual = estado_saldo(lectura_vigente(), leer_registro(), 0)
+    return "quedan %d (%s)" % (max(0, disponible), cual)
+
+
+def cmd_ensayo(a):
+    """Muestra qué haría y cuánto costaría, sin llamar ni leer la llave."""
+    validar_url(a.url)
+    if a.salida and os.path.exists(a.salida):
+        raise Salida(64, "Falta: --salida «%s» ya existe y no se sobrescribe; elegí otro nombre o borralo, y volvé a correr (no se llamó a la API, no se gastó nada) ✗" % a.salida)
+
+    costo = 5 if a.dinamico else 1
+    tipo = "dinámico (renderiza JS)" if a.dinamico else "simple"
+
+    err("Ensayo: scraping %s de «%s»" % (tipo, a.url))
+    err("Costo estimado: %d crédito(s) · %s" % (costo, saldo_guardado_txt()))
+    if a.salida:
+        err("Destino: archivo «%s»" % a.salida)
+    else:
+        err("Destino: salida estándar (stdout)")
+    err("Ensayo: no se llamó a la API ni se leyó la llave. listo ✓")
+    return 0
+
+
+def url_scrape():
+    base = os.environ.get("SCRAPINGDOG_URL_BASE")
+    if not base:
+        return url_api("/scrape")
+    validar_base(base)
+    return base
+
+
+def cmd_probar(ok_gasto=None):
+    """Una sola llamada barata a una página pública de prueba (1 crédito)."""
+    costo = 1
+    url_prueba = "https://example.com"
+    url_base = url_scrape()
+    llave, restantes, cual = reservar(costo, url_prueba, ok_gasto)
+
+    params = {
+        "api_key": llave,
+        "url": url_prueba,
+        "dynamic": "false",
+    }
+    query = urllib.parse.urlencode(params)
+    separador = "&" if "?" in url_base else "?"
+    url_completa = url_base + separador + query
+
+    req = urllib.request.Request(url_completa, headers={"User-Agent": "scrapingdog/1.0"})
+
+    try:
+        with ABRIR(req, timeout=TIMEOUT_DEF) as resp:
+            status = resp.status
+            if status != 200:
+                anotar_gasto(url_prueba, costo, status, llave)
+                err("Aviso: el servidor devolvió HTTP %d; por prudencia se anotó %d crédito gastado" % (status, costo))
+                raise Salida(67, limpiar("Falta: la API devolvió HTTP %d ✗" % status, llave))
+            _ = resp.read(MAX_BYTES_DEF)
+    except urllib.error.HTTPError as e:
+        status = e.code
+        cobrado = 0 if 400 <= status < 500 else costo   # un 4xx no se cobra (verificado en el panel el 2026-11-12)
+        anotar_gasto(url_prueba, cobrado, status, llave)
+        err("Aviso: el servidor devolvió HTTP %d; se anotó %d crédito gastado" % (status, cobrado))
+        raise Salida(67, limpiar("Falta: la API devolvió HTTP %d (%s) ✗" % (status, e.reason), llave))
+    except (OSError, http.client.HTTPException) as e:
+        raise fallo_sin_respuesta(e, url_prueba, costo, llave)
+
+    anotar_gasto(url_prueba, costo, 200, llave)
+    err("Estado HTTP 200 · prueba exitosa · costo 1 crédito · quedan %d (%s)" % (restantes - costo, cual))
+    err("listo ✓")
+    return 0
+
+
+def cmd_correr(a):
+    """Ejecuta el pedido de scraping normal."""
+    validar_url(a.url)
+    if a.max_bytes <= 0:
+        raise Salida(64, "Falta: --max-bytes debe ser mayor a 0 ✗")
+    if a.salida and os.path.exists(a.salida):
+        raise Salida(64, "Falta: --salida «%s» ya existe y no se sobrescribe; elegí otro nombre o borralo, y volvé a correr (no se llamó a la API, no se gastó nada) ✗" % a.salida)
+
+    costo = 5 if a.dinamico else 1
+    url_base = url_scrape()
+    llave, restantes, cual = reservar(costo, a.url, a.ok_gasto)
+
+    params = {
+        "api_key": llave,
+        "url": a.url,
+        "dynamic": "true" if a.dinamico else "false",
+    }
+    query = urllib.parse.urlencode(params)
+    separador = "&" if "?" in url_base else "?"
+    url_completa = url_base + separador + query
+
+    req = urllib.request.Request(url_completa, headers={"User-Agent": "scrapingdog/1.0"})
+
+    try:
+        with ABRIR(req, timeout=TIMEOUT_DEF) as resp:
+            status = resp.status
+            if status != 200:
+                anotar_gasto(a.url, costo, status, llave)
+                err("Aviso: el servidor devolvió HTTP %d; por prudencia se anotaron %d crédito(s) gastados" % (status, costo))
+                raise Salida(67, limpiar("Falta: la API devolvió HTTP %d ✗" % status, llave))
+
+            buf = bytearray()
+            chunk_size = 64 * 1024
+            while True:
+                chunk = resp.read(chunk_size)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                if len(buf) > a.max_bytes:
+                    anotar_gasto(a.url, costo, status, llave)
+                    err("Aviso: la respuesta superó el máximo de %d bytes; por prudencia se anotaron %d crédito(s) gastados" % (a.max_bytes, costo))
+                    raise Salida(67, "Falta: la respuesta superó el máximo permitido de %d bytes (--max-bytes) ✗" % a.max_bytes)
+            contenido = bytes(buf)
+    except urllib.error.HTTPError as e:
+        status = e.code
+        cobrado = 0 if 400 <= status < 500 else costo   # un 4xx no se cobra (verificado en el panel el 2026-11-12)
+        anotar_gasto(a.url, cobrado, status, llave)
+        err("Aviso: el servidor devolvió HTTP %d; se anotaron %d crédito(s) gastados" % (status, cobrado))
+        raise Salida(67, limpiar("Falta: la API devolvió HTTP %d (%s) ✗" % (status, e.reason), llave))
+    except (OSError, http.client.HTTPException) as e:
+        raise fallo_sin_respuesta(e, a.url, costo, llave)
+
+    try:
+        escribir_salida(contenido, a.salida)
+    except OSError as e:
+        anotar_gasto(a.url, costo, status, llave)
+        raise Salida(64, "Falta: no pude escribir en «%s» (%s) ✗" % (a.salida, e.__class__.__name__))
+
+    anotar_gasto(a.url, costo, status, llave)
+    err("Estado HTTP %d · costo %d crédito(s) · quedan %d (%s)%s" % (
+        status, costo, restantes - costo, cual,
+        (" · salida: " + a.salida) if a.salida else ""
+    ))
+    err("listo ✓")
+    return 0
+
+
+API_BASE_DEF = "https://api.scrapingdog.com"
+COSTO_MAPAS = 5          # Google Maps Search API (panel de Scrapingdog)
+COSTO_INSTAGRAM = 15     # Instagram Profile / Posts (panel de Scrapingdog)
+RE_LL = re.compile(r"^@-?\d+(\.\d+)?,-?\d+(\.\d+)?,\d+(\.\d+)?[zm]$")
+RE_USUARIO = re.compile(r"^[A-Za-z0-9._]{1,30}$")
+RE_ID = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
+
+
+def _pedir(endpoint, params, costo, etiqueta, a):
+    """Llama a una API estructurada de Scrapingdog (devuelve JSON). Mismos topes, registro y limpieza de la llave."""
+    if a.salida and os.path.exists(a.salida):
+        raise Salida(64, "Falta: --salida «%s» ya existe y no se sobrescribe; elegí otro nombre o borralo, y volvé a correr (no se llamó a la API, no se gastó nada) ✗" % a.salida)
+    if a.ensayo:
+        err("Ensayo: %s costaría %d crédito(s); %s. No se llamó a la API ni se leyó la llave. listo ✓" % (etiqueta, costo, saldo_guardado_txt()))
+        return 0
+    base = url_api("")
+    registro = "https://api.scrapingdog.com" + endpoint + "?" + urllib.parse.quote(etiqueta[:60])
+    llave, restantes, cual = reservar(costo, registro, a.ok_gasto)
+    q = dict(params)
+    q["api_key"] = llave
+    url_completa = base + endpoint + "?" + urllib.parse.urlencode(q)
+    req = urllib.request.Request(url_completa, headers={"User-Agent": "scrapingdog/1.0"})
+    try:
+        with ABRIR(req, timeout=TIMEOUT_DEF) as resp:
+            status = resp.status
+            contenido = resp.read(a.max_bytes + 1)
+    except urllib.error.HTTPError as e:
+        cobrado = 0 if 400 <= e.code < 500 else costo   # un 4xx no se cobra (verificado en el panel el 2026-11-12)
+        anotar_gasto(registro, cobrado, e.code, llave)
+        err("Aviso: el servidor devolvió HTTP %d; se anotaron %d crédito(s) gastados" % (e.code, cobrado))
+        try:
+            detalle = limpiar(e.read(65536).decode("utf-8", "replace"), llave).strip()[:300]
+        except Exception:
+            detalle = ""
+        raise Salida(67, limpiar("Falta: la API devolvió HTTP %d (%s)%s ✗" % (e.code, e.reason, (": " + detalle) if detalle else ""), llave))
+    except (OSError, http.client.HTTPException) as e:
+        raise fallo_sin_respuesta(e, registro, costo, llave)
+    if len(contenido) > a.max_bytes:
+        anotar_gasto(registro, costo, status, llave)
+        raise Salida(67, "Falta: la respuesta superó el máximo permitido de %d bytes (--max-bytes); se anotó el gasto ✗" % a.max_bytes)
+    try:
+        escribir_salida(contenido, a.salida)
+    except OSError as e:
+        anotar_gasto(registro, costo, status, llave)
+        raise Salida(64, "Falta: no pude escribir en «%s» (%s) ✗" % (a.salida, e.__class__.__name__))
+    anotar_gasto(registro, costo, status, llave)
+    err("Estado HTTP %d · %s · costo %d crédito(s) · quedan %d (%s)%s" % (status, etiqueta, costo, restantes - costo, cual, (" · salida: " + a.salida) if a.salida else ""))
+    err("listo ✓")
+    return 0
+
+
+def cmd_mapas(a):
+    """Buscar negocios en Google Maps (5 créditos por página de hasta 20 resultados)."""
+    consulta = (a.mapas or "").strip()
+    if not consulta:
+        raise Salida(64, "Falta: indicá qué buscar, por ejemplo --mapas \"ferretería en Rosario\" ✗")
+    params = {"query": consulta}
+    if a.ll:
+        if not RE_LL.match(a.ll):
+            raise Salida(64, "Falta: --ll tiene que verse así: @-32.9442,-60.6505,14z (latitud,longitud,zoom) ✗")
+        params["ll"] = a.ll
+    if a.pais:
+        params["country"] = a.pais.lower()
+    if a.idioma:
+        params["language"] = a.idioma.lower()
+    if a.pagina is not None:
+        if not a.ll:
+            raise Salida(64, "Falta: para pedir más páginas con --pagina hace falta --ll (la API lo exige) ✗")
+        if a.pagina < 0 or a.pagina % 20 != 0 or a.pagina > 100:
+            raise Salida(64, "Falta: --pagina va de 20 en 20 (0, 20, 40, 60, 80, 100) ✗")
+        params["page"] = str(a.pagina)
+    return _pedir("/google_maps", params, COSTO_MAPAS, "Google Maps: " + consulta, a)
+
+
+def cmd_instagram(a):
+    """Perfil de Instagram por usuario, o sus publicaciones por profile_id (15 créditos cada llamada)."""
+    if a.instagram_perfil:
+        usuario = a.instagram_perfil.strip().lstrip("@")
+        if not RE_USUARIO.match(usuario):
+            raise Salida(64, "Falta: el usuario de Instagram solo puede tener letras, números, punto y guion bajo ✗")
+        return _pedir("/instagram/profile", {"username": usuario}, COSTO_INSTAGRAM, "Instagram perfil @" + usuario, a)
+    pid = a.instagram_posts.strip()
+    if not RE_ID.match(pid):
+        raise Salida(64, "Falta: --instagram-posts lleva el profile_id que devuelve --instagram-perfil ✗")
+    params = {"id": pid}
+    if a.token_pagina:
+        params["next_page_token"] = a.token_pagina
+    return _pedir("/instagram/posts", params, COSTO_INSTAGRAM, "Instagram publicaciones " + pid, a)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, mensaje):
+        raise Salida(64, "Falta: %s ✗" % mensaje)
+
+
+def main(argv=None):
+    desc = "scrapingdog — puente a la API de Scrapingdog. Solo páginas públicas; no mandes URLs con datos privados ni de clientes."
+    p = Parser(prog=COMANDO, description=desc)
+    p.add_argument("url", nargs="?", help="URL pública a scrapear (esquemas http/https)")
+    p.add_argument("--dinamico", action="store_true", help="Renderiza JavaScript (cuesta 5 créditos en vez de 1)")
+    p.add_argument("--salida", help="Archivo de salida (no debe existir; si existe frena antes de llamar)")
+    p.add_argument("--max-bytes", type=int, default=MAX_BYTES_DEF, help="Tamaño máximo de respuesta en bytes (por defecto 5 MB)")
+    p.add_argument("--saldo", action="store_true", help="Consulta a Scrapingdog cuánto saldo queda (una línea)")
+    p.add_argument("--json", action="store_true", help="Con --saldo: salida para programas")
+    p.add_argument("--ok-gasto", type=int, metavar="N", help="Solo con el sí de la persona: permite llegar hoy a N créditos (el freno es 500 por día)")
+    p.add_argument("--estado", action="store_true", help="Saldo real y, aparte, lo gastado desde esta Mac")
+    p.add_argument("--ensayo", action="store_true", help="Muestra qué haría y cuánto costaría, sin llamar ni leer la llave")
+    p.add_argument("--probar", action="store_true", help="Una sola llamada barata a una página pública de prueba (1 crédito)")
+    p.add_argument("--mapas", metavar="CONSULTA", help="Busca negocios en Google Maps (5 créditos por página de hasta 20), por ejemplo \"ferretería en Rosario\"")
+    p.add_argument("--ll", help="Centro de la búsqueda en Maps: @latitud,longitud,zoom (por ejemplo @-32.9442,-60.6505,14z); obligatorio para --pagina")
+    p.add_argument("--pais", help="Código de país de dos letras para Maps (por ejemplo ar)")
+    p.add_argument("--idioma", help="Idioma de los resultados de Maps (por ejemplo es)")
+    p.add_argument("--pagina", type=int, help="Página de Maps: 0, 20, 40, 60, 80 o 100 (requiere --ll)")
+    p.add_argument("--instagram-perfil", metavar="USUARIO", help="Perfil público de Instagram por usuario (15 créditos)")
+    p.add_argument("--instagram-posts", metavar="PROFILE_ID", help="Publicaciones de un perfil de Instagram por profile_id (15 créditos)")
+    p.add_argument("--token-pagina", help="next_page_token de la respuesta anterior (para --instagram-posts)")
+
+    try:
+        fijar_hora_local()
+        a = p.parse_args(argv)
+        revisar_bases()
+        if a.saldo:
+            return cmd_saldo(a.json)
+        if a.estado:
+            return cmd_estado()
+        if a.probar:
+            return cmd_probar(a.ok_gasto)
+        if a.mapas:
+            return cmd_mapas(a)
+        if a.instagram_perfil or a.instagram_posts:
+            return cmd_instagram(a)
+        if not a.url:
+            raise Salida(64, "Falta: indicá la URL a consultar (o --saldo / --estado / --probar / --mapas / --instagram-perfil): %s --help ✗" % COMANDO)
+        if a.ensayo:
+            return cmd_ensayo(a)
+        return cmd_correr(a)
+    except Salida as e:
+        liberar()   # lo que sí se cobró ya quedó anotado
+        err(e.mensaje)
+        return e.codigo
+    except KeyboardInterrupt:
+        err("\nFalta: interrumpido por el usuario ✗")
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
