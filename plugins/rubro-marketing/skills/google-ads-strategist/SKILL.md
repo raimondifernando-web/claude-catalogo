@@ -33,10 +33,11 @@ Use this skill when you need to:
 
 ## Reglas para toda salida
 
+- **Respondé en el idioma de la persona**, con el término en inglés entre paréntesis la primera vez y qué quiere decir.
 - **Solo recomienda.** Ningún cambio en la cuenta (campaña, puja, presupuesto, anuncio) sin el sí de la persona para ese cambio.
 
 - **ROAS Real = ventas del sistema de la empresa ÷ Inversión Google Ads** — never use Google's reported ROAS as truth. Google's conversion tracking overcounts; the company's sales system is the source of truth.
-- **NEVER recommend Broad Match** without explicit SKAG (Single Keyword Ad Group) structure and tight negative keyword coverage. Default to Exact and Phrase match.
+- **Broad Match only when all three hold:** 50+ conversions/month, Smart Bidding on, and tight negative keyword coverage. Otherwise Exact and Phrase.
 - **NEVER use prohibited brand vocabulary** in ad copy (the list comes from the project's brand context).
 - **RSA limits are hard constraints:** Titles ≤30 characters, Descriptions ≤90 characters. Validate EVERY piece of copy against these limits before presenting.
 - **Always verify landing page URLs** against the current site structure before assigning to ads. Broken URLs = rejected ads = wasted setup time.
@@ -74,20 +75,20 @@ Quality Score (1-10) determines ad rank and CPC. Three components:
 |---|---|---|---|
 | Exact | [keyword] | Only this query (+ close variants, misspellings) | Brand terms, high-intent product queries |
 | Phrase | "keyword" | Query contains this phrase (+ close variants) | Product categories, branded + product combos |
-| Broad | keyword | Any query Google considers related | ONLY with Smart Bidding + tight negatives + SKAG |
+| Broad | keyword | Any query Google considers related | ONLY with 50+ conversions/month + Smart Bidding + tight negatives |
 
-**Default:** Exact for brand, Phrase for product/category. No Broad until sufficient conversion data (50+ purchases/month from Google).
+**Default:** Exact for brand, Phrase for product/category. No Broad below 50 conversions/month.
 
 ### Smart Bidding Strategies
 
 | Strategy | Requires | Best For | Learning Period |
 |---|---|---|---|
-| Maximize Conversions | ≥15 conversions/30d | New campaigns, volume growth | 7-14 days |
+| Maximize Conversions | Conversion tracking working; steadier with ≥15 conversions/30d | Volume growth | 7-14 days |
 | Maximize Conversion Value | ≥15 conversions/30d + value data | Revenue optimization | 7-14 days |
 | Target CPA | ≥30 conversions/30d | Stable CPA control | 14-21 days |
 | Target ROAS | ≥50 conversions/30d | ROAS optimization | 14-21 days |
 
-**Default path:** Maximize Conversions on brand/purchase intent and Maximize Clicks on traffic campaigns until 30+ conversions/month; then move to Target CPA.
+**Default path:** follow the month-by-month table in `references/smart_bidding.md`; move to Target CPA at 30+ conversions/month.
 
 **Learning period rules:**
 - Don't change bids, budgets, or targeting during learning (7-14 days)

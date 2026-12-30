@@ -41,11 +41,11 @@ Match types control which search queries trigger your ads. From most restrictive
 
 **Behavior:** Shows ads for searches that Google considers related to the keyword. Can include synonyms, related searches, and queries with different wording but similar intent.
 
-**Example:** `ropa action sport` could match:
-- "ropa action sport" ✅
-- "ropa deportiva argentina" ⚠️ (related but different)
-- "indumentaria para hacer deporte" ⚠️ (Google's interpretation)
-- "zapatillas running" ❌ (too broad, but Google might match it)
+**Example:** `silla de oficina` could match:
+- "silla de oficina" ✅
+- "muebles para el hogar" ⚠️ (related but different)
+- "dónde sentarse a trabajar" ⚠️ (Google's interpretation)
+- "escritorio usado" ❌ (too broad, but Google might match it)
 
 **When to use:**
 - ONLY with Smart Bidding (Target CPA or Target ROAS)
@@ -72,7 +72,7 @@ Google automatically matches close variants:
 - Singular/plural: "remera" → "remeras"
 - Abbreviations: brand name → its initials (sometimes)
 - Accents: "remera" → "reméra"
-- Function words: "ropa de action sport" → "ropa action sport"
+- Function words: "ropa de action sport" → "silla de oficina"
 
 **Important:** Close variants can sometimes match unintended queries. Monitor Search Terms report weekly for the first month.
 

@@ -31,7 +31,7 @@ Invocar al agente `rubro-marketing:especialista-seo` con el dominio/sitio del us
 ### Etapa 2 — competidores
 **Objetivo:** Gap analysis SEO vs competidores principales
 
-Invocar otra vez a `rubro-marketing:especialista-seo`, en un pedido aparte, con el output de Etapa 1 + dominio objetivo (o a `voltagent-research:competitive-analyst`, si está instalado). Tiene que:
+Invocar otra vez a `rubro-marketing:especialista-seo`, en un pedido aparte, con el output de Etapa 1 + dominio objetivo. Tiene que:
 - Identificar los 3-5 competidores principales en búsqueda orgánica
 - Gap de keywords: términos donde competidores rankean y el sitio no
 - Gap de contenido: temas cubiertos por competidores que faltan en el sitio
@@ -53,5 +53,6 @@ Después de las 2 etapas, producir el reporte ejecutivo unificado:
 
 - Al inicio, confirmar con el usuario: ¿tenés acceso a Google Search Console y Google Analytics? (amplía significativamente el análisis)
 - Si el usuario no especificó los competidores, la Etapa 2 los identifica por el nicho
+- **Solo recomienda:** no toca el sitio sin el sí de la persona para ese cambio
 - Cada cifra lleva su fuente; volumen de búsquedas, backlinks y tráfico de terceros no se inventan
 - **Disparador:** por intención (las frases de la descripción)

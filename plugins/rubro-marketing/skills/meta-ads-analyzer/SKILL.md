@@ -9,7 +9,9 @@ description: "Analiza campañas de Meta Ads (Facebook e Instagram) y explica por
 
 Use the **official Meta Ads connector** of the Claude account (the person signs in; Claude never sees a token). If it is not connected, work from an exported CSV or screenshots. Never ask for, paste or store an access token or app secret: the original setup scripts, which saved them in plain text, were removed on purpose. This skill only reads and recommends: any change to a campaign, ad set, ad or budget needs the person's explicit approval in the chat first.
 
-**Disparador:** por intención (las frases de la descripción).
+**Disparador:** por intención (las frases de la descripción); lo usa también el agente `especialista-paid-media`.
+
+**Language:** answer in the language of the person, in plain words. The metric and audience names below are for reports written in English; in Spanish use the names that the Ads Manager shows in Spanish (for example «clics en el enlace», «importe gastado», «cuentas del centro de cuentas») and explain each one once.
 
 ## When to Use This Skill
 
@@ -83,7 +85,7 @@ Use this skill when you need to **analyze and diagnose Meta Ads campaign perform
 
 ## Analysis Workflow
 
-**Reference Documents** (loaded automatically from `references/`):
+**Reference Documents** (in `references/`; open the ones you need, `breakdown_effect.md` first):
 - `breakdown_effect.md` - The Breakdown Effect with examples (READ THIS FIRST)
 - `core_concepts.md` - Ad Auction, Pacing, Learning Phase overview
 - `learning_phase.md` - Learning phase mechanics

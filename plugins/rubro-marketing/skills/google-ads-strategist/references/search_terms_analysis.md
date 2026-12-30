@@ -17,8 +17,8 @@ Filter by: date range, campaign, ad group, conversions
 
 Look for search terms that:
 - Have nothing to do with your products (e.g., another company that shares the brand name)
-- Show wrong purchase intent (e.g., "ropa gratis argentina")
-- Target wrong category (e.g., "zapatillas action sport")
+- Show wrong purchase intent (e.g., "sillas gratis")
+- Target wrong category (e.g., "un producto que no vendés")
 - Are competitor brands being mismatched
 
 **Action:** Add as negative keywords at appropriate level

@@ -23,16 +23,16 @@ Blocks queries containing ALL words in the negative, in any order.
 - "gratis" → blocked ✅
 - "ropa gratuita" → NOT blocked ❌ (no close variants for negatives)
 
-### Negative Phrase: "ropa usada"
+### Negative Phrase: "silla usada"
 Blocks queries containing the exact phrase in order.
-- "comprar ropa usada" → blocked ✅
-- "ropa usada argentina" → blocked ✅
-- "ropa de segunda usada" → NOT blocked ❌ (words between break phrase)
+- "comprar silla usada" → blocked ✅
+- "silla usada barata" → blocked ✅
+- "silla poco usada" → NOT blocked ❌ (words between break phrase)
 
-### Negative Exact: [ropa usada]
+### Negative Exact: [silla usada]
 Blocks ONLY this exact query.
-- "ropa usada" → blocked ✅
-- "ropa usada argentina" → NOT blocked ❌
+- "silla usada" → blocked ✅
+- "silla usada barata" → NOT blocked ❌
 
 **Important difference from regular keywords:** Negative keywords do NOT match close variants, misspellings, or synonyms. "gratis" won't block "gratuito". You need to add both.
 
