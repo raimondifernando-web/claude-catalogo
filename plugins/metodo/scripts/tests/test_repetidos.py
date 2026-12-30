@@ -137,7 +137,7 @@ class EnElAviso(Base):
         self.preparar()
         lineas = salud.aviso_lineas("/x")
         self.assertEqual(len(lineas), 1)
-        self.assertIn("conectados dos veces: firecrawl (Mac) y otro (Mac)", lineas[0][0])
+        self.assertIn("conectados dos veces: firecrawl (esta computadora) y otro (esta computadora)", lineas[0][0])
         self.assertEqual(salud.aviso_lineas("/x"), [])
 
     def test_interruptor_vale_sobre_lo_ya_medido(self):

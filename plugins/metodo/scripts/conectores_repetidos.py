@@ -96,7 +96,7 @@ def leer_apertura(ruta):
 def donde(conector):
     if UUID.fullmatch(conector) or conector.startswith("claude_ai_"):
         return "cuenta de Claude"
-    return "paquete" if conector.startswith("plugin_") else "Mac"
+    return "paquete" if conector.startswith("plugin_") else "esta computadora"
 
 
 def comparar(conectores):
