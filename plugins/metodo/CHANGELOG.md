@@ -1,6 +1,6 @@
 # metodo — qué cambia para vos
 
-## 0.99.7 — 2026-12-30
+## 0.99.8 — 2026-12-30
 **Que el ayudante elegido pueda hacer el trabajo ya no depende de que Claude se acuerde de decir qué hace falta.** Llega solo con el paquete.
 - **Lo que prometía la 0.99.4 y no era tan así:** decía que se mira si el ayudante puede hacer lo que el trabajo pide. Se miraba solo lo que Claude declaraba, y en la medida con el Claude verdadero declaró todo lo que el examen esperaba en 4 de 12. El efecto fue menor que ese número: de los 12 elegidos, 9 tenían las herramientas, 2 las tienen todas según su ficha y 1 podía revisar pero no ejecutar programas.
 - **Ahora también se deduce de la clase de trabajo:** para crear o arreglar algo hay que poder cambiar archivos, y para correr pruebas hay que poder ejecutar programas. Uno que no puede no va, aunque Claude no lo haya declarado. Si la falta es dudosa (ejecutar programas para hacer cuentas, buscar en internet para averiguar algo, o crear archivos cuando podría hacerlo ejecutando programas), se lo nombra igual y se avisa. Si en la charla hay una clave o datos de personas, ese aviso no propone buscar afuera.
