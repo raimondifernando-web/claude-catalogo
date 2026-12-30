@@ -143,7 +143,8 @@ NECESITA = ("editar", "correr", "internet", "navegador", "conectores")
 # Lo que se deduce de la clase de trabajo, sin depender de que el modelo se acuerde de declararlo. SEGURO: sin eso no hay nada que entregar, y descarta.
 # QUIZA: casi siempre hace falta, pero no siempre (una página sencilla se escribe sin ejecutar nada; la clase puede estar mal): no descarta, se avisa.
 SEGURO = {"implementar": ("editar",), "probar": ("correr",)}
-QUIZA = {"implementar": ("correr",), "calcular": ("correr",), "investigar": ("internet",)}
+QUIZA = {"implementar": ("correr",), "calcular": ("correr",), "investigar": ("internet",), "documentar": ("editar",)}
+SALE = ("internet", "navegador")          # con una clave o datos de personas a la vista no se propone que otro lo haga
 EN_CRIOLLO = {"editar": "crear o cambiar archivos", "correr": "ejecutar programas", "internet": "buscar en internet", "navegador": "usar el navegador", "conectores": "usar cuentas conectadas"}
 _CON = {"editar": re.compile(r"(?:Multi|Notebook)?Edit|Write"), "correr": re.compile(r"Bash|PowerShell"), "internet": re.compile(r"Web(?:Search|Fetch)|mcp__.*(?:web|firecrawl|perplex|fetch|brows|chrome).*", re.I),
         "navegador": re.compile(r".*(?:browser|chrome|playwright|puppeteer|devtools).*", re.I), "conectores": re.compile(r"mcp__.+")}
@@ -185,13 +186,26 @@ def le_falta(ficha, necesita):
     return [n for n in necesita if (all(x in sin for x in nativas[n]) if n in nativas else any(x in ("mcp__*", "mcp__") or (n == "navegador" and _CON[n].fullmatch(x)) for x in sin))]
 
 
-def _duda(ficha, d):
-    """Lo que ese ayudante no puede y quizás haga falta por la clase de trabajo."""
-    return le_falta(ficha, [n for n in QUIZA.get(d.get("fila"), ()) if n not in (d.get("necesita") or [])]) or []
+def lo_que_le_falta(ficha, d):
+    """(lo que descarta, lo que se avisa, si no se sabe). Descarta lo que el trabajo necesita y no puede. Se avisa lo que quizás haga falta por la clase, y crear
+    archivos cuando podría hacerlo de otra forma: ejecutando programas, o por un conector si nadie declaró que hubiera que tocar archivos."""
+    pide = d.get("necesita") or []
+    quiza = [n for n in QUIZA.get(d.get("fila"), ()) if n not in pide]
+    falta, duda = le_falta(ficha, pide), le_falta(ficha, quiza)
+    if falta is None or duda is None:
+        return [], quiza, True
+    if "editar" in falta and _de_otra_forma(ficha, "editar" in (pide if d.get("declara") is None else d["declara"])):
+        falta, duda = [n for n in falta if n != "editar"], ["editar"] + duda
+    return falta, duda, False
+
+
+def _de_otra_forma(ficha, declarado):
+    tiene = [str(x).strip() for x in (ficha or ([],))[0] if str(x).strip() not in ((ficha[1] if len(ficha) > 1 else None) or [])]
+    return any(x in ("Bash", "PowerShell") or (not declarado and x.startswith("mcp__")) for x in tiene)
 
 
 def _marca_no(ficha):
-    falta = le_falta(ficha, NECESITA)
+    falta = lo_que_le_falta(ficha, {"necesita": NECESITA})[0]
     return " [no: %s]" % ", ".join(falta) if falta else ""
 
 
@@ -316,8 +330,8 @@ def entender(texto):
         si = lambda k: d.get(k) is True
         pide = d.get("necesita") if isinstance(d.get("necesita"), list) else []
         return {"trabajo": bool(d["trabajo"]), "dicho": str(d.get("ayudante") or "")[:80], "fila": fila if fila in FILAS else "",
-                "si": si("veredicto") + si("grave") + si("mucho"), "chico": si("chico"), "edita": si("edita"), "sigue": si("sigue"),
-                "necesita": [n for n in NECESITA if n in pide or (n == "editar" and si("edita")) or n in SEGURO.get(fila, ())], "declara": [n for n in NECESITA if n in pide],
+                "si": si("veredicto") + si("grave") + si("mucho"), "chico": si("chico"), "edita": si("edita") or "editar" in SEGURO.get(fila, ()), "sigue": si("sigue"),
+                "necesita": [n for n in NECESITA if n in pide or (n == "editar" and si("edita")) or n in SEGURO.get(fila, ())], "declara": [n for n in NECESITA if n in pide or (n == "editar" and si("edita"))],
                 "personas": d.get("personas") is not False, "claves": d.get("claves") is not False, "oficio": si("oficio_de_claude")}
     except (AttributeError, ValueError, KeyError, TypeError):
         return None
@@ -365,21 +379,22 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
     # la sesión manda: si dice a quién puede llamar y este no está, no se nombra
     if n and not (puede_abrir.get("ayudante") and n not in puede_abrir["ayudante"] and n not in propios) and not E.es_ajena(
             n, "ayudante", cwd, E.piezas_de_carpeta(cwd), globales):
-        falta = le_falta(fichas.get(n), d["necesita"])
+        falta, duda, sin_ficha = lo_que_le_falta(fichas.get(n), d)
         if falta:
             out.update(descartado=n, falta=falta)
         else:
-            out.update(ayudante=n, glosa=P.limpiar_glosa(todos[n]), sin_ficha=falta is None, duda=_duda(fichas.get(n), d))
+            out.update(ayudante=n, glosa=P.limpiar_glosa(todos[n]), sin_ficha=sin_ficha, duda=duda)
     if d["fila"] and not d["chico"] and not con_ruteo:
         d["claves"] = d["claves"] or privado[0] or con_claves(pedido) or bool(PIN_DICHO.search(pedido))
         d["personas"] = d["personas"] or privado[1] or bool(TOCA_PERSONAS.search(pedido))
         if not (d["claves"] and d["personas"]):          # siempre: también se le puede recomendar un buscador, que es mandarle algo a otro
             claves, personas = _en_la_charla(transcript, pedido)
             d["claves"], d["personas"] = d["claves"] or claves, d["personas"] or personas
+        out["claves"] = bool(d["claves"])            # siempre: lo que se dice después depende de esto, haya contestado el radar o no
         out["personas"], queda = d["personas"], min(fin - time.time(), TOPE_RADAR)
         out["ruteo"] = radar(d, cwd, queda)
         if not out["ruteo"]:             # se dice: un ayudante sin modelo no puede parecer una decisión
-            out.update(sin_ia="tiempo" if queda < 0.5 or time.time() >= fin else "radar", si=d["si"], claves=bool(d["claves"]))
+            out.update(sin_ia="tiempo" if queda < 0.5 or time.time() >= fin else "radar", si=d["si"])
     return out
 
 
@@ -628,12 +643,15 @@ def linea(d, skills, cwd):
             como += " Si esa IA no puede (cupo, cambios sin guardar), %s con Agent." % el
     if r and r.get("excepcion"):
         como += " " + r["excepcion"]
+    # sin saber que no hay claves ni datos de personas, no se nombra buscar afuera: sería proponer que lo haga otro con eso a la vista
+    reservado = d.get("claves") is not False or d.get("personas") is not False
+    nombra = lambda *campos: [EN_CRIOLLO[n] for n in NECESITA if any(n in (d.get(k) or []) for k in campos) and not (reservado and n in SALE)]
     if d.get("descartado") and d.get("falta") and not quien:
-        como += " Del tema sabe %s, pero no puede %s, y este trabajo lo necesita: por eso no va él." % (d["descartado"], " ni ".join(EN_CRIOLLO[n] for n in d["falta"]))
-    elif quien and d.get("sin_ficha") and d.get("necesita"):
-        como += " No se pudo saber qué herramientas tiene: si no puede %s, va general-purpose." % " o ".join(EN_CRIOLLO[n] for n in d["necesita"])
-    if quien and d.get("duda"):
-        como += " No puede %s: si el trabajo lo pide, esa parte la hace esta sesión, o va general-purpose." % " ni ".join(EN_CRIOLLO[n] for n in d["duda"])
+        como += " Del tema sabe %s, pero no puede %s: por eso no va él." % (d["descartado"], " ni ".join(nombra("falta")) + ", y este trabajo lo necesita" if nombra("falta") else "hacer este trabajo con sus herramientas")
+    elif quien and d.get("sin_ficha") and nombra("necesita", "duda"):
+        como += " No se pudo saber qué herramientas tiene %s: si no puede %s, va general-purpose." % (quien, " o ".join(nombra("necesita", "duda")))
+    elif quien and nombra("duda"):
+        como += " A %s le puede faltar cómo %s: si el trabajo lo pide y no puede, esa parte la hace esta sesión, o va general-purpose." % (quien, " y ".join(nombra("duda")))
     return ("Quién hace este pedido y con qué IA, decidido mirando todos los ayudantes instalados y el radar de hoy. %s %s Si conviene que lo haga esta sesión, "
             "se dice en una frase con una de estas tres razones, con estas palabras, y se sigue: «sigue algo a medias», «es chico» o «no tiene las herramientas»." % (como, guia)).replace("  ", " ")
 
@@ -719,13 +737,13 @@ def _presentar(datos, sesion, d):
         _soltar_ayudantes(datos, sesion, "sigue-a-medias")
     elif d.get("otro") and P.seguro(d["otro"]):
         ficha = herramientas(str(datos.get("cwd") or "")).get(d["otro"])
-        falta = le_falta(ficha, d.get("necesita") or [])
+        falta, duda, sin_ficha = lo_que_le_falta(ficha, d)
         if falta:                        # lo nombró la elección de la skill, pero no puede con este trabajo: no se le exige a la sesión
             _soltar_ayudantes(datos, sesion, "sin-herramientas", {d["otro"]})
             if not d.get("ayudante"):
                 d.update(descartado=d["otro"], falta=falta)
         else:
-            d.update(ayudante=d["otro"], glosa="", sin_ficha=falta is None, duda=_duda(ficha, d))
+            d.update(ayudante=d["otro"], glosa="", sin_ficha=sin_ficha, duda=duda)
     texto = linea(d, _skills_de(sesion, d), str(datos.get("cwd") or ""))
     if not d.get("anotado"):
         anotar(datos, sesion, "reparto", d, "charla" if not d.get("trabajo") else "sigue-a-medias" if d.get("a_medias") else "chico" if d.get("chico") else (
@@ -740,7 +758,7 @@ def _presentar(datos, sesion, d):
 
 def _recordar_lo_que_pide(sesion, d):
     """La elección de la skill puede llegar después de que el reparto ya se dijo y se borró: esto queda hasta el próximo pedido."""
-    P.escribir_atomico(_ruta(sesion)[:-5] + ".pide", json.dumps({"ts": time.time(), "a_medias": bool(d.get("trabajo") and d.get("a_medias")), "necesita": d.get("necesita") or [],
+    P.escribir_atomico(_ruta(sesion)[:-5] + ".pide", json.dumps({"ts": time.time(), "a_medias": bool(d.get("trabajo") and d.get("a_medias")), "necesita": d.get("necesita") or [], "declara": d.get("declara"),
                                                                "no_se_sabe": d["estado"] != "listo"}))
 
 
@@ -753,7 +771,8 @@ def quienes_no_van(datos, sesion, nombres, hasta=0):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             p = P.leer_json(_ruta(sesion)[:-5] + ".pide")
             if abs(time.time() - float(p["ts"])) < F.VENCE:
-                d = {"estado": "en-curso" if p["no_se_sabe"] else "listo", "trabajo": True, "a_medias": p["a_medias"] is True, "necesita": [n for n in NECESITA if n in p["necesita"]]}
+                d = {"estado": "en-curso" if p["no_se_sabe"] else "listo", "trabajo": True, "a_medias": p["a_medias"] is True, "necesita": [n for n in NECESITA if n in p["necesita"]],
+                     "declara": p.get("declara") if isinstance(p.get("declara"), list) else None}
     if not d or d["estado"] == "caido":
         return set(), ""
     if d["estado"] != "listo":
@@ -761,7 +780,7 @@ def quienes_no_van(datos, sesion, nombres, hasta=0):
     if d.get("trabajo") and d.get("a_medias"):
         return set(nombres), "sigue-a-medias"
     fichas = herramientas(str(datos.get("cwd") or "")) if d.get("necesita") else {}
-    return {n for n in nombres if d.get("necesita") and le_falta(fichas.get(n), d["necesita"])}, "sin-herramientas"
+    return {n for n in nombres if d.get("necesita") and lo_que_le_falta(fichas.get(n), d)[0]}, "sin-herramientas"
 
 
 def los_que_no_van(datos, sesion, inicio):

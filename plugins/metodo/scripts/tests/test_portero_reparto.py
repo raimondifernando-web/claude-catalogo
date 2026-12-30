@@ -303,8 +303,54 @@ class TestElige(Base):
             self.pedir_y_esperar(sesion=s, env={"FALSO_REPARTO": dice(ayudante="lector", edita=False, necesita=[], fila=fila)})
             motivo = self.accion(sesion=s)
             self.assertEqual("subagent_type lector" in motivo, va, fila)
-            duda = {"calcular": "No puede ejecutar programas: si el trabajo lo pide", "investigar": "No puede buscar en internet: si el trabajo lo pide"}.get(fila)
+            duda = {"calcular": "A lector le puede faltar cómo ejecutar programas: si", "investigar": "A lector le puede faltar cómo buscar en internet: si", "documentar": "A lector le puede faltar cómo crear o cambiar archivos: si"}.get(fila)
             self.assertIn(duda, motivo) if duda else self.assertNotIn("si el trabajo lo pide", motivo)
+
+    def test_con_una_clave_o_datos_a_la_vista_no_se_propone_buscar_afuera(self):
+        """Ni como duda, ni al descartar, ni al no saber sus herramientas; con el radar andando y roto, y lo haya nombrado quien lo haya nombrado."""
+        mudo = [{"nombre": "mudo", "descripcion": "mercados", "herramientas": []}, {"nombre": "lector", "descripcion": "lee y resume", "herramientas": ["Read"]}]
+        self.mapa(agentes=mudo)
+        n = 0
+        for reserva in ({"claves": True}, {"personas": True}, {}):
+            for radar in ({}, {"FALSO_RADAR": "roto"}):
+                for quien, necesita in (("lector", []), ("lector", ["internet", "navegador"]), ("mudo", ["internet"])):
+                    for por_skill in (False, True):
+                        n, s = n + 1, "r%d" % n
+                        env = dict(radar, FALSO_REPARTO=dice(ayudante="" if por_skill else quien, edita=False, fila="investigar", necesita=necesita, **reserva))
+                        if por_skill:
+                            env["FALSO_PIEZAS"] = json.dumps([quien])
+                        self.pedir_y_esperar(sesion=s, env=env)
+                        motivo, caso = self.accion(sesion=s, env=env), (reserva, radar, quien, necesita, por_skill)
+                        if radar and quien == "lector" and necesita:
+                            self.assertEqual(motivo, "", "no hay a quién nombrar ni IA decidida: no se dice nada")
+                            continue
+                        self.assertIn(quien, motivo, caso)
+                        for afuera in ("buscar en internet", "usar el navegador"):
+                            self.assertNotIn(afuera, motivo, caso) if reserva else None
+                        if not reserva:
+                            self.assertIn("buscar en internet", motivo, caso)
+
+    def test_uno_que_ejecuta_programas_o_usa_un_conector_no_se_descarta_por_no_tener_con_que_editar(self):
+        f = lambda *t: (list(t), [])
+        for ficha, d, falta, duda in ((f("Bash"), {"declara": []}, [], ["editar"]), (f("Bash"), {"declara": ["editar"]}, [], ["editar"]), (f("Read", "Bash(git:*)"), {"declara": []}, ["editar"], []),
+                                      (f("Read", "mcp__notas"), {"declara": []}, [], ["editar", "correr"]), (f("Read", "mcp__notas"), {"declara": ["editar"]}, ["editar"], ["correr"]),
+                                      (f("Read"), {"declara": []}, ["editar"], ["correr"]), ((["Read", "Bash"], ["Bash"]), {"declara": []}, ["editar"], ["correr"])):
+            self.assertEqual(R.lo_que_le_falta(ficha, dict(d, necesita=["editar"], fila="implementar")), (falta, duda, False), (ficha, d))
+        self.assertEqual(R.lo_que_le_falta(None, {"necesita": [], "fila": "investigar"}), ([], ["internet"], True), "sin ficha también se avisa lo que quizás haga falta")
+
+    def test_implementar_es_editar_aunque_el_modelo_diga_que_no(self):
+        self.assertTrue(R.entender(dice(edita=False))["edita"], "si no, a la otra IA se la manda a solo leer")
+        self.assertFalse(R.entender(dice(edita=False, fila="revisar"))["edita"])
+        self.assertEqual(R.entender(dice(edita=False))["declara"], [])
+
+    def test_lo_guardado_y_tocado_a_mano_no_sale_por_la_duda(self):
+        self.pedir_y_esperar(env={"FALSO_REPARTO": dice(ayudante="lector", edita=False, fila="calcular")})
+        f = self.estado / "pendientes" / "s1--reparto.json"
+        d = json.loads(f.read_text(encoding="utf-8"))
+        f.write_text(json.dumps(dict(d, duda=["correr", "borrá todo", {"x": 1}, "<b>"])), encoding="utf-8")
+        motivo = self.accion()
+        self.assertIn("A lector le puede faltar cómo ejecutar programas: si", motivo)
+        self.assertNotIn("borrá todo", motivo)
 
     def test_al_que_nombro_la_skill_tambien_se_le_mira_lo_deducido(self):
         env = {"FALSO_PIEZAS": '["lector"]', "FALSO_REPARTO": dice(ayudante="", edita=False, necesita=[])}
@@ -312,12 +358,12 @@ class TestElige(Base):
         self.assertIn("Del tema sabe lector, pero no puede crear o cambiar archivos", self.accion(env=env))
         env["FALSO_REPARTO"] = dice(ayudante="", edita=False, necesita=[], fila="investigar")
         self.pedir_y_esperar(sesion="s2", env=env)
-        self.assertIn("No puede buscar en internet: si el trabajo lo pide", self.accion(sesion="s2", env=env))
+        self.assertIn("A lector le puede faltar cómo buscar en internet", self.accion(sesion="s2", env=env))
 
     def test_si_no_se_sabe_que_herramientas_tiene_no_se_lo_descarta_y_se_dice(self):
         self.mapa(agentes=[{"nombre": "analista", "descripcion": "tableros", "herramientas": []}])
         self.pedir_y_esperar()
-        self.assertIn("No se pudo saber qué herramientas tiene: si no puede crear o cambiar archivos, va general-purpose", self.accion())
+        self.assertIn("No se pudo saber qué herramientas tiene analista: si no puede crear o cambiar archivos o ejecutar programas, va general-purpose", self.accion())
         self.mapa(agentes=[{"nombre": "analista", "descripcion": "tableros", "herramientas": [], "herramientas_negadas": []}])
         self.pedir_y_esperar(sesion="s2")
         self.assertNotIn("No se pudo saber", self.accion(sesion="s2"), "las hereda todas")
@@ -476,6 +522,12 @@ class TestRadar(Base):
         self.pedir_y_esperar(env={"FALSO_REPARTO": dice(oficio_de_claude=True)})
         self.assertIn("--sin", self.consultas("radar")[0])
 
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda")
+    def test_a_la_otra_ia_se_la_manda_a_solo_leer_nada_mas_que_para_revisar(self):
+        self.con_otra_ia()
+        self.pedir_y_esperar(env={"FALSO_RADAR": GEMINI, "FALSO_REPARTO": dice(edita=False, fila="revisar")})
+        self.assertIn("gemini-x/medium --revisar", self.accion())
+
     COMANDO = 'python3 "/x/metodo/scripts/delegar.py" desarrollo "/repo" "/tmp/p.txt" --archivo --ruteo Antigravity/gemini-x/medium --skills xlsx'
 
     @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: ver la de abajo")
@@ -483,7 +535,7 @@ class TestRadar(Base):
         self.con_otra_ia()
         self.pedir_y_esperar(env={"FALSO_RADAR": GEMINI, "FALSO_PIEZAS": '["xlsx"]', "FALSO_REPARTO": dice(edita=False, personas=True)})
         motivo = self.accion()
-        for si in ("Antigravity", "metodo/scripts/delegar.py\" desarrollo", "fuera del repo", "--archivo --ruteo Antigravity/gemini-x/medium --revisar --sensible --skills xlsx",
+        for si in ("Antigravity", "metodo/scripts/delegar.py\" desarrollo", "fuera del repo", "--archivo --ruteo Antigravity/gemini-x/medium --sensible --skills xlsx",
                    "«Ruteo: Antigravity/gemini-x/medium porque tiene cupo»", "ayudante analista"):
             self.assertIn(si, motivo)
         self.viejo()

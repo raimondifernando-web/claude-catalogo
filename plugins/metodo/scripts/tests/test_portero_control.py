@@ -122,18 +122,20 @@ class TestControl(unittest.TestCase):
                                    {"previa": antes, "pedido": "armá el plan de ventas", "sigue": False, "ayudantes": ["planner"], "necesita": []}]), encoding="utf-8")
         comunes.write_text(json.dumps([{"pedido": "armá el plan", "ayudantes": ["planner"], "filas": ["planear"]}]), encoding="utf-8")
         out = self.correr("medir", str(ped), str(comunes))
-        self.assertIn("seguir lo empezado, bien 0 de 1 · trabajo nuevo, bien 1 de 1 (en esos, ayudante correcto 1 y el que va puede hacerlo 1) · sin respuesta 0", out)
+        self.assertIn("seguir lo empezado, bien 0 de 1 · trabajo nuevo, bien 1 de 1 (en esos, ayudante correcto 1 y el elegido tiene lo que hace falta en 0 de 0 que necesitan una herramienta) · sin respuesta 0", out)
         self.assertIn("ayudante correcto 1 de 1", out, "las dos medidas salen de la misma corrida")
 
     def test_la_medida_dice_si_el_elegido_puede_hacerlo(self):
         self.con_ayudantes()
         ped = self.tmp / "ped.json"
-        ped.write_text(json.dumps([{"pedido": "armá el plan", "grupo": "a", "ayudantes": ["planner"], "filas": ["planear"], "puede": []},
+        ped.write_text(json.dumps([{"pedido": "armá el plan", "grupo": "a", "_del_paquete": True, "ayudantes": ["planner"], "filas": ["planear"], "puede": []},
                                    {"pedido": "escribí el programa", "grupo": "b", "ayudantes": ["python-pro"], "filas": ["implementar"], "puede": ["editar"]}]), encoding="utf-8")
         out = self.correr("medir", str(ped))
-        self.assertIn("de 2 (a ", out)
+        self.assertIn("ayudante correcto ", out)
         casos = json.loads((self.estado / "medida-casos.json").read_text(encoding="utf-8"))
         self.assertEqual([c["pide"] for c in casos], [[], ["editar"]])
+        self.assertEqual([(c["pedido"], c["grupo"], c["esperaba"]) for c in casos], [(1, "", []), (2, "", [])], "un archivo de afuera no deja su texto, aunque diga que es del paquete")
+        self.assertIn("de 1 que necesitan una herramienta", out)
         self.assertTrue(all(k in c for c in casos for k in ("esperaba", "eligio", "declaro", "quedo", "puede", "sin_deducir")), casos)
 
     def test_un_caso_de_la_medida(self):
@@ -141,9 +143,12 @@ class TestControl(unittest.TestCase):
         import portero_control as K
         fichas = {"lee": (["Read"], []), "todo": ([], [])}
         r = lambda **k: dict({"ayudante": "", "fila": "implementar", "declara": [], "necesita": ["editar"], "duda": []}, **k)
-        p = {"pedido": "x", "ayudantes": ["a"], "puede": ["editar"]}
-        for resp, puede, antes in ((r(ayudante="todo"), "si", "si"), (r(descartado="lee"), "si", "no"), (r(ayudante="lee"), "no", "no"), (r(ayudante="lee", duda=["editar"]), "avisado", "no"),
-                                   (r(ayudante="otro"), "no-se-sabe", "no-se-sabe"), (r(descartado="lee", declara=["editar"]), "si", "si")):
+        p = {"pedido": "x", "ayudantes": ["a"], "puede": ["editar"], "_n": 7}
+        self.assertEqual(K._caso(p, r(), fichas)["pedido"], 7)
+        self.assertEqual(K._caso(dict(p, _del_paquete=True), r(), fichas)["pedido"], "x")
+        self.assertEqual(K._caso(dict(p, puede=[]), r(ayudante="lee"), fichas)["puede"], "nada-que-mirar")
+        for resp, puede, antes in ((r(ayudante="todo"), "si", "si"), (r(descartado="lee"), "general", "no"), (r(ayudante="lee"), "no", "no"), (r(ayudante="lee", duda=["editar"]), "avisado", "no"),
+                                   (r(ayudante="otro"), "no-se-sabe", "no-se-sabe"), (r(descartado="lee", declara=["editar"]), "general", "general")):
             d = K._caso(p, resp, fichas)
             self.assertEqual((d["puede"], d["sin_deducir"]), (puede, antes), resp)
 

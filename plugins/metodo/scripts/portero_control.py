@@ -186,17 +186,20 @@ def medir_reparto():
     return d
 
 
-CASOS = os.path.join(P.ESTADO, "medida-casos.json")          # el detalle de la última medida a pedido: pedidos de examen, nunca de una sesión
+CASOS = os.path.join(P.ESTADO, "medida-casos.json")          # el detalle de la última medida a pedido
+DEL_PAQUETE = [os.path.dirname(os.path.realpath(__file__)), os.path.join(os.path.dirname(os.path.realpath(__file__)), "tests")]
 
 
 def _caso(p, r, fichas):
-    """Un caso de la medida, para poder buscar la causa después sin volver a gastar. «puede»: si el que va a hacerlo tiene lo que el trabajo necesita."""
+    """Un caso de la medida, para poder buscar la causa después sin volver a gastar. «puede»: si el elegido tiene lo que el trabajo necesita; «general» si no va
+    ninguno del oficio; «nada-que-mirar» si el pedido no necesita ninguna herramienta. El texto se guarda solo si es de un examen del paquete."""
     pide, quien = p.get("puede", p.get("necesita")) or [], r["ayudante"] or r.get("descartado") or ""
     falta = R.le_falta(fichas.get(quien), pide) if quien else []
-    d = {"pedido": p["pedido"], "grupo": p.get("grupo") or "", "esperaba": p["ayudantes"], "eligio": r["ayudante"], "descarto": r.get("descartado") or "", "clase": r["fila"],
+    propio = p.get("_del_paquete") is True
+    d = {"pedido": p["pedido"] if propio else p.get("_n", 0), "grupo": str(p.get("grupo") or "") if propio else "", "esperaba": p["ayudantes"] if propio else [], "eligio": r["ayudante"], "descarto": r.get("descartado") or "", "clase": r["fila"],
          "pide": pide, "declaro": r.get("declara") or [], "quedo": r.get("necesita") or [], "aviso": r.get("duda") or []}
-    d["puede"] = "si" if not r["ayudante"] or falta == [] else "no-se-sabe" if falta is None else "avisado" if set(falta) <= set(d["aviso"]) else "no"      # sin ayudante va uno general, que puede
-    # el mismo elegido, si solo se mirara lo que declaró el modelo
+    d["puede"] = "nada-que-mirar" if not pide else "general" if not r["ayudante"] else "no-se-sabe" if falta is None else "si" if not falta else "avisado" if set(falta) <= set(d["aviso"]) else "no"
+    # el mismo elegido con la regla de la 0.99.4: solo lo declarado, incluido que haya que tocar archivos
     d["sin_deducir"] = "no" if falta and not R.le_falta(fichas.get(quien), d["declaro"]) else d["puede"]
     return d
 
@@ -214,19 +217,20 @@ def medir_quien(pedidos):
         d["bien"] = corto(d["eligio"]) in p["ayudantes"]
         d["clase_bien"] = d["clase"] in p["filas"]
         casos.append(d)
+        P.escribir_privado(CASOS, json.dumps(casos, ensure_ascii=False, indent=1))           # de a uno: si se corta, lo gastado no se pierde
         print("%d/%d · %s · %s · puede: %s%s" % (i + 1, len(pedidos), d["eligio"] or "—", d["clase"], d["puede"], " · descartó a " + d["descarto"] if d["descarto"] else ""), flush=True)
-    P.escribir_privado(CASOS, json.dumps(casos, ensure_ascii=False, indent=1))
     cuantos = lambda campo, valor: sum(d[campo] == valor for d in casos)
     grupos = ", ".join("%s %d de %d" % (g or "sin grupo", sum(d["bien"] for d in casos if d["grupo"] == g), cuantos("grupo", g)) for g in sorted({d["grupo"] for d in casos}))
-    return ("Quién lo hace: ayudante correcto %d de %d (%s) · clase correcta %d de %d · el que va puede hacerlo %d de %d (avisado %d, no se sabe %d, no puede %d; mirando solo lo declarado no podrían %d) · sin respuesta %d.\n"
-            "Caso por caso: %s" % (cuantos("bien", True), len(casos), grupos, cuantos("clase_bien", True), len(casos), cuantos("puede", "si"), len(casos), cuantos("puede", "avisado"),
-                                  cuantos("puede", "no-se-sabe"), cuantos("puede", "no"), cuantos("sin_deducir", "no"), sin, CASOS))
+    piden = len(casos) - cuantos("puede", "nada-que-mirar")
+    return ("Quién lo hace: ayudante correcto %d de %d (%s) · clase correcta %d de %d · de %d que necesitan una herramienta, el elegido la tiene en %d, se avisó que quizás no en %d, no se sabe en %d, no la tiene en %d y fue uno general en %d (con la regla de la 0.99.4 habría ido uno que no puede en %d) · sin respuesta %d.\n"
+            "Caso por caso: %s" % (cuantos("bien", True), len(casos), grupos, cuantos("clase_bien", True), len(casos), piden, cuantos("puede", "si"), cuantos("puede", "avisado"),
+                                  cuantos("puede", "no-se-sabe"), cuantos("puede", "no"), cuantos("puede", "general"), cuantos("sin_deducir", "no"), sin, CASOS))
 
 
 def medir_seguir(pedidos):
     """Con una charla previa: si distingue seguir lo empezado de un trabajo nuevo, y si en los nuevos elige a uno que sepa y pueda. Una consulta por pedido."""
     d = {"siguen": [0, 0], "nuevos": [0, 0], "ayudante": 0, "sin": 0}
-    mal, puede, fichas = [], 0, R.herramientas()
+    mal, puede, fichas = [], [0, 0], R.herramientas()
     for i, p in enumerate(pedidos):
         with tempfile.TemporaryDirectory(prefix="metodo-medida-") as t:
             ruta = os.path.join(t, "charla.jsonl")
@@ -244,14 +248,15 @@ def medir_seguir(pedidos):
             d["ayudante"] += bool(sabe and not p["sigue"])
             if not p["sigue"]:
                 caso = _caso(p, r, fichas)
-                puede += caso["puede"] == "si"
+                puede[0] += bool(bien and caso["puede"] == "si")
+                puede[1] += bool(p["necesita"])
             if not sabe:
                 mal.append({"pedido": i + 1, "sigue": dijo, "ayudante": r["ayudante"], "sin_herramientas": r.get("descartado") or ""})
-            elif not p["sigue"] and caso["puede"] != "si":
+            elif not p["sigue"] and caso["puede"] not in ("si", "nada-que-mirar"):
                 mal.append({k: caso[k] for k in ("eligio", "pide", "declaro", "puede")})
         print("%d/%d · con charla · %s" % (i + 1, len(pedidos), "no contestó" if not r["ok"] else "sigue" if r["a_medias"] else r["ayudante"] or "—"), flush=True)
-    return ("Con charla previa: seguir lo empezado, bien %d de %d · trabajo nuevo, bien %d de %d (en esos, ayudante correcto %d y el que va puede hacerlo %d) · sin respuesta %d.\nNo acertó: %s" % (
-        *d["siguen"], *d["nuevos"], d["ayudante"], puede, d["sin"], json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
+    return ("Con charla previa: seguir lo empezado, bien %d de %d · trabajo nuevo, bien %d de %d (en esos, ayudante correcto %d y el elegido tiene lo que hace falta en %d de %d que necesitan una herramienta) · sin respuesta %d.\nNo acertó: %s" % (
+        *d["siguen"], *d["nuevos"], d["ayudante"], *puede, d["sin"], json.dumps(mal, ensure_ascii=False) if mal else "ninguno"))
 
 
 def medir(archivos=(PEDIDOS_REPARTO,), cuantos=0):
@@ -259,7 +264,8 @@ def medir(archivos=(PEDIDOS_REPARTO,), cuantos=0):
     pedidos = []
     for a in archivos:
         with open(a, encoding="utf-8") as f:
-            pedidos += json.load(f)
+            propio = os.path.dirname(os.path.realpath(a)) in DEL_PAQUETE
+            pedidos += [dict(p, _n=i + 1, _del_paquete=propio) for i, p in enumerate(json.load(f))]
     pedidos = medibles_reparto(pedidos, E.piezas_instaladas())
     con_charla, pedidos = [p for p in pedidos if p.get("previa")][:cuantos or None], [p for p in pedidos if not p.get("previa")][:cuantos or None]
     seguir = medir_seguir(con_charla) if con_charla else ""
