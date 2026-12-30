@@ -1,5 +1,8 @@
 # rubro-finanzas-legal
 
+## 0.6.1 — 2026-12-30
+- `finanzas-personales-argentina`: para la caja de la empresa ahora te manda a `charlie-cfo`, que ya viene en este paquete.
+
 ## 0.6.0 — 2026-12-29
 **La skill societaria (`legal-ma-argentina`) pasa a un paquete propio, `rubro-societario`.** En Mac se instala sola con la puesta al día automática; puede tardar un día y una sesión nueva.
 - **Por qué:** así se puede prender o apagar sin tocar el resto del pack.

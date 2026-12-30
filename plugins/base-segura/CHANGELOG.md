@@ -1,5 +1,10 @@
 # base-segura
 
+## 0.15.0 — 2026-12-30
+**`usar-firecrawl`: datos de hoy sacados de la web.** Precios, vuelos, locales cerca, alquileres, empleos, noticias, contactos publicados, el estilo de un sitio, qué dice un video. Llega sola con el paquete.
+- **Para usarla** hace falta conectar Firecrawl una vez, con tu cuenta y sin claves (Claude te pasa el enlace). Hay plan gratis; avisa antes de una búsqueda grande porque gasta créditos.
+- **`docs/CONECTORES.md`:** regla nueva, mirar si un conector ya está antes de sumarlo. El mismo servicio dos veces carga todo dos veces.
+
 ## 0.14.15 — 2026-12-22
 **`planner` vuelve a indicar bien cómo seguir cuando aprobás un plan.** Llega solo con el paquete.
 - **Antes** te mandaba a un comando que ya no existe. Ahora nombra el que sí ejecuta el plan (`/oh-my-claudecode:execute`, del paquete `oh-my-claudecode-fixed`).

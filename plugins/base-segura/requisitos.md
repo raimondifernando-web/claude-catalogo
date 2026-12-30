@@ -4,7 +4,7 @@ Claude Code trae el "cerebro". Algunas skills además usan programas de fondo qu
 Esta tabla dice **qué skill necesita qué, qué pasa si falta y cómo instalarlo en Mac**; para Windows, la sección «En Windows» de abajo.
 Para saber qué te falta sin adivinar: corré el chequeo (`docs/CHEQUEO.md`).
 
-## Lo que NO necesita nada extra (10 de 15 skills)
+## Lo que NO necesita nada extra (la mayoría)
 `copy-editing` · `doc-coauthoring` · `meeting-insights-analyzer` · `planning-with-files` · `professional-communication` ·
 `session-handoff` · `writing-clearly-and-concisely`. Funcionan con Claude Code solo.
 **Nuevas en 0.8.0:** `humanizalo` (que tus textos no suenen a IA: 40 señas, nota sobre 60, lista en español incluida) ·
@@ -12,6 +12,8 @@ Para saber qué te falta sin adivinar: corré el chequeo (`docs/CHEQUEO.md`).
 Son archivos de texto: no instalan nada, no piden claves y nada sale de tu computadora.
 **Nueva en 0.13.0:** `academy-guide` (te sugiere cursos oficiales de Claude Academy cuando aprendés a usar Claude). No instala
 nada ni pide claves; para sugerir un curso descarga la lista pública de `academy.claude.com`, y no manda nada tuyo.
+**Nueva en 0.15.0:** `usar-firecrawl` (datos de hoy en la web). No instala nada en tu computadora, en Mac ni en Windows: necesita que
+conectes Firecrawl una vez con tu cuenta (`docs/CONECTORES.md`). Lo que buscás viaja a Firecrawl y gasta créditos de esa cuenta.
 ⚠️ **`modo-directo` necesita que hayas copiado las dos plantillas de `CLAUDE.md`** (`templates/`, paso 1 del arranque):
 ahí está la regla de pedirte permiso antes de borrar, enviar o publicar algo. Verificado: sin esas plantillas, una
 respuesta corta puede darte un comando que borra archivos sin avisarte que no se recuperan; con ellas, te pregunta primero.
