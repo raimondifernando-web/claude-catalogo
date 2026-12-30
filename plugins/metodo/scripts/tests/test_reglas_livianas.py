@@ -32,7 +32,7 @@ class ReglasCortas(unittest.TestCase):
                 self.assertIn(a, ("ajustes-de-claude.md", "unir-a-main.md", "cupos-de-servicios.md", "elegir-ia.md",
                                   "historia-y-borrados.md", "instalar-en-la-compu.md", "repo-nuevo.md",
                                   "whatsapp-aceptacion.md", "skills-y-paquetes-todos-disponibles.md", "skill-nueva-se-encuentra.md",
-                              "probar-con-claude.md"))
+                              "probar-con-claude.md", "n8n.md"))
             re.compile(m.group(1))
             re.compile(m.group(2))
             self.assertNotRegex(t.lower(), "eb" + "ras|\\b" + "da" + "ni\\b", a)
