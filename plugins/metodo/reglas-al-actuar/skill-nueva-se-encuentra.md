@@ -13,6 +13,7 @@ Vas a instalar, crear o cambiar una skill o un ayudante. Tenerla instalada no al
 4. **Un paquete entero** se prueba solo, de a 60 piezas, y avisa al terminar; no lo pruebes a mano.
 5. **Esto dice si se encuentra, no si es segura:** lo de afuera se lee entero y se audita antes de instalarlo.
 6. **Queda disponible en todas las carpetas.** No propongas limitarla a un proyecto ni apagarla porque «no se usa»: si no se usa, lo primero a mirar es si se encuentra.
+7. **Decí cuándo actúa** en una línea que empiece con `Disparador:` (automático · la llama otra pieza · por intención, con las frases · manual a propósito, y por qué). Lo que controla, revisa, respalda o sincroniza nunca queda solo «por intención»: necesita algo que lo lance.
 
 En el reporte va: «la encuentra: sí / no (probado) / no medida».
 
