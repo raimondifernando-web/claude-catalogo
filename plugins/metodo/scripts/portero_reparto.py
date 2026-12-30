@@ -49,9 +49,17 @@ TOCA_CLAVES = re.compile(r"(?i)(?<![a-zñáéíóú])(?:contrase[nñ]as?|pass(?:
                          r"(?:la|el|mi|tu|su|de) pass|llaves? (?:privad|secret|de acceso|de la api)\w*|(?<!palabra )(?<!palabras )claves?)(?![a-zñáéíóú])|(?<!\w)\.env\b")
 # Más atrás en la charla alcanza con que se haya dicho una: «token» suelto, en una sesión de programación, aparece siempre.
 CLAVE_DICHA = re.compile(r"(?i)(?:contrase[nñ]a|\bpass|password|clave|token|api[ _-]?key|secret|credencial)\w{0,12}[^\w\n]{0,4}(?:\w{1,20} ){0,4}(?:es|son|is|:|=)[\s\"'`*]{0,4}\S{4}")
-# Claude pidiéndola: la respuesta trae el valor sin decir qué es.
-PIDE_CLAVE = re.compile(r"(?i)(?:\b(?:cu[aá]l(?:es)?|qu[eé]|ten[eé]s|tienes|pas[aá]\w*|dec[ií]\w*|dime|dame|das|dar|d[aá]nos|tipe[aá]\w*|mand[aá]\w*|envi[aá]\w*|peg[aá]\w*|escrib[ií]\w*|ingres[aá]\w*|compart\w*|pon[eé]\w*|carg[aá]\w*|necesito|falta|"
-                        r"what|which|send|paste|enter|provide|give|share|need|type)\b.{0,200}?(?:%s|(?<!\w)pin(?!\w)|c[oó]digo de (?:acceso|seguridad|verificaci[oó]n)))" % TOCA_CLAVES.pattern.replace("(?i)", ""))
+# Lo que Claude puede estar pidiendo. PIN y código no alcanzan sueltos en cualquier texto, pero sí en lo que Claude acaba de decir.
+NOMBRA_CLAVE = re.compile(r"(?i)%s|(?<!\w)pin(?!\w)|c[oó]digos? (?:de (?:acceso|seguridad|verificaci[oó]n|ingreso)|que te (?:lleg|mand))\w*|(?:access|verification|security) code|passcode" % TOCA_CLAVES.pattern.replace("(?i)", ""))
+# Palabras que casi siempre son otra cosa («revisé el código»): cuentan solo si Claude las pide y lo contestado tiene forma de clave.
+QUIZAS_CLAVE = re.compile(r"(?i)(?<!\w)(?:c[oó]digos?|llaves?|autenticador|n[uú]meros|d[ií]gitos|codes?|digits?)(?!\w)")
+PIN_DICHO = re.compile(r"(?i)(?<!\w)(?:pin|c[oó]digo de (?:acceso|seguridad|verificaci[oó]n|ingreso))(?!\w)[^\d\n]{0,30}\d[\d -]{2,}")
+_FIN_DE_FRASE = re.compile(r"(?<=[?])|[.!:;\n](?=\s|$)|\s[-•*]\s|(?:^|\s)\d{1,2}[.)]\s")
+# «indicame», «pasanos», «compartila»; «necesito», «falta», «espero»: le hablan a la persona o dicen que falta algo.
+_LE_HABLA = re.compile(r"(?i)\b(?:(?!menos|buenos|plenos|ajenos|firme|informe|enorme)\w+[aeiáéí](?:me|nos)(?:l[aeo]s?)?|(?!est[áa]|as[íi]|ah[íi]|aqu[íi]|ac[áa]|all[áa]|quiz[áa])\w+(?:[^\Wr]á|í|[^\W]ila)|necesit\w*|(?:hace[n]? )?falt\w*|resta\w*|requier\w*|esper\w*|sin (?:el|la|tu|su|ese|esa)|por favor|podr[ií]as|pod[eé]s|puedes|"
+                       r"please|need\w*|requires?|missing|wait\w*|provide|send|paste|enter|share|give|type|without)\b")
+_ACENTOS_SIN_ORDEN = {"ahí", "acá", "allá", "así", "sí", "está", "qué", "mamá", "papá", "café", "usá", "probá", "poné", "anotá", "tomá", "copiá", "pegá"}
+_RUTA = re.compile(r"(?:[~.\w-]*/)+[\w.-]*|\w[\w-]*\.(?:xlsx?|csv|pdf|md|py|js|ts|json|txt|docx?|png|jpe?g|html|sh)", re.I)
 TOCA_PERSONAS = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.\w|(?<!\d)\d{2}[-.]?\d{3}[-.]?\d{3}(?:[-.]?\d)?(?!\d)|(?<!\d)\d{2}-\d{8}-\d(?!\d)|\+\d[\d ()-]{8,20}\d|(?<!\d)\d{2,4}[ -]\d{3,4}-\d{4}(?!\d)|"
                            r"(?i:\b(?:dni|cuit|cuil|domicilios?|tel[eé]fonos?|legajos?|historias? cl[ií]nicas?|sueldos?|datos (?:personales|de (?:los |las |mis )?(?:client|emplead|pacient|person|soci))\w*)\b)")
 
@@ -126,19 +134,53 @@ def dicha(texto):
     return bool(CLAVE_DICHA.search(texto) or CONTENIDO_SECRETO.search(texto.encode("utf-8", "replace")))
 
 
-def _le_dieron_una(charla):
-    """¿Claude pidió una clave y la persona contestó con algo más que un sí? El valor solo («abcd1») no dice que es una clave: lo dice la pregunta."""
-    pidio = False
-    for quien, texto in charla:
-        if quien == "Claude":
-            pidio = pidio or any(PIDE_CLAVE.search(f) for f in re.split(r"(?<=[.?!:])\s+", texto))
-        elif pidio and not P.es_confirmacion(texto):         # un «dale» no la contesta: el valor puede venir después
+def _pide(dicho):
+    """Qué tan claro es que Claude está pidiendo una clave: 2, la pide; 1, la nombra; 0, nada. Se mira la forma de la frase, no una lista de verbos:
+    una pregunta, un renglón suelto que es solo eso («- Contraseña») o algo que se le dice a la persona."""
+    cuanto = int(bool(QUIZAS_CLAVE.search(dicho) and ("?" in dicho or _LE_HABLA.search(dicho))))
+    for entera in re.split(r"(?<=[.!?])(?=\s|$)", dicho):           # «Necesito dos cosas: el mail y la clave»: lo que se le dice vale para todo lo que anuncia
+        le_habla = _LE_HABLA.search(entera)
+        for frase in _FIN_DE_FRASE.split(entera) if NOMBRA_CLAVE.search(entera) else ():
+            m = NOMBRA_CLAVE.search(frase or "")
+            if m:
+                cuanto = max(cuanto, 1)
+                if "?" in frase or le_habla or len(re.findall(r"\w{4,}", frase[:m.start()] + " " + frase[m.end():])) <= 1:
+                    return 2
+    return cuanto
+
+
+def _parece_un_valor(t):
+    """Algo que no es una palabra común: letras con números, varios dígitos o símbolos en el medio. Una ruta o un archivo no."""
+    for x in (p[:200].strip(".,;:!?¿¡()«»\"'") for p in t.split()):          # hasta 200: más largo, estas búsquedas se vuelven lentísimas
+        numeros = sum(l.isdigit() for l in x)
+        if len(x) > 2 and (numeros >= 3 or (numeros and any(l.isalpha() for l in x)) or re.search(r"\w[^\w\s.,'’]+\w", x)) and not _RUTA.fullmatch(x):
             return True
     return False
 
 
-def _en_la_charla(ruta):
+def _es_una_orden(t):
+    """«seguí con la planilla», «sumá los totales»: sigue el trabajo, no contesta con un dato."""
+    p = re.findall(r"\w+", t.lower())
+    return any((re.search(r"(?:[áéí]|[aei](?:me|lo|la|le|los|las|les))$", x) and x not in _ACENTOS_SIN_ORDEN) or P._normalizar_local(x) in P.VERBOS_TAREA for x in p)
+
+
+def _le_dieron_una(charla):
+    """¿Claude nombró una clave y la persona contestó con el dato? El valor solo («abcd1») no dice qué es: lo dicen las dos cosas juntas. Si la pidió, vale
+    cualquier respuesta que no sea un sí o seguir con otra cosa; si solo la nombró, hace falta que lo contestado tenga forma de clave. Con la duda, que sí."""
+    pidio = 0
+    for quien, texto in charla:
+        if quien == "Claude":
+            pidio = max(pidio, _pide(texto))
+        elif pidio and not P.es_confirmacion(texto):         # un «dale» no la contesta: el valor puede venir después
+            if _parece_un_valor(texto) or (pidio == 2 and not _es_una_orden(texto)):
+                return True
+            pidio = 0
+    return False
+
+
+def _en_la_charla(ruta, pedido=""):
     """(claves, personas) en toda la charla, sin ventana ni recorte: es lo que decide si algo puede salir a otra IA. Con la duda, que sí.
+    `pedido`: el mensaje nuevo, que puede contestar lo último que preguntó Claude.
     De lo que devolvieron las herramientas se buscan solo llaves con forma conocida: «password =» en un código aparece siempre."""
     if not ruta:
         return False, False
@@ -154,10 +196,12 @@ def _en_la_charla(ruta):
     if largo > MUY_LARGA or (largo and not _se_entiende(crudo)):
         return True, True
     toda = E.leer_charla(crudo, ventana=max(largo, 1), entera=True)[0]
+    if not toda and largo > 200_000:     # tanto escrito y ni un mensaje: no se está entendiendo el formato
+        return True, True
     textos, ultimos = "\n".join(t for _, t in toda), "\n".join(t for _, t in toda[-E.MAX_CHARLA:])
     from guias import CONTENIDO_SECRETO
     limpio = re.sub(rb"\\(?:u001b\[[0-9;]*[A-Za-z]|u[0-9a-fA-F]{4}|[nrtbf])", b" ", crudo.replace(b'\\"', b'"'))       # saltos y colores pegados a la llave
-    claves = dicha(textos) or con_claves(ultimos) or _le_dieron_una(toda) or bool(CONTENIDO_SECRETO.search(limpio)) or _en_un_formulario(crudo)
+    claves = dicha(textos) or con_claves(ultimos) or bool(PIN_DICHO.search(textos)) or _le_dieron_una(toda + [("Persona", pedido)] * bool(pedido)) or bool(CONTENIDO_SECRETO.search(limpio)) or _en_un_formulario(crudo)
     return claves, bool(TOCA_PERSONAS.search(ultimos + "\n" + "\n".join(t for q, t in toda if q == "Persona")))
 
 
@@ -177,7 +221,7 @@ def _en_un_formulario(crudo):
             with contextlib.suppress(ValueError, AttributeError, TypeError):
                 r = json.loads(renglon.decode("utf-8", "replace")).get("toolUseResult")
                 r = r.get("answers") if isinstance(r, dict) else None
-                if isinstance(r, dict) and any(a and (TOCA_CLAVES.search(str(q)) or PIDE_CLAVE.search(str(q))) and not P.es_confirmacion(str(a)) for q, a in r.items()):
+                if isinstance(r, dict) and any(a and NOMBRA_CLAVE.search(str(q)) and not P.es_confirmacion(str(a)) for q, a in r.items()):
                     return True
     return False
 
@@ -238,10 +282,10 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
             n, "ayudante", cwd, E.piezas_de_carpeta(cwd), globales):
         out.update(ayudante=n, glosa=P.limpiar_glosa(todos[n]))
     if d["fila"] and not d["chico"] and not con_ruteo:
-        d["claves"] = d["claves"] or privado[0] or con_claves(pedido)
+        d["claves"] = d["claves"] or privado[0] or con_claves(pedido) or bool(PIN_DICHO.search(pedido))
         d["personas"] = d["personas"] or privado[1] or bool(TOCA_PERSONAS.search(pedido))
         if not (d["claves"] and d["personas"]):          # siempre: también se le puede recomendar un buscador, que es mandarle algo a otro
-            claves, personas = _en_la_charla(transcript)
+            claves, personas = _en_la_charla(transcript, pedido)
             d["claves"], d["personas"] = d["claves"] or claves, d["personas"] or personas
         out["personas"], queda = d["personas"], min(fin - time.time(), TOPE_RADAR)
         out["ruteo"] = radar(d, cwd, queda)
@@ -438,6 +482,13 @@ def carpeta_encargo(ya=""):
     return tempfile.mkdtemp(prefix="metodo-encargo-", dir=base)
 
 
+def _borrar_encargo(d):
+    """El pedido ya salió bien: no queda escrito. Si falló se conserva, porque se vuelve a mandar."""
+    with contextlib.suppress(OSError, TypeError, ValueError):
+        if d and carpeta_encargo(d) == d:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def linea(d, skills, cwd):
     """Quién, con qué guía y con qué IA. '' si no hay nada para decir."""
     quien, r = d.get("ayudante") or "", d.get("ruteo")
@@ -460,7 +511,7 @@ def linea(d, skills, cwd):
         if d.get("sin_ia") and d.get("fila"):
             como += " Con qué modelo y esfuerzo no se pudo decidir (%s): " % ("no alcanzó el tiempo" if d["sin_ia"] == "tiempo" else "el radar no contestó")
             como += "va con el modelo de su ficha. En la charla puede haber una clave: nada de esto va a un buscador ni a otra IA." if d.get("claves") is not False else (
-                "antes de abrirlo se corre python3 \"%s\" ruteo %s --si %d%s%s --sin %s, y no se le manda nada a otra IA.") % (os.path.join(os.path.dirname(os.path.abspath(__file__)), "radar.py"), d["fila"],
+                "antes de abrirlo se corre python3 \"%s\" ruteo %s --repo . --si %d%s%s --sin %s, y no se le manda nada a otra IA.") % (os.path.join(os.path.dirname(os.path.abspath(__file__)), "radar.py"), d["fila"],
                 d.get("si") or 0, " --personas" if d.get("personas") else "", " --edita" if d.get("edita") else "", ",".join(OTRAS))
     elif r["ia"] == "Claude Code":
         como = "Lo hace %s: %s, model %s, effort %s (si la herramienta lo acepta) y esta línea copiada en el encargo: «%s»." % (el, abrir, r["modelo"], r["esfuerzo"], r["linea"])
@@ -671,6 +722,7 @@ def tras_el_comando(datos, sesion, nombre, ti):
         if d and d["estado"] == "listo":
             sacar(sesion)
             if salio(ti):
+                _borrar_encargo(d.get("encargo"))
                 anotar(datos, sesion, "reparto-delegado", d, "otra-ia", **cumplio(d, "otra-ia", "", ti))
             else:
                 anotar(datos, sesion, "reparto-delegado", d, "sin-confirmar", con_ayudante="no-medido", con_modelo="no-medido", con_esfuerzo="no-medido")

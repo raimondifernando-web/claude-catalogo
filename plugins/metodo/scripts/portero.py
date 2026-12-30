@@ -271,7 +271,7 @@ def anexar(ruta, texto):
 
 def huella_secreta(sesion, texto):
     """La marca de un texto, mezclada con un secreto al azar de esta sesión: con el registro en la mano no se puede comprobar si alguien pidió tal cosa.
-    El secreto vence una hora después del último uso (portero_suelta.limpiar). Si no se puede guardar, cada marca es única: se consulta de más, nunca se cruza."""
+    El secreto se borra en la primera limpieza después de una hora sin uso (al abrir una sesión o en otra consulta). Si no se puede guardar, cada marca es única: se consulta de más, nunca se cruza."""
     ruta, sal = os.path.join(ESTADO, "elecciones", sesion + ".sal"), b""
     try:
         asegurar_dir(os.path.dirname(ruta))

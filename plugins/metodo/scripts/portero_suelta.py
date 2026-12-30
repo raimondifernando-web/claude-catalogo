@@ -72,12 +72,12 @@ def tomar_turno():
     try:
         import portero_freno as F
         P.asegurar_dir(base)
-        with F.candado("en-vuelo"):              # si no se consigue se cuenta igual: a lo sumo entra una de más
+        with F.candado("en-vuelo"):              # si no se consigue se cuenta igual: con varias a la vez puede entrar alguna de más
             vivos = 0
             for n in os.listdir(base):
                 r = os.path.join(base, n)
                 with contextlib.suppress(OSError):
-                    if time.time() - os.path.getmtime(r) < VIVE:
+                    if abs(time.time() - os.path.getmtime(r)) < VIVE:        # también si el reloj de la computadora retrocedió
                         vivos += 1
                     else:
                         os.unlink(r)             # el que se murió sin avisar

@@ -277,6 +277,11 @@ class TestTurnos(Base):
         self.pedir()
         self.assertEqual(self.eventos()[0], "elegida")
 
+    def test_si_el_reloj_retrocede_no_quedan_ocupados_para_siempre(self):
+        self.con_fallas(2, 6, hace=-3600)
+        self.pedir()
+        self.assertEqual(self.eventos()[0], "elegida")
+
     def test_el_lugar_se_devuelve(self):
         self.pedir()
         self.pedir(env={"FALSO_MODO": "sin-sesion"})

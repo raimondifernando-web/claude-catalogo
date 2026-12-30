@@ -341,6 +341,7 @@ if __name__ == "__main__":
     que = (sys.argv[1:] or ["ver"])[0]
     try:
         if que == "auto":
+            S.limpiar()                  # al abrir una sesión: lo vencido se va aunque no haya más consultas
             auto()
         elif que in ("ver", "correr"):
             print(contar(correr() if que == "correr" else leer()))

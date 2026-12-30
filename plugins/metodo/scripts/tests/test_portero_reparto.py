@@ -402,6 +402,27 @@ class TestRadar(Base):
         for pregunta, valor in (("¿De qué color va el encabezado?", "verde"), ("Listo, el token venció ayer.", "ah, y sumá los totales")):
             self.assertFalse(self.charla(("P", "conectá el panel"), ("C", pregunta), ("P", valor), *self.LEJOS), pregunta)
 
+    def test_se_distingue_pedir_una_clave_de_nombrarla(self):
+        """Los dos grupos tiran para lados opuestos: una lista más larga de palabras arregla uno y rompe el otro."""
+        grupos = json.loads((Path(__file__).resolve().parent / "claves-pedidas.json").read_text(encoding="utf-8"))
+        for grupo, espera in (("piden", True), ("no_piden", False)):
+            for dijo, contesto in grupos[grupo]:
+                self.assertEqual(self.charla(("C", dijo), ("P", contesto), *self.LEJOS), espera, (dijo, contesto))
+
+    def test_la_clave_en_el_mismo_mensaje_que_el_pedido(self):
+        t = self.tmp / "t.jsonl"
+        t.write_text(json.dumps({"type": "assistant", "message": {"content": "¿Qué PIN tiene la caja?"}}) + "\n", encoding="utf-8")
+        self.assertTrue(R._en_la_charla(str(t), "4821, y armá el cierre del día")[0])
+        self.assertFalse(R._en_la_charla(str(t), "dejalo, armá el cierre del día")[0])
+        self.pedir_y_esperar("el pin es 4821, armá el cierre del día", env={"FALSO_RADAR": PERPLEXITY, "FALSO_REPARTO": dice(fila="investigar")})
+        self.assertNotIn("Para buscar", self.accion())
+
+    def test_mucho_escrito_y_ningun_mensaje_no_se_da_por_entendido(self):
+        t = self.tmp / "t.jsonl"
+        for veces, espera in ((10, False), (250, True)):
+            t.write_text((json.dumps({"type": "otra-cosa", "x": "a" * 1000}) + "\n") * veces, encoding="utf-8")
+            self.assertEqual(R._en_la_charla(str(t)), (espera,) * 2)
+
     def test_lo_contestado_en_una_pregunta_con_opciones_tambien_cuenta(self):
         forma = lambda q, a: ("P", {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}, "toolUseResult": {"answers": {q: a}}})
         self.assertTrue(self.charla(forma("¿Cuál es la clave del panel?", "abcd1"), *self.LEJOS))
@@ -435,8 +456,8 @@ class TestRadar(Base):
         self.pedir_y_esperar(env={"FALSO_RADAR": "roto"})
         t = self.accion()
         self.assertIn("no se pudo decidir (el radar no contestó)", t)
-        self.assertRegex(t, r'radar\.py" ruteo implementar --si 0 .*--sin Codex,Antigravity')
-        with mock.patch.object(R, "_en_la_charla", side_effect=lambda r: time.sleep(1.2) or (False, False)), mock.patch.object(R.E, "preguntar", return_value=(dice(), "")), \
+        self.assertRegex(t, r'radar\.py" ruteo implementar --repo \. --si 0 .*--sin Codex,Antigravity')
+        with mock.patch.object(R, "_en_la_charla", side_effect=lambda *_: time.sleep(1.2) or (False, False)), mock.patch.object(R.E, "preguntar", return_value=(dice(), "")), \
                 mock.patch.object(R.E, "piezas_instaladas", return_value={"analista": ("ayudante", "planillas")}):
             r = R.repartir("armá la planilla", tope=1.0)
         self.assertEqual((r["ayudante"], r["ruteo"], r["sin_ia"]), ("analista", None, "tiempo"))
@@ -454,6 +475,13 @@ class TestRadar(Base):
             with mock.patch.object(tempfile, "gettempdir", return_value="/otra/temporal"):
                 self.assertTrue(any((d + "/pedido.txt").startswith(b) for b in D.bases_permitidas(str(self.cwd))), "aunque la terminal use otra carpeta temporal")
             self.assertEqual(R.carpeta_encargo(d), d, "la misma para todo el pedido")
+            R._borrar_encargo("/tmp")
+            R._borrar_encargo(str(self.tmp))
+            self.assertTrue(self.tmp.is_dir() and os.path.isdir("/tmp"), "solo borra las suyas")
+            (Path(d) / "pedido.txt").write_text("x", encoding="utf-8")
+            R._borrar_encargo(d)
+            self.assertFalse(os.path.exists(d))
+            d = R.carpeta_encargo()
             os.chmod(d, 0o755)
             otra = R.carpeta_encargo(d)
             self.assertNotEqual(otra, d, "una abierta no sirve")
@@ -500,8 +528,10 @@ class TestRadar(Base):
         self.assertTrue(R._corre_delegar(self.COMANDO))
 
     def test_un_pegado_enorme_no_cuelga_nada(self):
-        for t in ("a" * 500_000, "\n" * 500_000, "1" * 500_000, "+1 " * 160_000, "clave " * 80_000, "a.b-" * 125_000, "<<a\n" * 30_000):
+        for t in ("a" * 500_000, "\n" * 500_000, "1" * 500_000, "+1 " * 160_000, "clave " * 80_000, "a.b-" * 125_000, "<<a\n" * 30_000, "áme" * 160_000, "- " * 250_000,
+                  "código sin la clave: " * 25_000, "1. " * 160_000, "a/" * 250_000):
             t0 = time.process_time()
+            R._le_dieron_una([("Claude", t + " ¿clave?"), ("Persona", t)]), R.PIN_DICHO.search(t)
             R.con_claves(t), R.dicha(t), R.TOCA_PERSONAS.search(t), R.CON_RUTEO.search(t), R._corre_delegar("delegar.py " + t)
             self.assertLess(time.process_time() - t0, 5, repr(t[:6]))
 
