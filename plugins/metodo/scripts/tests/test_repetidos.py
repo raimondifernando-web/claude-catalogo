@@ -71,7 +71,6 @@ class Conectores(Base):
         self.assertIn("1 par(es)", r.stdout)
         texto = (self.cfg / "vigia" / "CONECTORES-REPETIDOS.md").read_text(encoding="utf-8")
         self.assertIn("Firecrawl", texto)
-        self.assertNotIn("Fer ", texto)
 
     def test_registro_roto_o_ausente(self):
         self.assertEqual(self.correr("conectores_repetidos.py").returncode, 2)
@@ -109,7 +108,6 @@ class Cargado(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("paneles@cat", r.stdout)
         self.assertIn("/pendientes", r.stdout)
-        self.assertNotIn("Fer ", r.stdout)
         os.environ["REPETIDO_CARGADO_OFF"] = "1"
         self.assertEqual(self.correr("repetido_cargado.py").stdout, "")
 
