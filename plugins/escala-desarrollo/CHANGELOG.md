@@ -1,5 +1,9 @@
 # escala-desarrollo
 
+## 0.17.0 — 2026-12-30
+**Ayudante nuevo para páginas y pantallas web.** `frontend-developer` hace landings, tableros, formularios y gráficos con HTML, CSS y JavaScript puros, pensados para el celular. Pide una referencia de cómo te gusta antes de dibujar y no publica nada sin tu sí. Llega solo con el paquete.
+- Aprovecha las guías de diseño de `escala-diseno-video` y `frontend-design` si las tenés; sin ellas también funciona.
+
 ## 0.16.2 — 2026-12-15
 **Probar tu app, también en Windows.** Llega solo con el paquete.
 - `webapp-testing`: al terminar, en Windows el servidor de prueba quedaba prendido y ocupaba el puerto. Ahora se corta entero. Y busca los programas donde están instalados, no en la carpeta del proyecto.
