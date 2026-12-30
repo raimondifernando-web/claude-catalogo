@@ -6,6 +6,7 @@
 - `google-ads-strategist`: palabras clave, anuncios, negativas, pujas y estructura para el buscador de Google.
 - `content-pipeline`: de una idea a textos listos para Instagram, LinkedIn, WhatsApp y mail.
 - `seo-audit-full`: auditoría de tu sitio comparada con tus competidores, con plan de 90 días.
+- `analytics`: al medir con Google, el aviso de cookies ahora cubre los cuatro permisos que Google pide, y los píxeles de anuncios no se disparan si la persona dijo que no.
 - Las cuatro recomiendan: ningún cambio en una campaña ni publicación sale sin tu sí.
 
 ## 0.5.4 — 2026-12-23

@@ -22,7 +22,7 @@
       "name": "rubro-estudio-arquitectura",
       "source": "./plugins/rubro-estudio-arquitectura",
       "description": "Pack de rubro (L2): propuestas y honorarios, pliegos, informes de visita, adicionales, punch list, revisión de presupuestos, normativa argentina (sobre PDFs oficiales), plan semanal + ficha A3, identidad visual del estudio (tu marca en cada pieza), investigación de mercado, contenido y diseño para estudios de arquitectura y profesiones similares. Requiere base-segura.",
-      "version": "0.14.13",
+      "version": "0.14.14",
       "category": "productivity",
       "tags": [
         "arquitectura",
@@ -336,7 +336,7 @@
       "name": "rubro-finanzas-legal",
       "source": "./plugins/rubro-finanzas-legal",
       "description": "Pack de rubro (L2): finanzas, legal y administración de una pyme argentina — CFO, finanzas personales, trámites del auto y análisis de mercado educativo (10 skills: resultados de empresas, estimaciones, liquidez, correlación, método SEPA y curvas de opciones) + 18 agentes: impuestos, legal comercial, revisión de contratos, datos personales (Ley 25.326), flujo de caja, cobranzas, conciliación, cierre contable, compras, logística, reclamos, inventario, operaciones, SOP, RR.HH. y reclutamiento. Orientativo: no reemplaza a un contador ni a un abogado; el análisis de mercado es educativo, no asesoramiento de inversión ni opera órdenes. Requiere base-segura.",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "category": "productivity",
       "tags": [
         "l2",
