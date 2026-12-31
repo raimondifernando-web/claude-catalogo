@@ -146,11 +146,13 @@ def uso(dias=7):
     desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat(timespec="seconds")
     d, porque, sin_otras, ias, viejos = {"bien": 0, "otra": 0, "sin": 0, "duda": 0, "nose": 0}, {}, {}, {}, 0
     elegidos, hechos, tamanos = {}, {}, {"trabajos": 0, "crecieron": 0}
-    suma = lambda c, k: c.update({k: c.get(k, 0) + 1})
+    aparte, hechos_aparte, quedo, corregidos, sesiones = {"sigue-a-medias": 0, "chico": 0}, {}, {}, 0, {"bien": 0, "luego": 0, "aparte": 0, "aparte_bien": 0}
+    suma = lambda c, k, n=1: c.update({k: c.get(k, 0) + n})
+    como_salio = lambda x: "otra" if "no" in (x.get("con_ayudante"), x.get("con_modelo")) else "bien" if x.get("con_modelo") == "si" else "nose"
     for r in _renglones():
         with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
             x = json.loads(r)
-            if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion", "tamano"):
+            if x["fecha"] < desde or x["evento"] not in ("reparto", "reparto-delegado", "reparto-en-sesion", "reparto-despues", "tamano"):
                 continue
             motivo = str(x.get("motivo") or "")
             if x["evento"] == "tamano":
@@ -164,6 +166,8 @@ def uso(dias=7):
                 viejos += x["evento"] != "reparto" or motivo in ("chico", "sigue-a-medias")
                 continue
             if x["evento"] == "reparto":
+                quedo.pop(x.get("sesion"), None)
+                corregidos += x.get("corregido") is True and motivo not in aparte
                 if x.get("ruteo"):
                     ia = str(x["ruteo"]).split("/")[0]
                     if ia in ("Claude Code",) + R.OTRAS:
@@ -171,33 +175,50 @@ def uso(dias=7):
                         suma(elegidos, _modelo(str(x["ruteo"]).split("/")[1] if ia == "Claude Code" else ia))
                     for k in [k for k in R.SIN_OTRAS if k in (x.get("sin_otras") or [])]:
                         sin_otras[k] = sin_otras.get(k, 0) + 1
-                if motivo in ("chico", "sigue-a-medias"):
-                    porque[motivo] = porque.get(motivo, 0) + 1
-                    suma(hechos, _modelo(x.get("modelo_sesion")))
+                if motivo in aparte:
+                    aparte[motivo] += 1
+                    suma(hechos_aparte, _modelo(x.get("modelo_sesion")))
             elif x["evento"] == "reparto-en-sesion":
                 suma(hechos, _modelo(x.get("modelo_sesion")))
-                if motivo in R.VALIDOS:
-                    porque[motivo] = porque.get(motivo, 0) + 1
-                else:
-                    d["duda" if motivo == "no-comprobado" else "sin"] += 1
+                donde = (porque, motivo) if motivo in R.VALIDOS else (d, "duda" if motivo == "no-comprobado" else "sin")
+                suma(*donde)
+                quedo[x.get("sesion")] = donde + (_modelo(x.get("modelo_sesion")),)
+            elif x["evento"] == "reparto-despues" and x.get("clase") != "nuevo":          # seguía algo o era chico, y al final se lo pasó a otra sesión
+                sesiones["aparte"] += 1
+                sesiones["aparte_bien"] += x.get("con_modelo") == "si"
+            elif x["evento"] == "reparto-despues":
+                antes = quedo.pop(x.get("sesion"), None)
+                if antes:                # figuraba como hecho por la sesión: se cuenta una sola vez, donde terminó
+                    suma(antes[0], antes[1], -1)
+                    suma(hechos, antes[2], -1)
+                    suma(hechos, _modelo(x.get("con")))
+                    d[como_salio(x)] += 1
+                    sesiones["luego"] += como_salio(x) == "bien"
             else:
                 suma(hechos, _modelo(x.get("con")))
-                d["otra" if "no" in (x.get("con_ayudante"), x.get("con_modelo")) else "bien" if x.get("con_modelo") == "si" else "nose"] += 1
+                d[como_salio(x)] += 1
+                sesiones["bien"] += motivo == "sesion" and como_salio(x) == "bien"
+    porque, hechos = {k: n for k, n in porque.items() if n > 0}, {k: n for k, n in hechos.items() if n > 0}
     validas, criollo = sum(porque.values()), R.PORQUE
     orden = lambda c: sorted(c.items(), key=lambda x: (-x[1], x[0]))
     total = sum(d.values()) + validas
-    if not total:
+    fuera = sum(aparte.values())
+    if not total and not fuera:
         return "Uso real de los últimos %d días: ningún trabajo para contar todavía%s." % (dias, " (%d son de una versión que no anotaba el modelo de la sesión)" % viejos if viejos else "")
     return "\n".join(x for x in (
-        "Uso real de los últimos %d días. De %d trabajos:" % (dias, total),
-        "- %d con lo elegido (ayudante y modelo)" % d["bien"],
+        "Uso real de los últimos %d días. Trabajos nuevos: %d. Salieron con lo elegido: %d." % (dias, total, d["bien"]),
+        "- %d con lo elegido (ayudante y modelo)%s%s" % (d["bien"], ", %d en otra sesión" % sesiones["bien"] if sesiones["bien"] else "",
+            ", %d porque después se abrió otra sesión con el modelo elegido" % sesiones["luego"] if sesiones["luego"] else ""),
         "- %d los hizo la sesión por una excepción válida%s" % (validas, ": " + ", ".join("%d %s" % (n, criollo[k]) for k, n in orden(porque)) if porque else ""),
         "- %d los hizo la sesión sin una razón válida" % d["sin"],
         "- %d los hizo la sesión y no se pudo comprobar si correspondía" % d["duda"] if d["duda"] else "",
         "- %d salieron con otro ayudante o modelo que el elegido" % d["otra"],
         "- %d salieron, pero no se sabe con qué modelo" % d["nose"] if d["nose"] else "",
+        "%d veces el elegidor dijo que seguía algo y en la charla no había nada empezado: se tomó como nuevo." % corregidos if corregidos else "",
+        "Aparte, %d que no había que mandar a otro: %d seguían algo empezado y %d eran de uno o dos pasos%s%s." % (fuera, aparte["sigue-a-medias"], aparte["chico"],
+            ". Con qué modelo: " + ", ".join("%s %d" % (k, n) for k, n in orden(hechos_aparte)), "; en %d después se abrió otra sesión, %d con el modelo que correspondía" % (sesiones["aparte"], sesiones["aparte_bien"]) if sesiones["aparte"] else "") if fuera else "",
         "Modelo elegido: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(elegidos)) if elegidos else "",
-        "Modelo con que se hizo: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(hechos)) if hechos else "",
+        "Modelo con que se hizo lo nuevo: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(hechos)) if hechos else "",
         "De %d que empezaron como algo chico o seguir algo empezado, %d resultaron más grandes%s." % (tamanos["trabajos"], tamanos["crecieron"], ": " + ", ".join(
             "%d %s" % (tamanos[k], v) for k, v in CRECIO.items() if tamanos.get(k)) if tamanos["crecieron"] else "") if tamanos["trabajos"] else "",
         "IA elegida: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(ias)) if ias else "",
@@ -317,8 +338,10 @@ def medir_seguir(pedidos):
     for i, p in enumerate(pedidos):
         with tempfile.TemporaryDirectory(prefix="metodo-medida-") as t:
             ruta = os.path.join(t, "charla.jsonl")
-            P.escribir_privado(ruta, "".join(json.dumps({"type": "user" if q == "Persona" else "assistant", "message": {"content": x}}, ensure_ascii=False) + "\n" for q, x in p["previa"]))
-            r = R.repartir(R.CONFIRMO if P.es_confirmacion(p["pedido"]) else p["pedido"], transcript=ruta, con_ruteo=True, tope=45, cuenta="control-")
+            # «Hizo»: una acción de Claude, [herramienta, sus datos]
+            P.escribir_privado(ruta, "".join(json.dumps({"type": "user" if q == "Persona" else "assistant", "message": {"content": [{"type": "tool_use", "id": "u%d" % n, "name": x[0], "input": x[1]}] if q == "Hizo" else x}}, ensure_ascii=False) + "\n" for n, (q, x) in enumerate(p["previa"])))
+            marcha = {"ini": 0, "pos": os.path.getsize(ruta), "fila": "", "acepta": R.M.acepta(p["pedido"])}
+            r = R.repartir(R.CONFIRMO if P.es_confirmacion(p["pedido"]) else p["pedido"], transcript=ruta, con_ruteo=True, tope=45, cuenta="control-", marcha=marcha)
         if not r["ok"]:
             d["sin"] += 1
         else:
