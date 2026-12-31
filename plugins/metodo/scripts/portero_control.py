@@ -146,7 +146,7 @@ def uso(dias=7):
     desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat(timespec="seconds")
     d, porque, sin_otras, ias, viejos = {"bien": 0, "otra": 0, "sin": 0, "duda": 0, "nose": 0}, {}, {}, {}, 0
     elegidos, hechos, tamanos = {}, {}, {"trabajos": 0, "crecieron": 0}
-    aparte, hechos_aparte, quedo, corregidos, sesiones = {"sigue-a-medias": 0, "chico": 0}, {}, {}, 0, {"bien": 0, "aparte": 0, "aparte_bien": 0}
+    aparte, hechos_aparte, quedo, corregidos, sesiones = {"sigue-a-medias": 0, "chico": 0}, {}, {}, 0, {"bien": 0, "luego": 0, "aparte": 0, "aparte_bien": 0}
     suma = lambda c, k, n=1: c.update({k: c.get(k, 0) + n})
     como_salio = lambda x: "otra" if "no" in (x.get("con_ayudante"), x.get("con_modelo")) else "bien" if x.get("con_modelo") == "si" else "nose"
     for r in _renglones():
@@ -167,7 +167,7 @@ def uso(dias=7):
                 continue
             if x["evento"] == "reparto":
                 quedo.pop(x.get("sesion"), None)
-                corregidos += x.get("corregido") is True
+                corregidos += x.get("corregido") is True and motivo not in aparte
                 if x.get("ruteo"):
                     ia = str(x["ruteo"]).split("/")[0]
                     if ia in ("Claude Code",) + R.OTRAS:
@@ -193,7 +193,7 @@ def uso(dias=7):
                     suma(hechos, antes[2], -1)
                     suma(hechos, _modelo(x.get("con")))
                     d[como_salio(x)] += 1
-                    sesiones["bien"] += como_salio(x) == "bien"
+                    sesiones["luego"] += como_salio(x) == "bien"
             else:
                 suma(hechos, _modelo(x.get("con")))
                 d[como_salio(x)] += 1
@@ -207,15 +207,16 @@ def uso(dias=7):
         return "Uso real de los últimos %d días: ningún trabajo para contar todavía%s." % (dias, " (%d son de una versión que no anotaba el modelo de la sesión)" % viejos if viejos else "")
     return "\n".join(x for x in (
         "Uso real de los últimos %d días. Trabajos nuevos: %d. Salieron con lo elegido: %d." % (dias, total, d["bien"]),
-        "- %d con lo elegido (ayudante y modelo)%s" % (d["bien"], ", %d en otra sesión" % sesiones["bien"] if sesiones["bien"] else ""),
+        "- %d con lo elegido (ayudante y modelo)%s%s" % (d["bien"], ", %d en otra sesión" % sesiones["bien"] if sesiones["bien"] else "",
+            ", %d porque después se abrió otra sesión con el modelo elegido" % sesiones["luego"] if sesiones["luego"] else ""),
         "- %d los hizo la sesión por una excepción válida%s" % (validas, ": " + ", ".join("%d %s" % (n, criollo[k]) for k, n in orden(porque)) if porque else ""),
         "- %d los hizo la sesión sin una razón válida" % d["sin"],
         "- %d los hizo la sesión y no se pudo comprobar si correspondía" % d["duda"] if d["duda"] else "",
         "- %d salieron con otro ayudante o modelo que el elegido" % d["otra"],
         "- %d salieron, pero no se sabe con qué modelo" % d["nose"] if d["nose"] else "",
-        "De los nuevos, %d los había tomado el elegidor como seguir algo, y en la charla no había nada empezado." % corregidos if corregidos else "",
+        "%d veces el elegidor dijo que seguía algo y en la charla no había nada empezado: se tomó como nuevo." % corregidos if corregidos else "",
         "Aparte, %d que no había que mandar a otro: %d seguían algo empezado y %d eran de uno o dos pasos%s%s." % (fuera, aparte["sigue-a-medias"], aparte["chico"],
-            ". Con qué modelo: " + ", ".join("%s %d" % (k, n) for k, n in orden(hechos_aparte)), "; después, %d siguieron en otra sesión, %d con el modelo que correspondía" % (sesiones["aparte"], sesiones["aparte_bien"]) if sesiones["aparte"] else "") if fuera else "",
+            ". Con qué modelo: " + ", ".join("%s %d" % (k, n) for k, n in orden(hechos_aparte)), "; en %d después se abrió otra sesión, %d con el modelo que correspondía" % (sesiones["aparte"], sesiones["aparte_bien"]) if sesiones["aparte"] else "") if fuera else "",
         "Modelo elegido: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(elegidos)) if elegidos else "",
         "Modelo con que se hizo lo nuevo: %s." % ", ".join("%s %d" % (k, n) for k, n in orden(hechos)) if hechos else "",
         "De %d que empezaron como algo chico o seguir algo empezado, %d resultaron más grandes%s." % (tamanos["trabajos"], tamanos["crecieron"], ": " + ", ".join(

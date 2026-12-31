@@ -2,9 +2,11 @@
 """Pruebas de «¿esto ya estaba empezado?»: lo que Claude hizo de verdad en la charla. HOME temporal, Claude y radar de mentira. Los pedidos son inventados.
 Correr desde la raíz del repo: python3 -m unittest discover -s plugins/metodo/scripts/tests -p "test_portero_marcha.py" -v"""
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -125,6 +127,40 @@ class TestAceptarEsNuevo(Base):
         self.assertNotIn("huerta", (self.estado / "elegidor.jsonl").read_text(encoding="utf-8"))
         self.assertNotIn("huerta", "".join(x.read_text(encoding="utf-8") for x in (self.estado / "pendientes").glob("s1--reparto*")))
 
+    def test_de_un_comando_no_le_llega_ningun_nombre(self):
+        self.propuesta(("Bash", {"command": "python3 mandar.py ana.perez@vivero.com lista.csv"}))
+        self.mandar("sí, hacelo con el calendario arriba de todo y en dos partes", sigue=True)
+        pedido = self.consultas()[-1]["pedido"]
+        self.assertIn("En su último turno: 1 acciones. Antes: nada.", pedido)
+        for x in ("vivero.com", "ana.perez", "mandar.py", "lista.csv"):
+            self.assertNotIn(x, pedido)
+
+    @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
+    def test_un_si_corregido_con_una_clave_en_la_charla_no_sale_a_otra_ia(self):
+        self.con_otra_ia()
+        self.env["FALSO_RADAR"] = TR.GEMINI
+        for clave in ("", "la contraseña del panel es abcd1"):
+            self.de_cero()
+            self.sumar(*((("P", clave), ("C", "Anotado.")) if clave else ()))
+            self.propuesta()
+            self.mandar("sí, hacelo con el calendario arriba de todo y en dos partes", sigue=True)
+            self.assertIs(self.leer().get("corregido"), True)
+            self.assertEqual("--sin" in self.consultas("radar")[-1], bool(clave), "sin clave sí puede salir: la prueba distingue")
+            self.assertEqual((self.leer()["ruteo"] or {}).get("ia") == "Antigravity", not clave)
+            self.assertEqual("Lo hace otra IA" in self.hacer(), not clave)
+
+    def test_una_eleccion_vieja_que_termina_tarde_no_mueve_el_comienzo(self):
+        self.sumar(("P", "hola"))
+        self.mandar("armame la guía de la huerta con las fotos y los horarios")
+        marca = self.estado / "pendientes" / "s1--reparto.marcha"
+        antes = marca.read_text(encoding="utf-8")
+        self.sumar(EDITA, ("C", "Hice la mitad."))
+        self.pedir("armame otra guía distinta para el vivero con precios", transcript_path=str(self.t), env={"FALSO_REPARTO": dice(), "FALSO_R_TARDA": "3"})
+        f = self.estado / "pendientes" / "s1--reparto.json"
+        f.write_text(json.dumps(dict(json.loads(f.read_text(encoding="utf-8")), marca="otra")), encoding="utf-8")       # llegó otro pedido
+        time.sleep(6)
+        self.assertEqual(marca.read_text(encoding="utf-8"), antes)
+
     def test_que_es_aceptar(self):
         for t in ("sí", "Sí, hacelo", "dale con la primera", "ok, armalo", "me gusta, avanzá", "sí dale", "go ahead"):
             self.assertTrue(M.acepta(t), t)
@@ -147,19 +183,53 @@ class TestLaExcusa(Base):
         self.viejo()
         return self.hacer(*accion)
 
-    def test_sigue_algo_a_medias_sin_nada_empezado_no_alcanza_y_nunca_hay_un_tercero(self):
-        otra = self.quedarse("Lo hago yo: sigue algo a medias.", ("P", "hola, contame del vivero"), ("C", "Vende plantas."))
-        self.assertIn("Último aviso por este pedido: en la charla no se ve que esto ya estuviera empezado", otra)
+    def insistir(self, *accion, dice=""):
+        """Repite después del segundo freno: pasa siempre. Devuelve lo que ve la persona y el motivo anotado."""
         self.viejo()
-        self.sumar(("C", "Lo pidió la persona. " * 300))
-        r = self.crudo("Write", CREA, transcript_path=str(self.t))
-        self.assertNotIn("hookSpecificOutput", r)
-        self.assertIn("sin una razón válida", r["systemMessage"], "otra razón que tampoco se comprueba no la arregla")
-        self.assertEqual(self.registro()[-1]["motivo"], "sin-motivo")
+        if dice:
+            self.sumar(("C", dice))
+        r = self.crudo(*(accion or ("Write", CREA)), transcript_path=str(self.t))
+        self.assertNotIn("hookSpecificOutput", r, "nunca un tercero")
         self.assertEqual(self.eventos().count("reparto-freno"), 2)
+        return r["systemMessage"], self.registro()[-1]["motivo"]
 
-    def test_haber_trabajado_en_otra_cosa_no_la_respalda(self):
-        self.assertIn("Último aviso", self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), EDITA, ("C", "Listo.")))
+    def test_sigue_algo_a_medias_sin_nada_empezado_queda_sin_una_razon_valida(self):
+        for previa in ((("P", "hola, contame del vivero"), ("C", "Vende plantas.")), ()):
+            self.de_cero()
+            self.assertIn("Último aviso por este pedido: en la charla no hay nada empezado de este trabajo", self.quedarse("Lo hago yo: sigue algo a medias.", *previa))
+            vio, motivo = self.insistir()
+            self.assertIn("sin una razón válida", vio)
+            self.assertEqual(motivo, "sin-motivo")
+
+    def test_lo_que_no_se_puede_comprobar_se_pregunta_una_vez_y_no_se_acusa(self):
+        guia = (("P", "arreglá la guía de la huerta"), EDITA, ("C", "Falta el final."))
+        espacio = ("Edit", {"file_path": "/casa/mi guia.md", "old_string": "a", "new_string": "b"})
+        for que, previa, accion in (("un comando sin archivos", guia, ("Bash", {"command": "make publicar"})), ("un archivo nuevo", guia, ("Write", CREA)),
+                                    ("un nombre con espacios", (("P", "arreglá mi guía"), espacio, ("C", "Falta.")), ("Bash", {"command": "sed -i '' 's/a/b/' 'mi guia.md'"}))):
+            self.de_cero()
+            self.assertIn("Decí en una frase qué estás siguiendo, o delegalo", self.quedarse("Sigue algo a medias.", *previa, accion=accion), que)
+            vio, motivo = self.insistir(*accion)
+            self.assertEqual(motivo, "no-comprobado", que)
+            self.assertNotIn("sin una razón válida", vio, que)
+
+    def test_despues_del_segundo_otra_razon_o_callarse_tampoco_acusa(self):
+        for dice_despues in ("Lo pidió la persona. ", "Ahora escribo el archivo. "):
+            self.de_cero()
+            self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), EDITA, ("C", "Listo."))
+            self.assertEqual(self.insistir(dice=dice_despues * 300)[1], "no-comprobado", dice_despues)
+
+    def test_si_lo_anterior_lo_hizo_un_ayudante_pasa_sin_segundo_freno(self):
+        encargo = ("Agent", {"subagent_type": "analista", "prompt": "x"})
+        self.assertEqual(self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), encargo, ("C", "Volvió, falta el final.")), "")
+        self.assertEqual(self.registro()[-1]["motivo"], "no-comprobado")
+        self.de_cero()
+        self.assertIn("Último aviso", self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), encargo, EDITA, ("C", "Falta el final.")), "lo último lo hizo la sesión: se puede preguntar")
+
+    def test_si_la_charla_no_se_puede_leer_pasa_sin_segundo_freno(self):
+        self.assertIsNone(M.respalda("sigue-a-medias", str(self.tmp / "no-esta"), {"ini": 0, "pos": 9}, "Write", CREA))
+        self.assertIsNone(M.respalda("charlado", str(self.tmp / "no-esta"), {"ini": 0, "pos": 0}, "Write", CREA))
+        self.assertIsNone(M.respalda("charlado", str(self.t), None, "Write", CREA))
+        self.assertIsNone(M.limpia({"ini": float("inf"), "pos": 3}))
 
     def test_si_toca_lo_mismo_que_ya_habia_tocado_vale(self):
         self.assertEqual(self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), EDITA, ("C", "Falta el final."), accion=("Edit", dict(EDITA[1], new_string="c\n" * 40))), "")
@@ -167,7 +237,11 @@ class TestLaExcusa(Base):
 
     def test_depende_de_lo_charlado(self):
         ida = (("P", "hola, contame qué plantas tiene el vivero"), ("C", "Aromáticas."))
-        self.assertIn("lo charlado sobre esto es poco", self.quedarse("Depende de lo charlado.", *ida))
+        self.assertIn("no se ve qué de lo charlado hace falta", self.quedarse("Depende de lo charlado.", *ida), "una sola mención: se pregunta")
+        self.assertEqual(self.insistir()[1], "no-comprobado")
+        self.de_cero()
+        self.assertIn("antes de este pedido no se charló nada", self.quedarse("Depende de lo charlado."))
+        self.assertEqual(self.insistir()[1], "sin-motivo")
         self.de_cero()
         varias = ida + (("P", "el calendario tiene que separar sombra y sol"), ("C", "Bien."), ("P", "y el riego del vivero es distinto en verano"), ("C", "Anotado."))
         self.assertEqual(self.quedarse("Depende de lo charlado.", *varias), "")
@@ -199,7 +273,7 @@ class TestOtraSesion(Base):
         self.assertIn("Trabajos nuevos: 1. Salieron con lo elegido: 0.", self.uso())
         self.hacer(*self.ABRE)
         self.hacer(*self.ABRE)
-        self.assertIn("Trabajos nuevos: 1. Salieron con lo elegido: 1.\n- 1 con lo elegido (ayudante y modelo), 1 en otra sesión\n- 0 los hizo la sesión por una excepción válida\n- 0 los hizo la sesión sin", self.uso())
+        self.assertIn("Trabajos nuevos: 1. Salieron con lo elegido: 1.\n- 1 con lo elegido (ayudante y modelo), 1 porque después se abrió otra sesión con el modelo elegido\n- 0 los hizo la sesión por una excepción válida\n- 0 los hizo la sesión sin", self.uso())
         self.assertEqual(self.eventos().count("reparto-despues"), 1)
 
     def test_lo_que_seguia_algo_y_paso_a_otra_sesion_va_aparte(self):
@@ -208,7 +282,7 @@ class TestOtraSesion(Base):
         self.hacer(*self.ABRE)
         out = self.uso()
         self.assertIn("Trabajos nuevos: 0.", out)
-        self.assertIn("1 seguían algo empezado y 0 eran de uno o dos pasos. Con qué modelo: Opus 1; después, 1 siguieron en otra sesión, 1 con el modelo que correspondía.", out)
+        self.assertIn("1 seguían algo empezado y 0 eran de uno o dos pasos. Con qué modelo: Opus 1; en 1 después se abrió otra sesión, 1 con el modelo que correspondía.", out)
 
     @unittest.skipIf(BASH is None, SIN_BASH)
     def test_el_filtro_solo_despierta_al_abrir_otra_sesion(self):

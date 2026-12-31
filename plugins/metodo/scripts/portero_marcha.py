@@ -42,7 +42,7 @@ def limpia(m):
     try:
         ini, pos = max(0, int(m["ini"])), max(0, int(m["pos"]))
         return {"ini": ini if ini <= pos else 0, "pos": pos, "fila": str(m.get("fila") or "") if re.fullmatch(r"[a-z]{0,20}", str(m.get("fila") or "")) else "", "acepta": m.get("acepta") is True}
-    except (TypeError, KeyError, ValueError, AttributeError):
+    except (TypeError, KeyError, ValueError, AttributeError, OverflowError):
         return None
 
 
@@ -138,7 +138,7 @@ def mirar(ruta, m):
     ultimo = max([i for i, x in enumerate(sale) if x[1] == "P"] or [-1])
     hechos = lambda xs: [(n, ti) for _, q, (n, ti, *_) in [x for x in xs if x[1] == "H"]]
     este = [x for x in sale if x[0] >= m["ini"]]
-    return {"cortada": cortada, "trabajo": hechos(este), "turno": hechos(sale[ultimo + 1:]), "antes": hechos(sale[:ultimo + 1]), "dijo": [t for _, q, t in este if q == "P"]}
+    return {"cortada": cortada, "trabajo": hechos(este), "turno": hechos(sale[ultimo + 1:]), "antes": hechos(sale[:ultimo + 1]), "dijo": [t for _, q, t in este if q == "P"], "hablo": ultimo >= 0}
 
 
 def empezado(h, fila_antes, fila):
@@ -157,7 +157,7 @@ def dato(h):
         return ""
 
     def cuenta(xs):
-        nombres = sorted({a for n, ti in xs if not n.startswith("mcp__") for a in _archivos(n, ti) if P.seguro(a)})[:5]
+        nombres = sorted({a for n, ti in xs if n in ("Edit", "Write", "MultiEdit", "NotebookEdit") for a in _archivos(n, ti) if P.seguro(a)})[:5]          # de un comando, nada: puede traer un correo o una clave
         return "%d acciones%s" % (len(xs), " (%s)" % ", ".join(nombres) if nombres else "")
     return "Lo que Claude hizo de verdad, contado en la charla. En su último turno: %s. Antes: %s." % (
         cuenta(h["turno"]) if h["turno"] else "nada, solo habló o leyó", cuenta(h["antes"]) if h["antes"] else "nada")
@@ -170,16 +170,22 @@ def _palabras(t):
 
 
 def respalda(dijo, ruta, m, nombre, ti, pedido=""):
-    """¿La charla sostiene «sigue algo a medias» o «depende de lo charlado»? None solo si la charla no se puede leer entera.
-    Seguir: lo que está por tocar ya lo había tocado en ese trabajo. Charlado: antes de esto hubo más de un mensaje de la persona sobre lo mismo; un solo ida y vuelta se copia en el encargo."""
+    """¿La charla sostiene «sigue algo a medias» o «depende de lo charlado»? True: se ve que sí. False: no había nada hecho, o nada dicho. «duda»: se leyó y no alcanza para saberlo.
+    None: no se puede saber y preguntar no ayuda (no se lee, o lo anterior lo hizo un ayudante y su trabajo no está en esta charla)."""
+    import portero_reparto as R
+    m = limpia(m)
+    if m and not m["pos"] and os.path.isfile(ruta):
+        return False                     # era el primer mensaje
     h = mirar(ruta, m)
     if h is None:
         return None
     if dijo == "sigue-a-medias":
-        tocados = {a for n, x in h["trabajo"] for a in _archivos(n, x)}
-        vale = bool(_archivos(nombre, ti) & tocados)
-    else:
-        suyos = [t for t in h["dijo"] if not P.es_confirmacion(t) and not P.es_charla(t)]
-        tema = _palabras(pedido)
-        vale = len([t for t in suyos if len(tema) < 3 or tema & _palabras(t)]) >= 2
-    return True if vale else None if h["cortada"] else False
+        if _archivos(nombre, ti) & {a for n, x in h["trabajo"] for a in _archivos(n, x)}:
+            return True
+        if not h["trabajo"] and not h["antes"] and not h["turno"]:
+            return None if h["cortada"] else False
+        return None if h["trabajo"] and R.delega(*h["trabajo"][-1]) else "duda"
+    if not h["hablo"]:
+        return None if h["cortada"] else False
+    tema = _palabras(pedido)
+    return len([t for t in h["dijo"] if not P.es_confirmacion(t) and not P.es_charla(t) and (len(tema) < 3 or tema & _palabras(t))]) >= 2 or "duda"

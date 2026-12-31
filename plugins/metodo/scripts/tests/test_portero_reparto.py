@@ -448,7 +448,7 @@ class TestElige(Base):
     def test_solo_insiste_si_se_sabe_que_la_razon_no_vale(self):
         largo, corto, comando = ("Write", {"file_path": "a", "content": "x\n" * 60}), ("Edit", {"file_path": "a", "old_string": "x", "new_string": "y"}), ("Bash", {"command": "make publicar"})
         for i, (dijo, accion, reparto, insiste) in enumerate((
-                ("Es chico.", largo, {}, "pasa las 20 líneas"), ("Es chico.", corto, {}, ""), ("Es chico.", comando, {}, ""), ("Sigue algo a medias.", largo, {}, "no se ve que esto ya estuviera empezado"), ("Sigue algo a medias.", largo, {"chico": True, "aca": False}, ""),
+                ("Es chico.", largo, {}, "pasa las 20 líneas"), ("Es chico.", corto, {}, ""), ("Es chico.", comando, {}, ""), ("Sigue algo a medias.", largo, {}, "no hay nada empezado de este trabajo"), ("Sigue algo a medias.", largo, {"chico": True, "aca": False}, ""),
                 ("No tiene las herramientas.", largo, {}, ""), ("No tiene las herramientas.", largo, {"ayudante": ""}, "sí tiene las herramientas"),
                 ("Es chico.", ("Write", {"file_path": "a", "content": "x" * 5000}), {}, "2.000 caracteres"), ("Es chico.", ("Write", {"file_path": "a", "content": "x\n" * 20}), {}, ""),
                 ("Lo pidió la persona.", largo, {}, ""), ("No tiene las herramientas.", largo, {"ayudante": "lector", "fila": "calcular", "edita": False}, ""),
