@@ -158,7 +158,11 @@ class TestAceptarEsNuevo(Base):
         self.pedir("armame otra guía distinta para el vivero con precios", transcript_path=str(self.t), env={"FALSO_REPARTO": dice(), "FALSO_R_TARDA": "3"})
         f = self.estado / "pendientes" / "s1--reparto.json"
         f.write_text(json.dumps(dict(json.loads(f.read_text(encoding="utf-8")), marca="otra")), encoding="utf-8")       # llegó otro pedido
-        time.sleep(6)
+        fin = time.time() + 25
+        while (len(self.consultas()) < 2 or list((self.estado / "en-vuelo").iterdir())) and time.time() < fin:
+            time.sleep(0.1)
+        self.assertEqual((len(self.consultas()), list((self.estado / "en-vuelo").iterdir())), (2, []), "la vieja se hizo y terminó")
+        time.sleep(1)                    # lo que tarda en guardar, si guardara
         self.assertEqual(marca.read_text(encoding="utf-8"), antes)
 
     def test_que_es_aceptar(self):
@@ -212,11 +216,51 @@ class TestLaExcusa(Base):
             self.assertEqual(motivo, "no-comprobado", que)
             self.assertNotIn("sin una razón válida", vio, que)
 
+    def test_si_pudo_empezar_en_otra_charla_se_pregunta_y_no_se_acusa(self):
+        otra = {"type": "user", "isMeta": True, "origin": {"kind": "peer"}, "message": {"content": "<cross-session-message from=\"x\">armé la mitad</cross-session-message>"}}
+        for razon in ("Sigue algo a medias.", "Depende de lo charlado."):
+            for que, previa, pedido in (("retoma lo de otra sesión", (), "seguí con la guía del vivero que quedó por la mitad"), ("lo mandó otra sesión", (otra,), None),
+                                        ("un mensaje interrumpido", (("P", "[Request interrupted by user]"),), None)):
+                self.de_cero()
+                for x in previa:
+                    if isinstance(x, dict):
+                        self.t.write_text(json.dumps(x) + "\n", encoding="utf-8")
+                    else:
+                        self.sumar(x)
+                self.mandar(pedido or "armame una guía nueva con el calendario de riego del vivero")
+                self.sumar(("C", razon))
+                self.assertTrue(self.hacer())
+                self.viejo()
+                self.assertRegex(self.hacer(), "Último aviso.*Dec[ií](?:lo)? en una frase", (que, razon))
+                self.assertEqual(self.insistir()[1], "no-comprobado", (que, razon))
+
+    def test_despues_de_un_ayudante_un_pedido_nuevo_no_pasa_con_la_excusa(self):
+        encargo = ("Agent", {"subagent_type": "analista", "prompt": "x"})
+        self.assertIn("Último aviso", self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), encargo, ("C", "Quedó."), ("P", "contame qué cambió"), ("C", "El índice.")))
+
+    def test_la_duda_no_se_pierde_si_se_vuelve_a_elegir_por_el_mismo_pedido(self):
+        self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), EDITA, ("C", "Listo."))
+        self.sumar(("C", "¿En cuántas partes la querés?"))
+        self.hook("Stop", last_assistant_message="¿En cuántas partes la querés?", transcript_path=str(self.t))
+        self.mandar("en dos partes, una para la sombra y otra para el sol")
+        self.sumar(("C", "Ahora escribo el archivo."))
+        self.assertEqual(self.insistir()[1], "no-comprobado")
+
+    def test_una_marca_danada_no_tapa_la_charla(self):
+        self.sumar(("P", "hola"), ("C", "Hola."))
+        d = {"transcript_path": str(self.t)}
+        for x in ('{"pos": 1e999}', "7"):
+            with TR.mock.patch.object(M, "_ruta", return_value=str(self.tmp / "marca")):
+                (self.tmp / "marca").write_text(x, encoding="utf-8")
+                self.assertEqual(M.ahora(d, "s1", "sí")["pos"], self.t.stat().st_size, x)
+        with TR.mock.patch.object(M.os.path, "getsize", side_effect=PermissionError):
+            self.assertIsNone(M.ahora(d, "s1", "sí"))
+
     def test_despues_del_segundo_otra_razon_o_callarse_tampoco_acusa(self):
-        for dice_despues in ("Lo pidió la persona. ", "Ahora escribo el archivo. "):
+        for dice_despues in ("Lo pidió la persona. ", "Ahora escribo el archivo. ", "Es chico. "):
             self.de_cero()
             self.quedarse("Sigue algo a medias.", ("P", "arreglá la guía de la huerta"), EDITA, ("C", "Listo."))
-            self.assertEqual(self.insistir(dice=dice_despues * 300)[1], "no-comprobado", dice_despues)
+            self.assertEqual(self.insistir(dice=dice_despues * 600)[1], "no-comprobado", dice_despues)
 
     def test_si_lo_anterior_lo_hizo_un_ayudante_pasa_sin_segundo_freno(self):
         encargo = ("Agent", {"subagent_type": "analista", "prompt": "x"})

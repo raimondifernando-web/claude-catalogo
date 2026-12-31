@@ -571,16 +571,17 @@ def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frena
     """Sale suelto y contesta en el archivo de la sesión. Devuelve la marca del pedido, para no confundirlo con otro."""
     F.limpiar()
     marca, turno = "%d-%d" % (os.getpid(), time.time_ns()), S.tomar_turno()
+    dudo = bool(frenado) and (leer(sesion) or {}).get("dudo") is True          # es el mismo pedido: lo ya preguntado cuenta
     with contextlib.suppress(OSError):
         os.unlink(_ruta(sesion)[:-5] + ".pide")          # es otro pedido
     _soltar_lo_quedado(sesion)
     if turno is None:                    # el servicio viene fallando y no hay lugar: es una caída más, que se ve y se vuelve a intentar
         with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
-            _guardar(sesion, {"estado": "caido", "motivo": "cola", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo, "marcha": marcha})
+            _guardar(sesion, {"estado": "caido", "motivo": "cola", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo, "marcha": marcha, "dudo": dudo})
         return marca
     try:
         with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
-            _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time(), "marcha": marcha}, **({"frenado": frenado} if frenado else {}), **({"vuelta": vuelta} if vuelta else {})))
+            _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time(), "marcha": marcha}, **({"frenado": frenado, "dudo": dudo} if frenado else {}), **({"vuelta": vuelta} if vuelta else {})))
     except OSError:
         S.dejar_turno(turno)
         raise
@@ -597,7 +598,7 @@ def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frena
         P.log_error("reparto: %s" % P.donde(e))
         S.dejar_turno(turno)
         with contextlib.suppress(OSError):          # no salió: queda como una caída más, que se ve y se vuelve a intentar
-            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo, "marcha": marcha})
+            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo, "marcha": marcha, "dudo": dudo})
     return marca
 
 
@@ -617,7 +618,7 @@ def suelto():
             if r["ok"] and r["trabajo"] and not r["a_medias"] and not r["chico"]:          # algo chico en el medio no corta lo que se venía haciendo
                 with contextlib.suppress(OSError):
                     M.empieza(d["sesion"], d.get("marcha"), r["fila"])
-            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], marcha=d.get("marcha"), ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0, vuelta=antes.get("vuelta") or 0, insistio=1 if antes.get("frenado") else 0,       # se volvió a elegir por el mismo pedido: ya se frenó, no se insiste
+            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], marcha=d.get("marcha"), ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0, vuelta=antes.get("vuelta") or 0, insistio=1 if antes.get("frenado") else 0, dudo=antes.get("dudo") is True,       # se volvió a elegir por el mismo pedido: ya se frenó, no se insiste
                                        pregunto=antes.get("pregunto") or 0))
 
 
@@ -899,9 +900,9 @@ def tras_confirmar(sesion, texto="", datos=None):
     if d and texto and not P.es_confirmacion(texto) and (d.get("pregunto") or not P.es_charla(texto) or con_claves(texto) or TOCA_PERSONAS.search(texto)):
         frenado = _cerrar_cuenta(datos or {}, sesion, otro_pedido=True, mismo=True)
         with F.candado("reparto-" + sesion):
-            return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or frenado, "marcha": marcha})
+            return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or frenado, "dudo": d.get("dudo") is True, "marcha": marcha})
     fila = P.leer_estado(sesion)["fila"]
-    if not d and (fila in ("",) + PREVIAS or (marcha["acepta"] and M.empezado(M.mirar(str((datos or {}).get("transcript_path") or ""), marcha), marcha["fila"], fila) is False)):
+    if not d and (fila in ("",) + PREVIAS or (marcha and marcha["acepta"] and M.empezado(M.mirar(str((datos or {}).get("transcript_path") or ""), marcha), marcha["fila"], fila) is False)):
         _cerrar_cuenta(datos or {}, sesion, otro_pedido=True)         # empieza otro trabajo: lo que se contaba era del anterior
         _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "marcha": marcha})
 
@@ -1124,8 +1125,8 @@ def despues(datos, sesion, nombre, ti, inicio, frenada):
                     vale = True if toca else _es_cierto(dijo, d, nombre, ti, str(datos.get("cwd") or ""), datos, yo)
                     if dijo == "sin-motivo" and not os.path.isfile(str(datos.get("transcript_path") or "")):
                         vale = None      # sin la charla no se sabe si dijo algo
-                    if dijo == "sin-motivo" and d.get("dudo") is True:
-                        vale = None      # ya la había dado, y no se pudo comprobar: no es lo mismo que no tener ninguna
+                    if d.get("dudo") is True and vale is False:
+                        vale = None      # ya había dado una que no se pudo comprobar: ni callarse ni sumar otra la vuelve falsa
                     if vale in (False, "duda") and not d.get("insistio"):           # el segundo y último: se sabe que la razón no vale, o falta que diga qué está siguiendo
                         _guardar(sesion, dict(d, frenado=time.time(), insistio=1, dudo=vale == "duda"))
                         anotar(datos, sesion, "reparto-freno", d, "insistio", dijo=dijo if dijo != "sin-motivo" else "")
@@ -1291,7 +1292,7 @@ def _es_cierto(dijo, d, nombre, ti, cwd="", datos=None, yo=("", "")):
         r, ruta = d.get("ruteo") or {}, str((datos or {}).get("transcript_path") or "")
         if d.get("simple") or not r or not yo[0] or (r["ia"] == "Claude Code" and r["modelo"] == yo[0]):
             return None
-        return M.respalda(dijo, ruta, d.get("marcha"), nombre, ti, _primero_y_ultimo(ruta)[1] if dijo == "charlado" and not (d.get("marcha") or {}).get("acepta") else "")
+        return M.respalda(dijo, ruta, d.get("marcha"), nombre, ti, _primero_y_ultimo(ruta)[1])
     if dijo == "lo-pidio":               # la persona lo puede haber pedido con otras palabras
         return None
     return None if d.get("duda") or d.get("sin_ficha") or not d.get("ruteo") else False          # sin razón dicha; con un elegido que quizás no pueda, no se insiste

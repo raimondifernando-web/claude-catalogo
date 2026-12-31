@@ -32,9 +32,13 @@ def _ruta(sesion):
 
 
 def largo(datos):
-    with contextlib.suppress(OSError, TypeError, ValueError):
+    """Cuánto mide la charla. 0 si todavía no empezó; None si no se pudo medir."""
+    try:
         return os.path.getsize(str((datos or {}).get("transcript_path") or ""))
-    return 0
+    except FileNotFoundError:
+        return 0
+    except (OSError, TypeError, ValueError):
+        return None
 
 
 def limpia(m):
@@ -47,11 +51,12 @@ def limpia(m):
 
 
 def ahora(datos, sesion, texto):
-    """Al llegar un mensaje: hasta dónde va la charla, dónde empezó el último trabajo nuevo y si la persona está aceptando algo."""
-    m = {}
-    with contextlib.suppress(OSError, ValueError, AttributeError):
+    """Al llegar un mensaje: hasta dónde va la charla, dónde empezó el último trabajo nuevo y si la persona está aceptando algo. None si la charla no se pudo medir."""
+    m, pos = {}, largo(datos)
+    with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
         m = dict(P.leer_json(_ruta(sesion)))
-    return limpia({"ini": m.get("pos") or 0, "fila": m.get("fila"), "pos": largo(datos), "acepta": acepta(texto)}) or {"ini": 0, "pos": 0, "fila": "", "acepta": False}
+    m = {"ini": m.get("pos") or 0, "fila": m.get("fila"), "pos": pos, "acepta": acepta(texto)}
+    return limpia(m) or limpia(dict(m, ini=0))           # con la marca dañada, se mira la charla entera
 
 
 def empieza(sesion, m, fila):
@@ -86,7 +91,7 @@ def _edita(nombre, ti):
 
 
 def charla(ruta, m):
-    """([(posición, "P" o "C" o "H", dato)], si quedó algo afuera). P: habló la persona. C: habló Claude. H: hizo algo, (herramienta, sus datos). None si no se puede leer."""
+    """([(posición, "P" o "C" o "H", dato)], si quedó algo afuera, si hubo un mensaje de otra sesión o uno interrumpido, que acá no se ven). P: habló la persona. C: habló Claude. H: hizo algo, (herramienta, sus datos). None si no se puede leer."""
     import portero_reparto as R          # se cargan uno al otro
     desde = max(0, m["pos"] - LEE)
     try:
@@ -97,11 +102,12 @@ def charla(ruta, m):
         return None
     if not crudo:
         return None
-    sale, fallo, donde = [], set(), desde
+    sale, fallo, donde, faltan = [], set(), desde, False
     for i, renglon in enumerate(crudo.split(b"\n")):
         aca, donde = donde, donde + len(renglon) + 1
         if (desde and not i) or not (b'"user"' in renglon or b'"assistant"' in renglon or b'"queued_command"' in renglon):
             continue
+        faltan = faltan or b"<cross-session-message" in renglon or b"[Request interrupted" in renglon
         with contextlib.suppress(ValueError, AttributeError, TypeError, KeyError):
             x = json.loads(renglon.decode("utf-8", "replace"))
             if x.get("isMeta") or x.get("isSidechain") or x.get("isCompactSummary"):
@@ -125,7 +131,7 @@ def charla(ruta, m):
     sale = [x for x in sale if not (x[1] == "H" and x[2][2] and x[2][2] in fallo)]          # lo que se frenó o se negó no se hizo
     while sale and sale[-1][1] == "P":
         sale.pop()                       # el mensaje de ahora, si ya se escribió
-    return sale, desde > m["ini"]
+    return sale, desde > m["ini"], faltan
 
 
 def mirar(ruta, m):
@@ -134,11 +140,11 @@ def mirar(ruta, m):
     leido = charla(ruta, m) if m and ruta else None
     if not leido:
         return None
-    sale, cortada = leido
+    sale, cortada, faltan = leido
     ultimo = max([i for i, x in enumerate(sale) if x[1] == "P"] or [-1])
     hechos = lambda xs: [(n, ti) for _, q, (n, ti, *_) in [x for x in xs if x[1] == "H"]]
     este = [x for x in sale if x[0] >= m["ini"]]
-    return {"cortada": cortada, "trabajo": hechos(este), "turno": hechos(sale[ultimo + 1:]), "antes": hechos(sale[:ultimo + 1]), "dijo": [t for _, q, t in este if q == "P"], "hablo": ultimo >= 0}
+    return {"cortada": cortada, "trabajo": hechos(este), "turno": hechos(sale[ultimo + 1:]), "antes": hechos(sale[:ultimo + 1]), "dijo": [t for _, q, t in este if q == "P"], "hablo": bool(sale), "faltan": faltan}
 
 
 def empezado(h, fila_antes, fila):
@@ -173,9 +179,10 @@ def respalda(dijo, ruta, m, nombre, ti, pedido=""):
     """¿La charla sostiene «sigue algo a medias» o «depende de lo charlado»? True: se ve que sí. False: no había nada hecho, o nada dicho. «duda»: se leyó y no alcanza para saberlo.
     None: no se puede saber y preguntar no ayuda (no se lee, o lo anterior lo hizo un ayudante y su trabajo no está en esta charla)."""
     import portero_reparto as R
-    m = limpia(m)
+    m, pedido = limpia(m), P._normalizar_local(P.quitar_etiquetas(pedido, None)).strip()
+    nada = "duda" if not pedido or _VUELVE.search(pedido) else False          # «seguí con aquello», o un pedido que no se lee: puede venir de otra charla, no se acusa
     if m and not m["pos"] and os.path.isfile(ruta):
-        return False                     # era el primer mensaje
+        return nada                      # era el primer mensaje
     h = mirar(ruta, m)
     if h is None:
         return None
@@ -183,9 +190,9 @@ def respalda(dijo, ruta, m, nombre, ti, pedido=""):
         if _archivos(nombre, ti) & {a for n, x in h["trabajo"] for a in _archivos(n, x)}:
             return True
         if not h["trabajo"] and not h["antes"] and not h["turno"]:
-            return None if h["cortada"] else False
-        return None if h["trabajo"] and R.delega(*h["trabajo"][-1]) else "duda"
+            return None if h["cortada"] else "duda" if h["faltan"] else nada
+        return None if h["trabajo"] and h["turno"] and R.delega(*h["turno"][-1]) else "duda"
     if not h["hablo"]:
-        return None if h["cortada"] else False
-    tema = _palabras(pedido)
+        return None if h["cortada"] else "duda" if h["faltan"] else nada
+    tema = set() if m["acepta"] else _palabras(pedido)
     return len([t for t in h["dijo"] if not P.es_confirmacion(t) and not P.es_charla(t) and (len(tema) < 3 or tema & _palabras(t))]) >= 2 or "duda"
