@@ -1,11 +1,27 @@
 # metodo — qué cambia para vos
 
-## 0.99.9 — 2026-12-30
+## 0.99.12 — 2026-12-31
 **El buzón cierra seis huecos menores.** Arreglo de seguridad; llega solo con el paquete.
 - **Claves:** ahora también frena las escritas entre comillas (`"password": "…"`) y las de nombre compuesto (`access_token: …`).
 - **Nada de lo que llega se ejecuta:** el repositorio ya no puede poner en marcha filtros ni ganchos que tengas en tu computadora, ni trabar el envío con una lista de archivos ignorados.
 - **Mandar desde un archivo:** si el archivo es un enlace a otro lugar, se frena sin leerlo.
 - **Instalador:** baja el buzón con las mismas protecciones desde el primer momento.
+
+## 0.99.11 — 2026-12-30
+**Primer paso para que otra IA compruebe los trabajos antes de darlos por listos.** Llega solo y **viene apagado**: no frena, no avisa, no llama a ninguna IA y no gasta cupo. [manual-ok: etapa de prueba; el cliente no tiene que prender nada, se va a prender solo cuando esté la comprobación]
+- **Qué puede hacer hoy:** si se prende, mira cuándo habría hecho falta una comprobación (trabajos medianos o grandes que terminan sin prueba) y lo anota en tu computadora. Sirve para saber si se activaría bien antes de prenderlo de verdad.
+- **Qué guarda:** fecha, tipo de trabajo, motivo y cantidades. Nunca lo que pediste ni nombres de archivos.
+- **Qué falta:** la comprobación en sí, que se está probando aparte. Todavía no reconoce un trabajo delicado si es chico, y no se probó en uso real en Windows ni en Linux.
+
+## 0.99.10 — 2026-12-30
+**Lo chico también sale con su modelo, y «chico» no es para siempre.** Llega solo con el paquete.
+- **Lo chico que se entiende solo ya no se lo queda la sesión:** sale con el ayudante, el modelo y el esfuerzo que diga el radar. Por ejemplo, documentar algo chico va a Haiku, el más barato. La sesión se queda solo con lo que son uno o dos pasos, depende de lo charlado o sigue algo empezado.
+- **Por ser chico no se baja a Haiku** si el pedido toca datos de personas o claves, si es un texto para otra persona, ni donde hay que juzgar. Buscar y hacer cuentas ya iban a Haiku y siguen igual, también con datos de personas. Que la charla nombre personas ya no alcanza para descartarlo; para mandar algo a otra IA se sigue mirando la charla entera.
+- **Si no lo pudo resolver,** en el encargo ya va dicho con qué modelo se manda otra vez, una sola.
+- **El tamaño se vuelve a mirar mientras se trabaja:** se cuentan los pasos de verdad. Si pasa el límite (15 para algo chico, 20 para seguir algo empezado, 15 para un ayudante de Haiku, 40 para uno de Sonnet) y corresponde otro modelo, se frena una vez y se delega lo que falta con qué se hizo, qué falta y qué archivos. Si solo falta la última prueba o el informe, se termina ahí. En pantalla: «Resultó más grande de lo previsto: sigue X con tal modelo». Al empezar ya se le preguntó al radar con qué se sigue si crece; si no contestó, no se frena.
+- **`portero_control.py uso` muestra** qué modelo se eligió y con cuál se hizo, y cuántos trabajos chicos resultaron más grandes.
+- **Límites:** los números salen de contar trabajos reales, salvo el de seguir algo empezado, que es un supuesto. Contar agrega unas dos décimas de segundo a cada acción, solo mientras el trabajo está bajo cuenta. Los ayudantes que no salieron de un reparto no se cuentan, y si salen dos del mismo tipo a la vez la cuenta puede quedar en el otro. Varias acciones lanzadas a la vez pueden mostrar el mismo freno juntas. Que Haiku «no pudo» lo dice el ayudante: no hay un control que lo compruebe.
+- **Todavía no se midió** con el Claude verdadero.
 
 ## 0.99.8 — 2026-12-30
 **Que el ayudante elegido pueda hacer el trabajo ya no depende de que Claude se acuerde de decir qué hace falta.** Llega solo con el paquete.

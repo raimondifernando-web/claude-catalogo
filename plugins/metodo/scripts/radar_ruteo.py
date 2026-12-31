@@ -325,8 +325,10 @@ def resolver_producir(R, radar, f, base, personas, sin, a_fondo, herr, registro,
 
 
 def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, cupo_sesion=None, sin=(), subir=False,
-             a_fondo=False, base=None):
-    """Devuelve {fila, nivel, ia, modelo, esfuerzo, como, motivo, avisos, linea}; None si no reconoce la fila."""
+             a_fondo=False, base=None, chico=False, charla_privada=False, delicado=False):
+    """Devuelve {fila, nivel, ia, modelo, esfuerzo, como, motivo, avisos, linea}; None si no reconoce la fila.
+    `personas`: este pedido toca datos de personas. `charla_privada`: solo la charla los nombra: para mandar a otra IA vale igual; para el escalón de lo chico, no."""
+    del_pedido, personas = personas, personas or charla_privada
     base = Path(base) if base else R.carpeta_metodo()
     norm = R._norm
     sin = sin if isinstance(sin, str) else ",".join(sin or [])
@@ -349,7 +351,8 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
         si = 0
     else:
         avisos0 = []
-    nivel = nivel_de(e["nivel_base"], si, subir)
+    baja = chico and not si and not (del_pedido or sens or delicado) and e.get("chico") in NIVEL_NUM
+    nivel = nivel_de(e["chico"] if baja else e["nivel_base"], si, subir)
     ses = _sesion_ia(base)
     avisos = list(avisos0)
     privado = bool(personas or sens)
@@ -428,6 +431,17 @@ def resolver(R, radar, texto, si=None, personas=False, edita=False, repo=None, c
          "como": "", "motivo": "%s: %s (%s)" % (e["id"], motivo, nivel), "avisos": avisos, "privado": privado}
     r["linea"] = _linea(r)
     return r
+
+
+def si_no_alcanza(R, radar, texto, r, **kw):
+    """El escalón de arriba, siempre en Claude, para seguir una sola vez lo que quedó sin terminar. None si no hay otro o no corresponde."""
+    if not r or r.get("ia") != PRINCIPAL_DEFECTO or r.get("nivel") not in NIVEL_NUM:
+        return None
+    kw.update(subir=True, sin=",".join([str(kw.get("sin") or "")] + sorted(EXTERNAS_DE_CODIGO)).strip(","))
+    s = resolver_seguro(R, radar, texto, **kw)
+    if not s or s["ia"] != PRINCIPAL_DEFECTO or (s["modelo"], s["esfuerzo"]) == (r["modelo"], r["esfuerzo"]):
+        return None
+    return {k: s[k] for k in ("ia", "modelo", "esfuerzo", "linea")}
 
 
 def resolver_seguro(R, radar, texto, **kw):

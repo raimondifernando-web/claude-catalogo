@@ -190,7 +190,7 @@ class TestElige(Base):
         self.assertNotIn("analista", json.dumps(r, ensure_ascii=False))
         self.assertIsNone(self.leer())
         self.assertEqual([x["motivo"] for x in self.registro() if x["evento"] == "reparto"], ["sigue-a-medias"])
-        self.assertEqual(self.consultas("radar"), [], "no hay nada que decidir")
+        self.assertEqual(len(self.consultas("radar")), 1, "solo con qué se seguiría si crece")
         self.pedir_y_esperar(sesion="s2", env=sigue)
         self.assertIn("analista", self.accion(sesion="s2"), "sin charla previa no hay qué seguir")
         t = self.en_curso(("P", "hola, necesito una web"), ("P", "¿estás?"))
@@ -397,7 +397,7 @@ class TestElige(Base):
 
     def test_por_que_lo_hizo_la_sesion_queda_con_una_clase_y_nunca_el_texto(self):
         casos = (("Lo hago acá: sigue algo a medias, privadisimo.", "sigue-a-medias"), ("Es chico, lo hago yo.", "chico"), ("Ese ayudante no tiene las herramientas.", "sin-herramientas"),
-                 ("Lo hago yo: lo pidió la persona.", "lo-pidio"), ("No lo pidió la persona.", "sin-motivo"), ("Ahora edito el archivo.", "sin-motivo"), ("", "sin-motivo"))
+                 ("Lo hago yo: lo pidió la persona.", "lo-pidio"), ("Son uno o dos pasos.", "chico"), ("No son uno o dos pasos.", "sin-motivo"), ("Depende de lo charlado.", "charlado"), ("No depende de lo charlado.", "sin-motivo"), ("No lo pidió la persona.", "sin-motivo"), ("Ahora edito el archivo.", "sin-motivo"), ("", "sin-motivo"))
         clase_de = lambda t: next((n for n, p in R.CLASES if p.search(t)), "sin-motivo")
         for t in ("No es chico.", "Agregué una línea de productos", "es un cortafuegos", "El archivo ya estaba roto", "No dejo nada a medias", "El programa solo lee el archivo", "El logo es chico", "no sigue algo a medias"):
             self.assertEqual(clase_de(t), "sin-motivo", t)
@@ -412,7 +412,7 @@ class TestElige(Base):
                 self.envejecer(s)
                 self.assertEqual(self.accion(sesion=s, transcript_path=t), "")
             u = self.registro()[-1]          # el cambio era chico de verdad; «a medias» lo desmintió quien repartió, y el ayudante sí tenía las herramientas
-            self.assertEqual((u["evento"], u["motivo"], u.get("dijo", "sin-motivo")), ("reparto-en-sesion", {"chico": "chico", "sigue-a-medias": "no-comprobado", "sin-herramientas": "no-comprobado", "lo-pidio": "no-comprobado"}.get(clase, "sin-motivo"), clase), dijo)
+            self.assertEqual((u["evento"], u["motivo"], u.get("dijo", "sin-motivo")), ("reparto-en-sesion", {"chico": "chico", "sigue-a-medias": "no-comprobado", "sin-herramientas": "no-comprobado", "lo-pidio": "no-comprobado", "charlado": "no-comprobado"}.get(clase, "sin-motivo"), clase), dijo)
         self.assertNotIn("privadisimo", (self.estado / "elegidor.jsonl").read_text(encoding="utf-8"))
 
     def sesion_con(self, *turnos, modelo="claude-opus-5-6"):
@@ -526,7 +526,7 @@ class TestElige(Base):
 
     def test_lo_chico_y_lo_empezado_tambien_se_ven_y_una_charla_no(self):
         t = self.sesion_con(("P", "armá la planilla"), ("C", "Va la mitad."))
-        for i, (r, ve) in enumerate(((dice(chico=True), "Lo hace esta sesión (Claude Opus): es chico."), (dice(sigue=True), "Lo hace esta sesión (Claude Opus): sigue algo que ya estaba empezado."), (dice(trabajo=False), ""))):
+        for i, (r, ve) in enumerate(((dice(chico=True), "Lo hace esta sesión (Claude Opus): son uno o dos pasos."), (dice(sigue=True), "Lo hace esta sesión (Claude Opus): sigue algo que ya estaba empezado."), (dice(trabajo=False), ""))):
             s = "z%d" % i
             a = self.pedir_y_esperar(sesion=s, transcript_path=t, env={"FALSO_REPARTO": r}) or {}
             b = self.crudo(sesion=s, transcript_path=t) or {}
@@ -645,9 +645,9 @@ class TestRadar(Base):
     def test_datos_de_personas_se_reconocen_sin_el_modelo(self):
         for i, t in enumerate(("mandale el resumen a alguien@ejemplo.com con lo de ayer", "buscá en la planilla al 30.123.456 y corregilo", "armá la lista de sueldos del mes pasado")):
             self.pedir_y_esperar(t, sesion="p%d" % i)
-            self.assertIn("--personas", self.consultas("radar")[i], t)
+            self.assertIn("--personas", self.consultas("radar")[2 * i], t)           # por pedido son dos: con qué se hace y con qué se sigue si crece
         self.pedir_y_esperar("ordená los archivos de 2026 por tamaño y fecha", sesion="p9")
-        self.assertNotIn("--personas", self.consultas("radar")[3])
+        self.assertNotIn("--personas", self.consultas("radar")[6])
 
     @unittest.skipIf(os.name == "nt", "en Windows delegar.py no manda: siempre es Claude")
     def test_una_clave_dicha_en_la_charla_o_en_un_mensaje_corto_saca_a_la_otra_ia(self):
@@ -668,7 +668,7 @@ class TestRadar(Base):
         self.pedir_y_esperar(sesion="q1")
         self.con_otra_ia()
         self.pedir_y_esperar(sesion="q2")
-        self.assertEqual(["--sin" in x for x in self.consultas("radar")], [True, True, False], "sin aceptar, sin repo, y con las dos cosas")
+        self.assertEqual(["--sin" in x for x in self.consultas("radar")[::2]], [True, True, False], "sin aceptar, sin repo, y con las dos cosas")
 
     @unittest.skipIf(os.name == "nt", "el programa de prueba es de Mac y Linux")
     def test_abrir_un_repo_ajeno_no_ejecuta_nada_suyo(self):
@@ -885,7 +885,7 @@ class TestRadar(Base):
         for n, dicho in enumerate(("seguí con la planilla", "el dni del cliente va en la primera columna")):
             t.write_text(relleno * veces + json.dumps({"type": "user", "message": {"content": dicho}}) + "\n" + relleno * veces, encoding="utf-8")
             self.pedir_y_esperar(sesion="p%d" % n, transcript_path=str(t))
-        self.assertEqual(["--personas" in x for x in self.consultas("radar")], [False, True])
+        self.assertEqual(["--personas" in x for x in self.consultas("radar")[::2]], [False, True])
 
     def test_si_no_se_pudo_decidir_la_ia_se_dice(self):
         self.pedir_y_esperar(env={"FALSO_RADAR": "roto"})

@@ -87,7 +87,7 @@ class TestControl(unittest.TestCase):
         (self.estado / "elegidor.jsonl").write_text("".join(json.dumps(dict(f, piezas=[], fecha=hoy)) + "\n" for f in filas))
         out = self.correr("correr")
         self.assertRegex(out, r"acertó el ayudante en 1 de \d+ y la clase de trabajo en \d de \d+, por debajo del 80 %")
-        self.assertIn("De 14 trabajos nuevos de esa semana: 4 los hizo el ayudante elegido, 1 otro, 1 uno cualquiera porque no había del oficio y 5 esta sesión sin decir por qué; con motivo, 1 porque era chico, 2 porque seguía algo a medias. "
+        self.assertIn("De 14 trabajos nuevos de esa semana: 4 los hizo el ayudante elegido, 1 otro, 1 uno cualquiera porque no había del oficio y 5 esta sesión sin decir por qué; con motivo, 1 porque eran uno o dos pasos, 2 porque seguía algo a medias. "
                       "Lo elegido se usó en: ayudante 4 de 10, modelo 4 de 4, esfuerzo no medido; ayudante por debajo del 50 %. Otros 3 pedidos seguían algo ya empezado. "
                       "En 2 pedidos no se exigió el ayudante porque el reparto no contestó antes de terminar.", out)
         self.assertFalse(list((self.estado / "elegidor").glob("reparto-2*")), "no gasta el tope de las sesiones")
@@ -263,8 +263,10 @@ class TestUso(unittest.TestCase):
         import portero_control as C
         fecha = datetime.now(timezone.utc).isoformat(timespec="seconds")
         bien = {"evento": "reparto-delegado", "con_ayudante": "si", "con_modelo": "si"}
-        filas = [bien] * 3 + [dict(bien, con_modelo="no"), dict(bien, con_modelo="no-medido"), {"evento": "reparto-en-sesion", "motivo": "lo-pidio"},
-                 {"evento": "reparto-en-sesion", "motivo": "sin-motivo", "dijo": "chico"}, {"evento": "reparto-en-sesion", "motivo": "sin-motivo"},
+        filas = [dict(bien, con="haiku")] * 2 + [bien] + [dict(bien, con_modelo="no"), dict(bien, con_modelo="no-medido"), {"evento": "reparto-en-sesion", "motivo": "lo-pidio", "modelo_sesion": "opus"},
+                 {"evento": "tamano", "previsto": "chico", "motivo": "como-se-dijo"}, {"evento": "tamano", "previsto": "chico", "motivo": "se-cambio"}, {"evento": "tamano", "previsto": "sigue", "motivo": "siguio-igual"},
+                 {"evento": "tamano", "previsto": "normal", "motivo": "ya-corresponde"}, {"evento": "tamano", "previsto": "chico", "motivo": "cortado"}, {"evento": "tamano", "previsto": "chico", "motivo": "raro"},
+                 {"evento": "reparto-en-sesion", "motivo": "sin-motivo", "dijo": "chico", "modelo_sesion": "opus"}, {"evento": "reparto-en-sesion", "motivo": "sin-motivo"},
                  {"evento": "reparto-en-sesion", "motivo": "no-comprobado", "dijo": "sigue-a-medias"}, {"evento": "reparto", "ruteo": "texto raro/x/y", "sin_otras": ["texto raro"]},
                  {"evento": "reparto", "motivo": "chico"}, {"evento": "reparto", "motivo": "charla"}, {"evento": "reparto", "ruteo": "Claude Code/opus/high", "sin_otras": ["charla-muy-larga"]}]
         filas = [dict(x, fecha=fecha, medida=2) for x in filas] + [{"evento": "reparto-en-sesion", "motivo": "", "fecha": fecha}, {"evento": "reparto", "motivo": "chico", "fecha": fecha},
@@ -277,7 +279,8 @@ class TestUso(unittest.TestCase):
             semana = C.trabajos_reales("2026-01-01")
         self.assertNotIn("texto raro", out)
         self.assertEqual(semana["modelo"], [3, 4], "una excepción válida no cuenta en contra; lo no medido, tampoco")
-        for si in ("De 11 trabajos", "- 4 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 es chico, 1 así lo dice el pedido",
+        for si in ("De 11 trabajos", "- 4 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 son uno o dos pasos, 1 así lo dice el pedido", "Modelo elegido: Opus 1.", "Modelo con que se hizo: sin dato 7, Haiku 2, Opus 2.",
+                   "De 4 que empezaron como algo chico o seguir algo empezado, 2 resultaron más grandes: 1 siguieron con otro ayudante o modelo, 1 los siguió el mismo, sin decir que faltara algo.",
                    "- 2 los hizo la sesión sin una razón válida", "- 1 los hizo la sesión y no se pudo comprobar si correspondía", "- 1 salieron con otro", "- 1 salieron, pero no se sabe", "charla-muy-larga 1", "Aparte, 2 trabajos"):
             self.assertIn(si, out)
 
