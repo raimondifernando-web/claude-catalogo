@@ -30,6 +30,7 @@ import time
 import portero as P
 import portero_elegir as E
 import portero_freno as F
+import portero_marcha as M
 import portero_suelta as S
 import portero_tamano as TAM
 
@@ -351,18 +352,18 @@ def entender(texto):
         return None
 
 
-def repartir(pedido, cwd="", transcript="", con_ruteo=False, tope=TOPE, cuenta=CUENTA, privado=(False, False)):
-    """`privado`: (toca claves, hay datos de personas), lo que ya se sabe por el mensaje entero. {"ok", "motivo", "ms", "trabajo", "chico", "ayudante", "glosa", "fila", "ruteo"}. Nunca levanta un error."""
+def repartir(pedido, cwd="", transcript="", con_ruteo=False, tope=TOPE, cuenta=CUENTA, privado=(False, False), marcha=None):
+    """`marcha`: dónde empezó el último trabajo nuevo (portero_marcha). `privado`: (toca claves, hay datos de personas), lo que ya se sabe por el mensaje entero. {"ok", "motivo", "ms", "trabajo", "chico", "ayudante", "glosa", "fila", "ruteo"}. Nunca levanta un error."""
     t0 = time.time()
     try:
-        r = _repartir(pedido, cwd, transcript, con_ruteo, t0 + tope, cuenta, privado)
+        r = _repartir(pedido, cwd, transcript, con_ruteo, t0 + tope, cuenta, privado, marcha)
     except Exception as e:
         P.log_error("reparto: %s" % P.donde(e))
         r = {"ok": False, "motivo": "error"}
     return dict(r, ms=int((time.time() - t0) * 1000))
 
 
-def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
+def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado, marcha=None):
     globales = E.piezas_instaladas()
     if not globales:
         return {"ok": False, "motivo": "sin-mapa"}
@@ -375,6 +376,13 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
         partes.append("Ayudantes propios de esta carpeta (también valen):\n" + "\n".join("%s — %s%s" % (n, x, _marca_no(fichas.get(n))) for n, x in propios.items()))
     if charla:
         partes.append("Charla previa:\n" + "\n".join("%s: %s" % c for c in charla))
+    hizo = None
+    if marcha and charla:
+        try:                             # si no se puede contar, se elige como antes
+            hizo = M.mirar(transcript, marcha)
+            partes += [x for x in (M.dato(hizo),) if x]
+        except Exception as e:
+            P.log_error("marcha: %s" % P.donde(e))
     partes.append("Pedido nuevo: " + pedido[:E.MAX_PEDIDO])
     instruccion = INSTRUCCION % ("\n".join("%s — %s%s" % (n, x, _marca_no(fichas.get(n))) for n, x in instalados.items()) or "(ninguno)")
     for vuelta in (1, 2):
@@ -384,10 +392,14 @@ def _repartir(pedido, cwd, transcript, con_ruteo, fin, cuenta, privado):
     d = entender(texto) if texto is not None else None
     if d is None:
         return {"ok": False, "motivo": motivo or "respuesta-rara"}
+    # la persona aceptó algo que Claude solo había propuesto, planeado o preguntado: no hay nada empezado que seguir, diga lo que diga el que elige
+    corregido = bool(d["trabajo"] and d["sigue"] and marcha and marcha.get("acepta") and M.empezado(hizo, marcha.get("fila"), d["fila"]) is False)
+    d["sigue"] = d["sigue"] and not corregido
     # chico: se lo queda la sesión, son uno o dos pasos o hace falta la charla. simple: también es chico, pero lo puede hacer otro más barato
     d["simple"] = d["chico"] and not d["aca"]
     out = {"ok": True, "motivo": "", "trabajo": d["trabajo"], "chico": d["chico"] and d["aca"], "simple": d["simple"], "fila": d["fila"], "ayudante": "", "glosa": "", "ruteo": None, "edita": d["edita"], "personas": False,
            "necesita": d["necesita"], "declara": d["declara"], "a_medias": bool(d["trabajo"] and d["sigue"] and any(q == "Claude" for q, _ in charla))}         # sin nada hecho antes no hay qué seguir
+    out.update({"corregido": True} if corregido else {})
     if not d["trabajo"]:
         return out
     todos, puede = dict(instalados, **propios), ""
@@ -552,28 +564,30 @@ def sacar(sesion):
 def anotar(datos, sesion, evento, d=None, motivo="", **mas):
     r = (d or {}).get("ruteo") or {}
     F.anotar(sesion, datos, evento, motivo=motivo, ms=(d or {}).get("ms"), quien=(d or {}).get("ayudante") or "", fila=(d or {}).get("fila") or "",
-             ruteo="%s/%s/%s" % (r["ia"], r["modelo"], r["esfuerzo"]) if r else "", sin_otras=(d or {}).get("sin_otras") or [], medida=2, **mas)      # medida 2: trae modelo de la sesión y motivos comprobados
+             ruteo="%s/%s/%s" % (r["ia"], r["modelo"], r["esfuerzo"]) if r else "", sin_otras=(d or {}).get("sin_otras") or [], corregido=(d or {}).get("corregido") is True, medida=2, **mas)      # medida 2: trae modelo de la sesión y motivos comprobados
 
 
-def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frenado=0, con_candado=False, vuelta=0):
+def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frenado=0, con_candado=False, vuelta=0, marcha=None):
     """Sale suelto y contesta en el archivo de la sesión. Devuelve la marca del pedido, para no confundirlo con otro."""
     F.limpiar()
     marca, turno = "%d-%d" % (os.getpid(), time.time_ns()), S.tomar_turno()
+    dudo = bool(frenado) and (leer(sesion) or {}).get("dudo") is True          # es el mismo pedido: lo ya preguntado cuenta
     with contextlib.suppress(OSError):
         os.unlink(_ruta(sesion)[:-5] + ".pide")          # es otro pedido
+    _soltar_lo_quedado(sesion)
     if turno is None:                    # el servicio viene fallando y no hay lugar: es una caída más, que se ve y se vuelve a intentar
         with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
-            _guardar(sesion, {"estado": "caido", "motivo": "cola", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo})
+            _guardar(sesion, {"estado": "caido", "motivo": "cola", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo, "marcha": marcha, "dudo": dudo})
         return marca
     try:
         with contextlib.nullcontext() if con_candado else F.candado("reparto-" + sesion):
-            _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time()}, **({"frenado": frenado} if frenado else {}), **({"vuelta": vuelta} if vuelta else {})))
+            _guardar(sesion, dict({"estado": "en-curso", "marca": marca, "ts": time.time(), "marcha": marcha}, **({"frenado": frenado, "dudo": dudo} if frenado else {}), **({"vuelta": vuelta} if vuelta else {})))
     except OSError:
         S.dejar_turno(turno)
         raise
     aparte = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
     entrada = json.dumps({"pedido": pedido[:E.MAX_PEDIDO], "cwd": str(datos.get("cwd") or ""), "transcript": str(datos.get("transcript_path") or ""),
-                          "sesion": sesion, "marca": marca, "turno": turno, "con_ruteo": con_ruteo, "privado": privado})
+                          "sesion": sesion, "marca": marca, "turno": turno, "con_ruteo": con_ruteo, "privado": privado, "marcha": marcha})
     try:
         p = subprocess.Popen([sys.executable, os.path.abspath(__file__)], cwd=os.path.dirname(os.path.abspath(__file__)), stdin=subprocess.PIPE,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **aparte)
@@ -584,7 +598,7 @@ def lanzar(datos, sesion, pedido, con_ruteo=False, privado=(False, False), frena
         P.log_error("reparto: %s" % P.donde(e))
         S.dejar_turno(turno)
         with contextlib.suppress(OSError):          # no salió: queda como una caída más, que se ve y se vuelve a intentar
-            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo})
+            _guardar(sesion, {"estado": "caido", "motivo": "error", "marca": marca, "ts": time.time(), "vuelta": vuelta, "frenado": frenado, "con_ruteo": con_ruteo, "marcha": marcha, "dudo": dudo})
     return marca
 
 
@@ -596,12 +610,15 @@ def suelto():
     if hasattr(os, "nice"):
         os.nice(5)                       # la elección de la skill, que sí se espera, va primero
     d = json.loads(sys.stdin.buffer.read(200_000).decode("utf-8"))
-    r = repartir(d["pedido"], d["cwd"], d["transcript"], d["con_ruteo"], privado=d["privado"])        # nunca levanta un error
+    r = repartir(d["pedido"], d["cwd"], d["transcript"], d["con_ruteo"], privado=d["privado"], marcha=d.get("marcha"))        # nunca levanta un error
     S.dejar_turno(d.get("turno"))
     with F.candado("reparto-" + d["sesion"], espera=5.0) as mio:
         antes = leer(d["sesion"]) if mio else None
-        if antes and antes.get("marca") == d["marca"]:
-            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0, vuelta=antes.get("vuelta") or 0, insistio=1 if antes.get("frenado") else 0,       # se volvió a elegir por el mismo pedido: ya se frenó, no se insiste
+        if antes and antes.get("marca") == d["marca"]:           # si ya hay otro pedido, esto llegó tarde y no cambia nada
+            if r["ok"] and r["trabajo"] and not r["a_medias"] and not r["chico"]:          # algo chico en el medio no corta lo que se venía haciendo
+                with contextlib.suppress(OSError):
+                    M.empieza(d["sesion"], d.get("marcha"), r["fila"])
+            _guardar(d["sesion"], dict(r, estado="listo" if r["ok"] else "caido", marca=d["marca"], marcha=d.get("marcha"), ts=antes["ts"], con_ruteo=d["con_ruteo"], frenado=antes.get("frenado") or 0, vuelta=antes.get("vuelta") or 0, insistio=1 if antes.get("frenado") else 0, dudo=antes.get("dudo") is True,       # se volvió a elegir por el mismo pedido: ya se frenó, no se insiste
                                        pregunto=antes.get("pregunto") or 0))
 
 
@@ -729,7 +746,7 @@ def al_mensaje(datos, sesion, pedido):
         antes = leer(sesion) or {}
         frenado = _cerrar_cuenta(datos, sesion, otro_pedido=True)     # hasta acá llegó lo anterior. Si Claude había preguntado, esto es la respuesta: lo ya frenado cuenta
         return lanzar(datos, sesion, pedido, bool(CON_RUTEO.search(entero)), (largo or con_claves(entero), largo or bool(TOCA_PERSONAS.search(entero))),
-                      (antes.get("frenado") or 0 if antes.get("pregunto") else 0) or frenado)          # le contesta a Claude: por el mismo pedido no se frena de nuevo
+                      (antes.get("frenado") or 0 if antes.get("pregunto") else 0) or frenado, marcha=M.ahora(datos, sesion, entero))          # le contesta a Claude: por el mismo pedido no se frena de nuevo
     except Exception as e:
         P.log_error("reparto: %s" % P.donde(e))
 
@@ -808,6 +825,8 @@ def _presentar(datos, sesion, d):
                **dict(zip(("modelo_sesion", "esfuerzo_sesion"), de_la_sesion(datos))))
         if d.get("trabajo") and not texto and (d.get("a_medias") or d.get("chico")) and not d.get("con_ruteo") and not d.get("insistio"):       # ya se frenó por este pedido
             TAM.empieza_la_sesion(datos, sesion, d, "sigue" if d.get("a_medias") else "chico")
+        if d.get("trabajo") and (d.get("a_medias") or d.get("chico")):
+            _quedo(sesion, "sigue" if d.get("a_medias") else "chico", (d.get("crece") or {}).get("ruteo"))
         F.recordar(sesion, fila=(d.get("fila") or "otra") if d.get("trabajo") else "")
     if not texto or d.get("con_ruteo"):
         sacar(sesion)                    # nada que exigir
@@ -873,7 +892,7 @@ def _soltar_ayudantes(datos, sesion, motivo, cuales=None):
 def tras_confirmar(sesion, texto="", datos=None):
     """Un «dale»: si lo anterior era un plan o una búsqueda, lo que viene es otro trabajo y se reparte de nuevo cuando empiece.
     Un mensaje corto que agrega algo («clave: …», «el de enero») cambia el pedido: lo que estaba decidido se vuelve a decidir con la charla."""
-    d = leer(sesion)
+    d, marcha = leer(sesion), M.ahora(datos, sesion, texto)
     if texto and not P.es_confirmacion(texto):
         with contextlib.suppress(OSError):
             os.unlink(_ruta(sesion)[:-5] + ".pide")      # ya no es el mismo pedido
@@ -881,10 +900,11 @@ def tras_confirmar(sesion, texto="", datos=None):
     if d and texto and not P.es_confirmacion(texto) and (d.get("pregunto") or not P.es_charla(texto) or con_claves(texto) or TOCA_PERSONAS.search(texto)):
         frenado = _cerrar_cuenta(datos or {}, sesion, otro_pedido=True, mismo=True)
         with F.candado("reparto-" + sesion):
-            return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or frenado})
-    if not d and P.leer_estado(sesion)["fila"] in ("",) + PREVIAS:
+            return _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "frenado": d.get("frenado") or frenado, "dudo": d.get("dudo") is True, "marcha": marcha})
+    fila = P.leer_estado(sesion)["fila"]
+    if not d and (fila in ("",) + PREVIAS or (marcha and marcha["acepta"] and M.empezado(M.mirar(str((datos or {}).get("transcript_path") or ""), marcha), marcha["fila"], fila) is False)):
         _cerrar_cuenta(datos or {}, sesion, otro_pedido=True)         # empieza otro trabajo: lo que se contaba era del anterior
-        _guardar(sesion, {"estado": "por-elegir", "ts": time.time()})
+        _guardar(sesion, {"estado": "por-elegir", "ts": time.time(), "marcha": marcha})
 
 
 # ---------------------------------------------------------------- antes de una acción
@@ -991,16 +1011,42 @@ def _salio(datos, sesion, d, como, nombre, tipo, ti, motivo):
         TAM.sale_un_ayudante(sesion, d, tipo)
 
 
+def _quedo(sesion, clase, ruteo):
+    """Se lo queda la sesión: si en este mismo pedido abre otra sesión, se sabe con qué comparar. No termina en .json: así no hace trabajar al freno en cada acción."""
+    with contextlib.suppress(OSError):
+        P.escribir_atomico(_ruta(sesion)[:-5] + ".quedo", json.dumps({"clase": clase, "ruteo": ruteo or None}))
+
+
+def _soltar_lo_quedado(sesion):
+    with contextlib.suppress(OSError):
+        os.unlink(_ruta(sesion)[:-5] + ".quedo")
+
+
+def _salio_despues(datos, sesion, ti):
+    """La sesión había empezado (preparar la copia ya cuenta) y después abrió otra sesión: se anota una vez, para que no figure como hecho acá. No se sabe si le pasó este trabajo entero: `uso` lo dice así."""
+    try:
+        q = P.leer_json(_ruta(sesion)[:-5] + ".quedo")
+        clase, r = q["clase"], q.get("ruteo") if valido(q.get("ruteo")) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+    _soltar_lo_quedado(sesion)
+    if clase in ("nuevo", "sigue", "chico"):
+        d = {"ruteo": r}
+        anotar(datos, sesion, "reparto-despues", d, "sesion", clase=clase, con=con_que_salio("sesion", "", ti), **cumplio(d, "sesion", "", ti))
+
+
 def antes(datos, sesion, nombre, ti):
     """Antes de mirar la skill. True si hay algo del reparto que atender con esta acción. Si recién ahora hay que elegir, sale la consulta."""
     d = leer(sesion)
+    if not d and delega(nombre, ti) == "sesion":
+        _salio_despues(datos, sesion, ti)
     if not d or not (delega(nombre, ti) or F.es_trabajo(nombre, ti)):
         return False
     if d["estado"] == "por-elegir":
         with F.candado("reparto-" + sesion) as mio:
             if mio and (leer(sesion) or {}).get("estado") == "por-elegir":
                 lanzar(datos, sesion, CONFIRMO,
-                       frenado=d.get("frenado") or 0, con_candado=True, vuelta=1)
+                       frenado=d.get("frenado") or 0, con_candado=True, vuelta=1, marcha=M.limpia(d.get("marcha")))
     elif d["estado"] == "caido" and not d.get("vuelta"):
         _otra_vez(datos, sesion, d)
     return True
@@ -1012,7 +1058,7 @@ def _otra_vez(datos, sesion, d):
     dichos = [t for q, t in E.leer_charla(ruta, False, True, E.VENTANA_JUEZ)[0] if q == "Persona"] if ruta else []
     with F.candado("reparto-" + sesion) as mio:
         if dichos and mio and (leer(sesion) or {}).get("estado") == "caido":
-            lanzar(datos, sesion, dichos[-1], bool(d.get("con_ruteo")), (True, True), d.get("frenado") or 0, True, 1)      # sin el mensaje entero a la vista, cuenta como privado
+            lanzar(datos, sesion, dichos[-1], bool(d.get("con_ruteo")), (True, True), d.get("frenado") or 0, True, 1, M.limpia(d.get("marcha")))      # sin el mensaje entero a la vista, cuenta como privado
 
 
 def despues(datos, sesion, nombre, ti, inicio, frenada):
@@ -1076,14 +1122,16 @@ def despues(datos, sesion, nombre, ti, inicio, frenada):
                     _salio(datos, sesion, d, como, nombre, tipo, ti, "generico")
                 else:
                     dijo, toca = por_que_no(datos), _le_toca(d, datos, yo)
-                    vale = True if toca else _es_cierto(dijo, d, nombre, ti, str(datos.get("cwd") or ""))
+                    vale = True if toca else _es_cierto(dijo, d, nombre, ti, str(datos.get("cwd") or ""), datos, yo)
                     if dijo == "sin-motivo" and not os.path.isfile(str(datos.get("transcript_path") or "")):
                         vale = None      # sin la charla no se sabe si dijo algo
-                    if vale is False and not d.get("insistio"):           # el segundo y último: solo si se sabe que la razón no vale
-                        _guardar(sesion, dict(d, frenado=time.time(), insistio=1))
+                    if d.get("dudo") is True and vale is False:
+                        vale = None      # ya había dado una que no se pudo comprobar: ni callarse ni sumar otra la vuelve falsa
+                    if vale in (False, "duda") and not d.get("insistio"):           # el segundo y último: se sabe que la razón no vale, o falta que diga qué está siguiendo
+                        _guardar(sesion, dict(d, frenado=time.time(), insistio=1, dudo=vale == "duda"))
                         anotar(datos, sesion, "reparto-freno", d, "insistio", dijo=dijo if dijo != "sin-motivo" else "")
-                        return F.negar("Último aviso por este pedido: %s. Le toca a %s. %s" % (POR_QUE_NO_VALE.get(dijo, "no dijiste ninguna razón para quedártelo"), _elegido(d), texto))
-                    _en_sesion(datos, sesion, d, toca or (dijo if vale else "sin-motivo" if vale is False else "no-comprobado"), dijo, yo)
+                        return F.negar("Último aviso por este pedido: %s. Le toca a %s. %s" % ((POR_QUE_SE_DUDA if vale == "duda" else POR_QUE_NO_VALE).get(dijo, "no dijiste ninguna razón para quedártelo"), _elegido(d), texto))
+                    _en_sesion(datos, sesion, d, toca or (dijo if vale is True else "sin-motivo" if vale is False else "no-comprobado"), dijo, yo)
                 if nuevo:
                     F.salida("PreToolUse", texto)            # se frenó por lo mismo antes de que la persona contestara: esta vez va como dato
             return frenada
@@ -1225,11 +1273,14 @@ def _primero_y_ultimo(ruta):
     return next(dichos(principio), ""), (list(dichos(cola)) or [""])[-1]
 
 
-POR_QUE_NO_VALE = {"chico": "lo que estás por escribir pasa las 20 líneas o los 2.000 caracteres, así que no son uno o dos pasos", "sin-herramientas": "el que corresponde sí tiene las herramientas para esto"}
+POR_QUE_NO_VALE = {"chico": "lo que estás por escribir pasa las 20 líneas o los 2.000 caracteres, así que no son uno o dos pasos", "sin-herramientas": "el que corresponde sí tiene las herramientas para esto",
+                   "sigue-a-medias": "en la charla no hay nada empezado de este trabajo", "charlado": "antes de este pedido no se charló nada"}
+POR_QUE_SE_DUDA = {"sigue-a-medias": "en la charla no se ve que esto ya estuviera empezado. Decí en una frase qué estás siguiendo, o delegalo",
+                   "charlado": "no se ve qué de lo charlado hace falta. Decilo en una frase, o copialo en el encargo y delegalo"}
 
 
-def _es_cierto(dijo, d, nombre, ti, cwd=""):
-    """Lo que la sesión dio como razón, ¿se sostiene con lo que se ve? True, False, o None si no se puede saber."""
+def _es_cierto(dijo, d, nombre, ti, cwd="", datos=None, yo=("", "")):
+    """Lo que la sesión dio como razón, ¿se sostiene con lo que se ve? True, False, «duda» si la charla se leyó y no alcanza para saberlo, o None si no se puede saber."""
     if dijo == "sin-herramientas":
         if not d.get("ayudante"):
             return None if (d.get("ruteo") or {}).get("ia") in OTRAS else False        # uno general de Claude las tiene todas; de otra IA no se sabe
@@ -1237,7 +1288,12 @@ def _es_cierto(dijo, d, nombre, ti, cwd=""):
     if dijo == "chico":
         partes = [str(ti.get(k) or "") for k in ("old_string", "new_string", "content", "new_source")]
         return max(len(x.splitlines()) for x in partes) <= 20 and max(map(len, partes)) <= 2000 if nombre in ("Edit", "Write", "NotebookEdit") else None
-    if dijo in ("sigue-a-medias", "lo-pidio", "charlado"):       # quien repartió dijo que era nuevo, y a veces se equivoca; y la persona lo puede haber pedido con otras palabras
+    if dijo in ("sigue-a-medias", "charlado"):       # quien repartió dijo que era nuevo, y a veces se equivoca: decide la charla. Si es algo chico, o ya corre con ese modelo, no vale otro freno
+        r, ruta = d.get("ruteo") or {}, str((datos or {}).get("transcript_path") or "")
+        if d.get("simple") or not r or not yo[0] or (r["ia"] == "Claude Code" and r["modelo"] == yo[0]):
+            return None
+        return M.respalda(dijo, ruta, d.get("marcha"), nombre, ti, _primero_y_ultimo(ruta)[1])
+    if dijo == "lo-pidio":               # la persona lo puede haber pedido con otras palabras
         return None
     return None if d.get("duda") or d.get("sin_ficha") or not d.get("ruteo") else False          # sin razón dicha; con un elegido que quizás no pueda, no se insiste
 
@@ -1246,6 +1302,7 @@ def _en_sesion(datos, sesion, d, motivo, dijo, yo):
     """Se lo queda la sesión: se anota con qué modelo y por qué, y la persona lo ve. Siempre sigue."""
     sacar(sesion)
     anotar(datos, sesion, "reparto-en-sesion", d, motivo, dijo=dijo if dijo != "sin-motivo" else "", modelo_sesion=yo[0], esfuerzo_sesion=yo[1], **cumplio(d, "", "", {}, yo))
+    _quedo(sesion, "nuevo", d.get("ruteo"))
     F.salida("PreToolUse", aviso="Lo hace %s: %s." % (_la_sesion(yo), PORQUE[motivo]) if motivo in PORQUE else "Lo hace %s%s. Lo elegido era %s." % (
         _la_sesion(yo), " sin una razón válida" if motivo == "sin-motivo" else " y dio una razón que no se pudo comprobar" if dijo != "sin-motivo" else ": no se pudo comprobar si correspondía", _elegido(d)))
     if dijo in ("chico", "charlado", "sigue-a-medias") and motivo != "sin-motivo" and not d.get("insistio"):       # se le creyó: que se vea si era cierto
