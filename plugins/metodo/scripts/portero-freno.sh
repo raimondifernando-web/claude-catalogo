@@ -8,7 +8,9 @@ SALA="${PORTERO_ESTADO:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/portero}/pendi
 [ -d "$SALA" ] || exit 0
 shopt -s nullglob
 HAY=("$SALA"/*.json)
-[ "${#HAY[@]}" -eq 0 ] && exit 0
+QUEDO=("$SALA"/*.quedo)      # la sesión se quedó un trabajo; solo importa si después abre otra sesión
+[ -n "${1:-}" ] && QUEDO=()
+[ "$((${#HAY[@]} + ${#QUEDO[@]}))" -eq 0 ] && exit 0
 if [ "${1:-}" = guia ]; then        # tras cada lectura: solo importa si alguna pieza quedó en «leé su guía»
   CON=()
   for f in "${HAY[@]}"; do { DENTRO=$(<"$f"); } 2>/dev/null; case "$DENTRO" in *'"ruta"'*) CON+=("$f") ;; esac; done
@@ -17,6 +19,8 @@ if [ "${1:-}" = guia ]; then        # tras cada lectura: solo importa si alguna 
 fi
 ENTRADA=$(cat)
 if [ "${1:-}" = delegar ]; then case "$ENTRADA" in *delegar.py*) ;; *) exit 0 ;; esac; fi        # tras un comando: solo importa si mandó el trabajo a otra IA
+[ "${#QUEDO[@]}" -gt 0 ] && case "$ENTRADA" in *'__start_session"'*|*'__hand_off_to_session"'*) HAY+=("${QUEDO[@]}") ;; esac
+[ "${#HAY[@]}" -eq 0 ] && exit 0
 MIA=
 for f in "${HAY[@]}"; do
   n="${f##*/}"; n="${n%.json}"; n="${n%%--*}"

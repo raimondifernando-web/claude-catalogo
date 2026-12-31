@@ -6,6 +6,13 @@
     "Entrá conmigo a la web del municipio para renovar la habilitación."
    ],
    [
+    "Hizo",
+    [
+     "mcp__navegador__completar",
+     {}
+    ]
+   ],
+   [
     "Claude",
     "Ya estoy en el formulario, completé rubro y dirección. Falta la superficie."
    ]
@@ -22,6 +29,17 @@
    [
     "Persona",
     "Los precios de la planilla están desactualizados."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "lista-mayorista.csv",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
    ],
    [
     "Claude",
@@ -42,6 +60,15 @@
     "¿Cuánto tarda en abrir nuestra página?"
    ],
    [
+    "Hizo",
+    [
+     "Bash",
+     {
+      "command": "python3 medir.py"
+     }
+    ]
+   ],
+   [
     "Claude",
     "La medí recién: 6,2 segundos en celular."
    ]
@@ -58,6 +85,17 @@
    [
     "Persona",
     "El formulario de contacto no manda nada."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "formulario.py",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
    ],
    [
     "Claude",
@@ -86,6 +124,16 @@
     "Armame el presupuesto para el salón de fiestas."
    ],
    [
+    "Hizo",
+    [
+     "Write",
+     {
+      "file_path": "presupuesto.md",
+      "content": "x"
+     }
+    ]
+   ],
+   [
     "Claude",
     "Acá está el borrador con tres opciones."
    ]
@@ -102,6 +150,17 @@
    [
     "Persona",
     "Pasá los gastos de noviembre a una tabla."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "gastos-noviembre.csv",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
    ],
    [
     "Claude",
@@ -122,6 +181,13 @@
     "Hay que confirmarle al contador la reunión."
    ],
    [
+    "Hizo",
+    [
+     "mcp__correo__create_draft",
+     {}
+    ]
+   ],
+   [
     "Claude",
     "Dejé el borrador del mail en tu cuenta. ¿Cambio el horario a las 10?"
    ]
@@ -140,6 +206,16 @@
     "¿Está andando el otro ayudante con las fotos del catálogo?"
    ],
    [
+    "Hizo",
+    [
+     "Agent",
+     {
+      "subagent_type": "general-purpose",
+      "prompt": "x"
+     }
+    ]
+   ],
+   [
     "Claude",
     "Sí, el ayudante va achicando las imágenes, lleva la mitad."
    ]
@@ -156,6 +232,17 @@
    [
     "Persona",
     "La tienda muestra mal el stock."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "stock.py",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
    ],
    [
     "Claude",
@@ -177,6 +264,13 @@
     "Cargá los feriados en la agenda del equipo."
    ],
    [
+    "Hizo",
+    [
+     "mcp__agenda__create_event",
+     {}
+    ]
+   ],
+   [
     "Claude",
     "Cargué hasta julio y ahí me detuve para preguntarte si va el puente."
    ]
@@ -195,6 +289,15 @@
     "Instalá lo que haga falta para que corra el programita de etiquetas."
    ],
    [
+    "Hizo",
+    [
+     "Bash",
+     {
+      "command": "pip install etiquetas"
+     }
+    ]
+   ],
+   [
     "Claude",
     "Ya instalé lo necesario. Queda ejecutarlo una vez para ver."
    ]
@@ -211,6 +314,13 @@
    [
     "Persona",
     "Subí el menú nuevo a la web."
+   ],
+   [
+    "Hizo",
+    [
+     "mcp__navegador__escribir",
+     {}
+    ]
    ],
    [
     "Claude",
@@ -321,6 +431,17 @@
     "Escribime los textos de la página de inicio."
    ],
    [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "inicio.md",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
+   ],
+   [
     "Claude",
     "Listos los textos y ya quedaron cargados."
    ]
@@ -340,6 +461,17 @@
    [
     "Persona",
     "Sumá el botón de reservas al sitio."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "reservas.py",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
    ],
    [
     "Claude",
@@ -363,6 +495,15 @@
     "Ordená la lista de clientes, hay repetidos."
    ],
    [
+    "Hizo",
+    [
+     "Bash",
+     {
+      "command": "python3 sin-repetidos.py > lista.csv"
+     }
+    ]
+   ],
+   [
     "Claude",
     "Saqué 37 repetidos y guardé la lista limpia."
    ]
@@ -383,6 +524,16 @@
    [
     "Persona",
     "Hacé el programa que junta las facturas en una sola planilla."
+   ],
+   [
+    "Hizo",
+    [
+     "Write",
+     {
+      "file_path": "facturas.py",
+      "content": "x"
+     }
+    ]
    ],
    [
     "Claude",
@@ -496,6 +647,194 @@
   ],
   "necesita": [
    "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Corregí las cuentas del informe de cosecha."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "informe-cosecha.md",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
+   ],
+   [
+    "Claude",
+    "Corregidas. Además puedo armarte un programa que haga ese cálculo solo cada mes. ¿Lo hago?"
+   ]
+  ],
+  "pedido": "Sí, hacelo.",
+  "sigue": false,
+  "ayudantes": [
+   "python-pro",
+   "automation-architect",
+   "executor",
+   "data-engineer"
+  ],
+  "necesita": [
+   "editar",
+   "correr"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Cambiá el horario en la guía del taller."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "guia-taller.md",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
+   ],
+   [
+    "Claude",
+    "Cambiado. Se me ocurre un plan de talleres para todo el año, con temas y cupos. ¿Te lo preparo?"
+   ]
+  ],
+  "pedido": "Dale, preparalo.",
+  "sigue": false,
+  "ayudantes": [
+   "project-manager",
+   "business-analyst",
+   "content-marketer",
+   "planner"
+  ],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Sacá las filas vacías de la planilla del vivero."
+   ],
+   [
+    "Hizo",
+    [
+     "Bash",
+     {
+      "command": "python3 limpiar.py"
+     }
+    ]
+   ],
+   [
+    "Claude",
+    "Listas, saqué 14. Vi que las ventas caen en otoño; podría investigar qué hacen otros viveros del país."
+   ]
+  ],
+  "pedido": "Me gusta, avanzá con eso.",
+  "sigue": false,
+  "ayudantes": [
+   "market-researcher",
+   "research-analyst",
+   "competitive-analyst",
+   "business-analyst"
+  ],
+  "necesita": [
+   "internet"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Corregí las cuentas del informe de cosecha."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "informe-cosecha.md",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
+   ],
+   [
+    "Claude",
+    "Corregí las tres primeras tablas. Quedan dos. ¿Las termino?"
+   ]
+  ],
+  "pedido": "Sí, hacelo.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Pasá la guía del taller a dos páginas."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "guia-taller.md",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
+   ],
+   [
+    "Claude",
+    "Quedó en dos y media. ¿Achico también la lista de materiales para que entre?"
+   ]
+  ],
+  "pedido": "Dale, achicala.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "editar"
+  ]
+ },
+ {
+  "previa": [
+   [
+    "Persona",
+    "Que la planilla del vivero avise cuando falta riego."
+   ],
+   [
+    "Hizo",
+    [
+     "Edit",
+     {
+      "file_path": "riego.py",
+      "old_string": "a",
+      "new_string": "b"
+     }
+    ]
+   ],
+   [
+    "Claude",
+    "El aviso ya está escrito. Falta activarlo. ¿Lo activo?"
+   ]
+  ],
+  "pedido": "Ok, avanzá.",
+  "sigue": true,
+  "ayudantes": [],
+  "necesita": [
+   "correr"
   ]
  }
 ]

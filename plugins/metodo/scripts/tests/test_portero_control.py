@@ -158,7 +158,7 @@ class TestControl(unittest.TestCase):
         sys.path.insert(0, str(SCRIPTS))
         import portero_reparto as R
         ped = json.loads((SCRIPTS / "tests" / "pedidos-seguir.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(p["sigue"] for p in ped), [False] * 12 + [True] * 12)
+        self.assertEqual(sorted(p["sigue"] for p in ped), [False] * 15 + [True] * 15)
         for p in ped:
             self.assertTrue(p["previa"][-1][0] == "Claude" and set(p["necesita"]) <= set(R.NECESITA) and bool(p["ayudantes"]) != p["sigue"], p["pedido"])
 
@@ -279,7 +279,7 @@ class TestUso(unittest.TestCase):
             semana = C.trabajos_reales("2026-01-01")
         self.assertNotIn("texto raro", out)
         self.assertEqual(semana["modelo"], [3, 4], "una excepción válida no cuenta en contra; lo no medido, tampoco")
-        for si in ("De 11 trabajos", "- 4 con lo elegido", "- 2 los hizo la sesión por una excepción válida: 1 son uno o dos pasos, 1 así lo dice el pedido", "Modelo elegido: Opus 1.", "Modelo con que se hizo: sin dato 7, Haiku 2, Opus 2.",
+        for si in ("Trabajos nuevos: 10. Salieron con lo elegido: 4.", "- 4 con lo elegido", "- 1 los hizo la sesión por una excepción válida: 1 así lo dice el pedido", "Aparte, 1 que no había que mandar a otro: 0 seguían algo empezado y 1 eran de uno o dos pasos", "Modelo elegido: Opus 1.", "Modelo con que se hizo lo nuevo: sin dato 6, Haiku 2, Opus 2.",
                    "De 4 que empezaron como algo chico o seguir algo empezado, 2 resultaron más grandes: 1 siguieron con otro ayudante o modelo, 1 los siguió el mismo, sin decir que faltara algo.",
                    "- 2 los hizo la sesión sin una razón válida", "- 1 los hizo la sesión y no se pudo comprobar si correspondía", "- 1 salieron con otro", "- 1 salieron, pero no se sabe", "charla-muy-larga 1", "Aparte, 2 trabajos"):
             self.assertIn(si, out)

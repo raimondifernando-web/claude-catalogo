@@ -1,5 +1,13 @@
 # metodo — qué cambia para vos
 
+## 0.99.12 — 2026-12-31
+**Un «sí, hacelo» a algo que Claude solo había propuesto ahora cuenta como trabajo nuevo, y sale con el ayudante y el modelo elegidos.** Llega solo con el paquete.
+- **Antes** se tomaba como «seguir lo que ya estaba empezado» y se lo quedaba la sesión. Ahora se mira la charla: si aceptás y Claude no había cambiado ni corrido nada para ese trabajo, es nuevo. Lo que solo leyó, planeó o le frenaron no cuenta como empezado. Contestar un dato o pedir que termine algo sigue igual.
+- **«Sigue algo a medias» y «depende de lo charlado» ya no alcanzan con decirlo.** Si el trabajo es nuevo, no es chico y le toca otro modelo, se comprueba en la charla. Si no se sostiene, hay un segundo aviso y es el último: después sigue, y en pantalla queda «sin una razón válida».
+- **`uso` se lee mejor:** primero los trabajos nuevos y cuántos salieron con lo elegido; aparte, lo que seguía algo empezado y lo de uno o dos pasos. También cuenta lo que se pasó a otra sesión después de empezar.
+- **Qué guarda:** en qué punto de la charla empezó el último trabajo y de qué clase era. Nunca lo que escribiste ni nombres de archivos.
+- **Qué falta:** si Claude ya venía trabajando, termina con una propuesta nueva y le contestás solo «sí», no siempre se distingue. A quien elige ahora le llega lo que Claude hizo de verdad, pero cuánto mejora no está medido.
+
 ## 0.99.11 — 2026-12-30
 **Primer paso para que otra IA compruebe los trabajos antes de darlos por listos.** Llega solo y **viene apagado**: no frena, no avisa, no llama a ninguna IA y no gasta cupo. [manual-ok: etapa de prueba; el cliente no tiene que prender nada, se va a prender solo cuando esté la comprobación]
 - **Qué puede hacer hoy:** si se prende, mira cuándo habría hecho falta una comprobación (trabajos medianos o grandes que terminan sin prueba) y lo anota en tu computadora. Sirve para saber si se activaría bien antes de prenderlo de verdad.
