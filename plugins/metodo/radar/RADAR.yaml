@@ -1,6 +1,6 @@
 # RADAR.yaml — qué IA usar para cada cosa, con plan A, B y C. Lo lee `scripts/radar.py`.
 # Lo mantiene un PR automático (.github/workflows/radar.yml) que una persona aprueba; el RADAR.md se genera con `radar.py md`.
-actualizado: 2026-12-30
+actualizado: 2027-01-01
 nota: "Datos iniciales de docs/specs/INVESTIGACION-radar-de-modelos.md. Lo marcado verificado: false es «a verificar»: abrí la fuente antes de usar una cifra textual. Orden A/B/C revisado a mano el 2026-12-22 contra Arena, Artificial Analysis y otras fuentes independientes; cada plan trae su evidencia."
 vigentes:
   actualizado: 2026-12-22
@@ -1837,9 +1837,9 @@ precios_usd_por_millon:
     salida: 5
     fecha: 2026-10-03
   gemini-3.8-flash:
-    entrada: 0.75
-    salida: 3.75
-    fecha: 2026-10-03
+    entrada: 1.5
+    salida: 7.5
+    fecha: 2027-01-01
   gpt-6-luna:
     entrada: 0.1
     salida: 0.5

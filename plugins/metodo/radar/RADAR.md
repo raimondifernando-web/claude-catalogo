@@ -1,6 +1,6 @@
 # Radar de modelos
 
-> Generado desde `RADAR.yaml` (`radar.py md`). No se edita a mano. Última actualización: **2026-12-30**.
+> Generado desde `RADAR.yaml` (`radar.py md`). No se edita a mano. Última actualización: **2027-01-01**.
 > `[a verificar]` = dato de la investigación que todavía no se leyó de primera mano.
 
 Para elegir: `radar.py elegir <categoría>`; si falta el plan A te devuelve el B o el C.
@@ -41,7 +41,7 @@ Punto de partida de nivel y esfuerzo de Claude por tipo de tarea. Cada fila cita
 
 ## Ruteo por etapa del desarrollo
 
-Ruteo por ETAPA del desarrollo (2026-11-01): cada etapa arranca con su IA, modelo y esfuerzo por defecto; `radar.py ruteo <etapa>` lo resuelve con el cupo de hoy y devuelve la línea «Ruteo: …» para el pedido. `fila` = nivel y esfuerzo de Claude (sale de las tareas de arriba); `categoria` = qué IA conviene según el ranking. `delegable: true` = si otra IA tiene cupo y lo hace igual de bien, va ahí primero; con datos privados, de clientes o de la configuración propia (--sensible) se queda en Claude. Subir o bajar un escalón: las 3 preguntas de la nota de arriba. Lo escribe una persona a mano.
+Ruteo por ETAPA del desarrollo (2026-11-01): cada etapa arranca con su IA, modelo y esfuerzo por defecto; `radar.py ruteo <etapa>` lo resuelve con el cupo de hoy y devuelve la línea «Ruteo: …» para el pedido. `fila` = nivel y esfuerzo de Claude (sale de las tareas de arriba); `categoria` = qué IA conviene según el ranking. `delegable: true` = si otra IA tiene cupo y lo hace igual de bien, va ahí primero; con datos privados, de clientes o de la configuración propia (--sensible) se queda en Claude. Subir o bajar un escalón: las 3 preguntas de la nota de arriba. `chico` = el escalón de un pedido chico, simple y que se entiende solo (`--chico`); no vale con algún «sí», con datos de personas en el pedido ni con algo delicado (claves, un texto para otra persona). Lo escribe una persona a mano.
 
 | Etapa | Claude por defecto | ¿Otra IA primero? | Por qué |
 |---|---|---|---|
