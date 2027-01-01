@@ -85,8 +85,9 @@ el cliente lo acepta por escrito. Sin eso, no se arma. Guía completa para el us
    invitación desde el correo o desde github.com. Nadie más tiene acceso.
 3. Verificá que es privado: `gh repo view <cuenta>/buzon-<cliente> --json visibility` → `PRIVATE`. Si no, pará.
 4. **Cada uno clona** el repositorio en su computadora, en una carpeta fuera de sus proyectos (por ejemplo
-   `~/buzon-<cliente>`): `gh repo clone <cuenta>/buzon-<cliente> ~/buzon-<cliente> -- -c core.symlinks=false`
-   (o `git clone -c core.symlinks=false …`: así un enlace que venga en el repositorio baja como texto).
+   `~/buzon-<cliente>`): `gh repo clone <cuenta>/buzon-<cliente> ~/buzon-<cliente> -- --no-checkout -c core.symlinks=false -c core.hooksPath=/dev/null`
+   (o `git clone` con esas mismas tres opciones). Así nada de lo que venga en el repositorio se ejecuta ni apunta afuera.
+   La carpeta queda vacía: los archivos aparecen en el paso 5, no antes.
 5. **Cada uno lo configura** (deja `~/.claude/metodo/buzon.json` y crea las carpetas si faltan):
    ```bash
    buzon configurar --carpeta ~/buzon-<cliente> --yo cliente        # en la compu del cliente

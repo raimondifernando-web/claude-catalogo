@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.99.13 — 2026-12-31
+**El buzón cierra seis huecos menores.** Arreglo de seguridad; llega solo con el paquete.
+- **Claves:** ahora también frena las escritas entre comillas (`"password": "…"`) y las de nombre compuesto (`access_token: …`).
+- **Nada de lo que llega se ejecuta:** el repositorio ya no puede poner en marcha filtros ni ganchos que tengas en tu computadora, ni trabar el envío con una lista de archivos ignorados.
+- **Mandar desde un archivo:** si el archivo es un enlace a otro lugar, se frena sin leerlo.
+- **Instalador:** baja el buzón con las mismas protecciones desde el primer momento.
+
 ## 0.99.12 — 2026-12-31
 **Un «sí, hacelo» a algo que Claude solo había propuesto ahora cuenta como trabajo nuevo, y sale con el ayudante y el modelo elegidos.** Llega solo con el paquete.
 - **Antes** se tomaba como «seguir lo que ya estaba empezado» y se lo quedaba la sesión. Ahora se mira la charla: si aceptás y Claude no había cambiado ni corrido nada para ese trabajo, es nuevo. Lo que solo leyó, planeó o le frenaron no cuenta como empezado; correr algo que no cambia archivos, después de mirar o planear, tampoco. Contestar un dato o pedir que termine algo sigue igual.
