@@ -1709,6 +1709,10 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     total_avisos = sum(1 for l in lineas_salida if not l.startswith("✗"))
     # En modo aviso: si todo está bien, no imprime nada y sale 0. Si hay fallas, imprime y sale 0.
     if aviso:
+        if not todas and objetivo != raiz and {h[1] for h in hallazgos if h[0] == "error"} <= {"R1", "R2", "R4", "R5"}:
+            import nacer
+            if nacer.se_encarga(objetivo):   # carpeta nueva: ya lo dice nacer.py, y con otra orden («terminala ahora»)
+                return 0
         _imprimir_aviso(lineas_salida, registro, total_errores)
         return 0
 

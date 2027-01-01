@@ -1,5 +1,15 @@
 # metodo — qué cambia para vos
 
+## 0.99.13 — 2027-01-01
+**Una carpeta de proyecto nueva nace completa.** Llega solo con el paquete.
+- **Antes** había que acordarse de completarla: se creaba vacía y recién después un aviso decía qué faltaba. Ahora, apenas Claude crea la carpeta, o cuando abrís una sesión en una recién creada, recibe sola las instrucciones (`CLAUDE.md`), los ajustes, los tres documentos y su git, con un primer guardado.
+- **El equipo lo arma Claude** antes de trabajar en el proyecto: completa las instrucciones con lo que se sabe (sin inventar) y crea el jefe de proyecto y los especialistas. A vos te queda un solo comando, el que crea el repositorio privado en GitHub. Hasta que eso esté, lo recuerda cada vez que abrís la carpeta.
+- **Adentro de una empresa o un área,** la carpeta nueva hereda los paquetes que usa la de arriba. Nada más: ni permisos ni avisos automáticos.
+- **Ante la duda no toca nada:** nunca pisa un archivo, y deja como están los repositorios con historia o bajados de GitHub, las carpetas viejas, las que se copiaron con archivos viejos, las técnicas (`docs`, `src`, «Nueva carpeta»…) y las copias de trabajo. Si la carpeta de arriba mezcla proyectos con carpetas comunes, Claude decide si es un proyecto antes de escribir.
+- **Si no era un proyecto,** decíselo y no insiste más. Si era para bajar ahí un repositorio, saca lo que creó sin borrarlo (queda apartado).
+- **Se apaga** con `NACER_OFF=1` o creando `<config de Claude>/metodo/nacer.apagado`.
+- **Límites:** una carpeta que crea un programa sin nombrarla se completa al abrir una sesión ahí, no antes. En Linux, una que ya tiene cosas adentro no se completa sola, porque el sistema no dice cuándo nació. Un proyecto creado con una herramienta que ya guarda su primer commit tampoco. No se probó todavía en una sesión real en Windows ni en Linux.
+
 ## 0.99.12 — 2026-12-31
 **Un «sí, hacelo» a algo que Claude solo había propuesto ahora cuenta como trabajo nuevo, y sale con el ayudante y el modelo elegidos.** Llega solo con el paquete.
 - **Antes** se tomaba como «seguir lo que ya estaba empezado» y se lo quedaba la sesión. Ahora se mira la charla: si aceptás y Claude no había cambiado ni corrido nada para ese trabajo, es nuevo. Lo que solo leyó, planeó o le frenaron no cuenta como empezado; correr algo que no cambia archivos, después de mirar o planear, tampoco. Contestar un dato o pedir que termine algo sigue igual.
