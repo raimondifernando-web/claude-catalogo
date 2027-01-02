@@ -9,6 +9,7 @@ import json
 import os
 import re
 import time
+import zlib
 from datetime import datetime
 
 import comprobar as C
@@ -37,6 +38,24 @@ VERDE = re.compile(r"\bOK\b|\bpassed\b|✓")
 NO_CAMBIA = re.compile(r"^\s*(?:cd\s+\S+\s*&&\s*)?git\s+(?:-C\s+\S+\s+)?(?:add|commit|push|fetch)\b(?!.*(?:&&|;|\|))")
 CORTE = re.compile(r"&&|\|\||;|\n|\||(?<![>\d])&(?![>\d])")
 REVISA_OTRO = re.compile(r"delegar\.py\b.*--revisar", re.S)
+
+# Lo que llega a otra persona o a un sitio en uso. Solo por el nombre de la herramienta o el comando; las de la propia app no cuentan.
+_DE_LA_APP = re.compile(r"^mcp__(?:ccd_|claude-artifacts|terminal|visualize)")
+_ENVIA = re.compile(r"(?:^|_)(?:send|forward)(?:_|$)|^reply$|^teams_reply|(?:^|_)respond_to_event$")
+_PUBLICA = re.compile(r"^(?:create_deployment|request_promote|theme_publish|ads_activate_entity|publish(?:[_-][a-z0-9_-]*)?)$")
+_PUBLICA_CMD = re.compile(r"(?:^|[;&|\n])[ \t]*(?:npx\s+)?(?:vercel\b[^;&|\n]*--prod\b|wrangler\s+(?:pages\s+)?deploy\b|firebase\s+deploy\b|"
+                          r"netlify\s+deploy\b[^;&|\n]*--prod\b|npm\s+publish\b|gh\s+release\s+create\b)")
+_ENTRE_COMILLAS = re.compile(r""""[^"]*"|'[^']*'""")
+
+
+def sale_afuera(nombre, ti):
+    """«envio», «publicacion» o «»."""
+    if nombre in ("Bash", "PowerShell"):
+        return "publicacion" if _PUBLICA_CMD.search(_ENTRE_COMILLAS.sub(" ", str(ti.get("command") or "")[:8000])) else ""
+    if not nombre.startswith("mcp__") or _DE_LA_APP.match(nombre):
+        return ""
+    corto = nombre.split("__")[-1].lower()
+    return "envio" if _ENVIA.search(corto) else "publicacion" if _PUBLICA.match(corto) else ""
 
 
 def renglones(ruta, hasta):
@@ -164,8 +183,8 @@ def editados_por_registro(sesion, desde):
 
 
 def medir(ruta, desde, hasta):
-    """{"acciones", "archivos", "sueltas", "ultimo", "entero", "hora"}. «ultimo» es lo más nuevo que dice algo sobre si está comprobado."""
-    m = {"acciones": 0, "archivos": set(), "sueltas": [], "otras": False, "ultimo": "", "entero": False, "hora": desde}
+    """{"acciones", "archivos", "sueltas", "ultimo", "entero", "hora", "afuera"}. «ultimo» es lo más nuevo que dice algo sobre si está comprobado."""
+    m = {"acciones": 0, "archivos": set(), "sueltas": [], "otras": False, "ultimo": "", "entero": False, "hora": desde, "afuera": ""}
     lector = acciones(ruta, hasta, desde)
     while True:
         try:
@@ -173,7 +192,10 @@ def medir(ruta, desde, hasta):
         except StopIteration as fin:
             m["entero"] = bool(fin.value)
             return m
+        except OSError:                # sin charla que leer: queda «no-medido»
+            return m
         m["hora"] = max(m["hora"], hora)
+        m["afuera"] = m["afuera"] or ("" if fallo else sale_afuera(nombre, ti))
         cmd = str(ti.get("command") or "") if nombre in ("Bash", "PowerShell") else ""
         if C.es_revision(nombre, ti) or REVISA_OTRO.search(cmd):
             continue
@@ -228,7 +250,9 @@ def cierre(datos):
     ruta = str(datos.get("transcript_path") or "")
     hay_trabajo = bool(n or na)
     activa, motivo, hecho, cerrado = False, "", False, True      # cerrado: no hace falta preguntar nada
-    if not hay_trabajo and m["entero"] and visto > contado:
+    if m["afuera"]:                    # va siempre, aunque cierre preguntando, con un ayudante trabajando o ya unido
+        activa, motivo = True, m["afuera"]
+    elif not hay_trabajo and m["entero"] and visto > contado:
         motivo, hecho = "ya-comprobado", True
     elif F.es_pregunta(str(datos.get("last_assistant_message") or "")):
         motivo = "pregunta"
@@ -249,17 +273,19 @@ def cierre(datos):
             activa, motivo = True, "archivos"
     res = {"activa": activa, "motivo": motivo, "tipo": tipo_de(m["archivos"], m["sueltas"], fila), "acciones": n, "archivos": na}
     hora = max(m["hora"], desde)
-    if not cerrado and ruta:
+    if not cerrado and os.path.isfile(ruta):
         import comprobar_importa as I
         pedido = I.ultimo_pedido(ruta, t0 + tope, desde)
         if pedido and not (pedido["ts"] <= desde and not hay_trabajo):       # lo de ese pedido ya se contó y no hay nada nuevo
-            afuera = I.regla_fija(ruta, max(desde, pedido["ts"]), t0 + tope)
-            if afuera:
-                res.update(activa=True, motivo=afuera)
-            else:
-                texto = I.ficha(dict(pedido, fin=str(datos.get("last_assistant_message") or "") or pedido["fin"]))
-                if I.se_puede_preguntar(texto) and I.lanzar({"sesion": sesion, "ficha": texto, "fila": res, "hora": max(hora, pedido["ts"]),
-                                                            "cwd": str(datos.get("cwd") or "")}):
+            pedido["fin"] = str(datos.get("last_assistant_message") or "") or pedido["fin"]
+            texto = I.ficha(pedido)
+            hora = max(hora, pedido["ts"])
+            marca = zlib.crc32(("%s %s" % (hora, texto)).encode("utf-8", "replace"))      # dos avisos por lo mismo: se pregunta una vez
+            if marca == estado.get("preguntado"):
+                return
+            if I.se_puede_preguntar(pedido):
+                C.guardar_sesion(sesion, preguntado=marca)
+                if I.lanzar({"sesion": sesion, "ficha": texto, "fila": res, "hora": hora, "cwd": str(datos.get("cwd") or "")}):
                     return                                                   # lo anota el otro proceso, con la respuesta
     if res["activa"] or hecho:
         C.guardar_sesion(sesion, contado_ts=hora)

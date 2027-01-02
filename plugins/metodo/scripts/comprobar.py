@@ -54,9 +54,9 @@ def sid_valido(s):
 
 
 def leer_sesion(sesion):
+    import portero as P
     try:
-        with open(os.path.join(carpeta_estado(), "sesiones", sesion + ".json"), encoding="utf-8") as f:
-            d = json.load(f)
+        d = P.leer_json(os.path.join(carpeta_estado(), "sesiones", sesion + ".json"))      # insiste: en Windows otro proceso la puede estar escribiendo
         return {k: v for k, v in d.items() if isinstance(v, (int, float))} if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -158,6 +158,8 @@ def main(argv):
             pass
     que = argv[0] if argv else ""
     if que == "cierre":
+        if os.environ.get("COMPROBAR_OFF") == "1":            # la consulta que lanzó este mismo control: nunca se vuelve a mirar a sí misma
+            return 0
         try:
             with open(os.path.join(carpeta_estado(), "modo"), encoding="utf-8-sig") as f:
                 if f.read(40).strip() != "mirar":

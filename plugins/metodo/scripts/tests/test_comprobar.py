@@ -319,6 +319,7 @@ class Importa(Base):
         fin = time.time() + 30
         while len(self.registro()) == n and time.time() < fin:
             time.sleep(0.1)
+        self.assertGreater(len(self.registro()), n, "el cierre no quedó anotado")
         return self.registro()[-1]
 
     def test_una_sola_accion_importante(self):
@@ -353,12 +354,56 @@ class Importa(Base):
         self.assertEqual(self.preguntar("NO")["motivo"], "envio")
         self.assertFalse(self.visto.exists())
         sys.path.insert(0, str(SCRIPTS))
-        import comprobar_importa as I
+        import comprobar_cierre as M
         for nombre, ti, que in (("mcp__x__send_message", {}, "envio"), ("mcp__x__reply", {}, "envio"), ("mcp__x__create_draft", {}, ""), ("mcp__x__get_sent", {}, ""),
                                 ("mcp__ccd_session_mgmt__send_message", {}, ""), ("SendMessage", {}, ""), ("mcp__v__request_promote", {}, "publicacion"),
                                 ("Bash", {"command": "cd web && npx vercel --prod"}, "publicacion"), ("Bash", {"command": "vercel ls"}, ""),
-                                ("Bash", {"command": "echo 'npm publish'"}, "")):
-            self.assertEqual(I.sale_afuera(nombre, ti), que, (nombre, ti))
+                                ("Bash", {"command": "echo 'npm publish'"}, ""),
+                                ("Bash", {"command": "git commit -m \"x; npm publish\""}, ""), ("Bash", {"command": "  vercel --prod"}, "publicacion")):
+            self.assertEqual(M.sale_afuera(nombre, ti), que, (nombre, ti))
+        t = time.time()
+        M.sale_afuera("mcp__x__publish" + "_a" * 20000 + "-!", {})
+        self.assertLess(time.time() - t, 1)
+
+    def test_un_envio_cuenta_aunque_cierre_preguntando_o_unido(self):
+        self.charla.accion("mcp__x__send_message", {"to": "a"})
+        self.assertEqual(self.preguntar("NO", ultimo="¿Algo más?")["motivo"], "envio")
+        self.charla.accion("mcp__x__send_message", {"to": "a"})
+        self.charla.bash("unir-a-main --revisado-por x")
+        self.assertEqual(self.preguntar("NO")["motivo"], "envio")
+
+    def test_lo_mismo_dos_veces_se_pregunta_una(self):
+        self.charla.bash("mover-cosa")
+        self.assertEqual(self.preguntar("NO")["motivo"], "no-importa")
+        self.visto.unlink()
+        entrada = json.dumps({"session_id": SID, "transcript_path": str(self.charla.ruta), "hook_event_name": "Stop", "last_assistant_message": "Listo, quedó hecho."})
+        self.correr(["cierre"], entrada, FALSO_RESPUESTA="SI")
+        time.sleep(1)
+        self.assertFalse(self.visto.exists())
+        self.assertEqual(len(self.registro()), 1)
+        self.assertEqual(self.preguntar("SI", ultimo="Ahora sí, entregado.")["motivo"], "importa")
+
+    def test_la_consulta_no_se_mira_a_si_misma(self):
+        self.charla.bash("mover-cosa")
+        self.correr(["cierre"], json.dumps({"session_id": SID, "transcript_path": str(self.charla.ruta), "hook_event_name": "Stop"}), FALSO_RESPUESTA="SI", COMPROBAR_OFF="1")
+        time.sleep(0.5)
+        self.assertEqual((self.registro(), self.visto.exists()), ([], False))
+
+    def test_sin_charla_queda_anotado(self):
+        self.charla.ruta.unlink()
+        self.assertEqual(self.preguntar("SI")["motivo"], "no-medido")
+
+    def test_claves_partidas_o_dichas(self):
+        sys.path.insert(0, str(SCRIPTS))
+        import comprobar_importa as I
+        for texto, charla in (("x" * 80 + " gh" + "p_" + "A1b2" * 9, False), ("PGPASS" + "WORD=abc12345 psql", False), ("curl https://ana:" + "clavesecreta@x.com", False),
+                              ("mysql --pass" + "word hola1234", False), ("la clave es " + "hola1234", True)):
+            self.assertTrue(I.con_clave(texto, charla), texto[:20])
+        for texto in ("python3 pruebas.py --tope 3", "https://x.com/a?b=1", "echo $TOKEN", "export TOKEN=$OTRO"):
+            self.assertFalse(I.con_clave(texto), texto)
+        self.charla.accion("Bash", {"command": "y" * 80 + " gh" + "p_" + "A1b2" * 9})
+        self.assertEqual(self.preguntar("SI")["motivo"], "chico")
+        self.assertFalse(self.visto.exists())
 
     def test_una_clave_no_se_pregunta(self):
         self.charla.bash("mover-cosa")
