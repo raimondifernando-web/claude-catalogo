@@ -87,6 +87,18 @@ class Base(unittest.TestCase):
     def tras_bash(self, comando):
         return self.hook(hook_event_name="PostToolUse", tool_name="Bash", cwd=str(self.casa), tool_input={"command": comando})
 
+    def completar(self, c):
+        r = self.correr("completar", str(c))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def pregunta(self, c, texto, *frases):
+        """No escribió nada y le contó a Claude qué vio."""
+        self.intacta(c)
+        for f in ("no escribí nada", "completar", "copiada, sincronizada", *frases):
+            self.assertIn(f, texto)
+        self.assertNotIn("gh repo", texto)
+
     def caja(self, ruta, settings="{}\n", repo=True):
         c = self.raiz / ruta
         (c / ".claude").mkdir(parents=True)
@@ -159,8 +171,7 @@ class DePuntaAPunta(Base):
         (c / ".env").write_text("CLAVE_X=no-va\n", encoding="utf-8")
         self.git(c, "init", "-q")
         self.git(c, "add", "-f", ".env")   # preparado por otro: no tiene que entrar en el commit
-        with mock.patch.object(N, "nacida_hace", return_value=60):   # en Linux no se sabe cuándo nació
-            self.assertTrue(N.al_abrir(str(c)))
+        self.completar(c)
         self.assertEqual((c / "CLAUDE.md").read_text(encoding="utf-8"), "# lo mío\n")
         en_commit = set(self.git(c, "ls-tree", "-r", "--name-only", "HEAD").splitlines())
         self.assertEqual(en_commit, (MOLDE - {"CLAUDE.md"}) | {".env.example"})
@@ -228,7 +239,7 @@ class ComputadoraDeUnCliente(Base):
     def nacio(self, c, texto):
         self.assertEqual(self.archivos(c), MOLDE)
         self.assertEqual(self.git(c, "symbolic-ref", "--short", "HEAD"), "main")
-        for frase in ("metodo:crear-agente", "creá vos el repositorio PRIVADO", "1. Guardá el primer commit", "el primer commit NO se hizo",
+        for frase in ("metodo:crear-agente", "UNA sola pregunta", "1. Guardá el primer commit", "el primer commit NO se hizo",
                       "en una línea", "sin preguntarle a la persona nada técnico"):
             self.assertIn(frase, texto)
         self.assertTrue((self.casa / ".claude" / "state" / "nacer").is_dir())
@@ -256,8 +267,9 @@ class ComputadoraDeUnCliente(Base):
         t, _ = self.hook_real(hook_event_name="SessionStart", source="startup", cwd=str(c / "Planos"))
         if N.nacida_hace(c) is None:   # Python en Linux: no se sabe cuándo nació una que ya tiene algo; no se toca
             self.assertEqual(t, "")
-            return
-        self.nacio(c, t)
+        else:
+            self.pregunta(c, t, "«Obra Ñandú»", "ya tiene cosas adentro")
+        self.nacio(c, self.completar(c))
         self.assertEqual(list((c / "Planos").iterdir()), [])
 
     @unittest.skipIf(os.name == "nt", "en Windows no se le puede sacar gh del PATH sin sacar git")
@@ -266,7 +278,7 @@ class ComputadoraDeUnCliente(Base):
             self.assertFalse(N.hay_gh())
             c = self.raiz / "SinGh"
             c.mkdir()
-            self.assertIn("no encuentro el programa de GitHub", self.abrir(c))
+            self.assertIn("no lo encuentro en esta computadora", self.abrir(c))
 
     def test_con_muchas_carpetas_tarda_poco(self):
         for i in range(60):
@@ -274,7 +286,7 @@ class ComputadoraDeUnCliente(Base):
                 (self.raiz / f"Area {i}" / f"cosa {j}").mkdir(parents=True)
         c = self.raiz / "Última"
         c.mkdir()
-        _, sin_nada = self.hook_real(hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": "ls"})
+        _, sin_nada = self.hook_real(hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": "mkdir OtraCosa"})
         t, naciendo = self.hook_real(hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": "mkdir Última"})
         self.nacio(c, t)
         print(f"[nacer.py con 540 carpetas: {sin_nada:.2f} s sin novedad, {naciendo:.2f} s completando]", file=sys.stderr)
@@ -284,47 +296,65 @@ class ComputadoraDeUnCliente(Base):
 
 class Adentro(Base):
     def test_el_primer_proyecto_adentro_de_otro_solo_al_abrir_una_sesion(self):
-        self.caja("Obra")
+        self.caja("Obra", repo=False)
         c = self.raiz / "Obra" / "Presupuestador"
         c.mkdir()
         self.assertEqual(self.tras_bash("mkdir Presupuestador"), "")
         self.intacta(c)
+        with mock.patch.object(N, "nacida_hace", return_value=30 * 86400):   # vacía hace mucho: una carpeta común
+            self.assertEqual(self.abrir(c), "")
         self.assertIn("metodo:crear-agente", self.abrir(c))
         self.assertEqual(self.archivos(c), MOLDE)
-        for n, edad in (("conalgo", 60), ("vieja", 30 * 86400)):   # con cosas adentro, o vacía hace mucho: una carpeta común
-            d = self.raiz / "Obra" / n
-            d.mkdir()
-            if n == "conalgo":
-                (d / "x.txt").write_text("x", encoding="utf-8")
-            shutil.rmtree(c, ignore_errors=True)
-            with mock.patch.object(N, "nacida_hace", return_value=edad):
-                self.assertEqual(self.abrir(d), "")
-            self.intacta(d)
 
     def test_hereda_solo_los_paquetes_de_la_caja_de_arriba(self):
+        sana = {"source": {"source": "github", "repo": "o/m"}}
+        con_clave = ("https://u:t@ejemplo.test/r.git", "https://t@ejemplo.test/r.git", "https://ejemplo.test/m.json?token=FALSO", "https://ejemplo.test/m.json#FALSO",
+                     "u:t@ejemplo.test:o/r.git")
         self.caja("Empresa", json.dumps({
             "enabledPlugins": {"a@m": True}, "permissions": {"allow": ["Bash"]}, "hooks": {"Stop": []}, "env": {"X": "1"},
-            "extraKnownMarketplaces": {"m": {"source": {"source": "github", "repo": "o/m"}},
-                                       "con-clave": {"source": {"source": "git", "url": "https://u:t@ejemplo.test/r.git"}}}}))
+            "extraKnownMarketplaces": {"m": sana, "ssh": {"source": {"source": "git", "url": "git@github.com:o/r.git"}},
+                                       "enc": {"source": {"source": "url", "url": "https://ejemplo.test/m.json", "headers": {"X": "FALSO"}}},
+                                       **{f"c{i}": {"source": {"source": "git", "url": u}} for i, u in enumerate(con_clave)}}}), repo=False)
         self.caja("Empresa/Ventas")
-        self.git(self.raiz / "Empresa", "remote", "add", "origin", "git@github.com:mi-empresa/empresa.git")
         c = self.raiz / "Empresa" / "Compras"
         c.mkdir()
-        texto = self.tras_bash("mkdir Compras")
+        self.assertIn("metodo:crear-agente", self.tras_bash("mkdir Compras"))
         self.assertEqual(json.loads((c / ".claude" / "settings.json").read_text(encoding="utf-8")),
-                         {"enabledPlugins": {"a@m": True}, "extraKnownMarketplaces": {"m": {"source": {"source": "github", "repo": "o/m"}}}})
-        self.assertIn('"mi-empresa/Compras"', texto)   # el repositorio va en la cuenta de la dueña
+                         {"enabledPlugins": {"a@m": True}, "extraKnownMarketplaces": {"m": sana, "ssh": {"source": {"source": "git", "url": "git@github.com:o/r.git"}}}})
 
-    def test_caja_con_muchas_carpetas_comunes_pregunta_en_vez_de_escribir(self):
-        self.caja("Mixta")
+    def test_area_nueva_en_el_repositorio_de_la_empresa_no_se_escribe_sola(self):
+        empresa = self.caja("Empresa")
+        self.caja("Empresa/Ventas")
+        self.git(empresa, "remote", "add", "origin", "git@github.com:mi-empresa/empresa.git")
+        c = empresa / "Compras"
+        c.mkdir()
+        self.pregunta(c, self.tras_bash("mkdir Compras"), "adentro del repositorio «Empresa»")
+        self.assertEqual(self.tras_bash("mkdir -p Compras"), "")   # una vez
+        self.pregunta(c, self.abrir(c))
+        self.assertEqual(self.abrir(c), "")
+        t = self.completar(c)
+        self.assertEqual(self.archivos(c), MOLDE)
+        self.assertIn('gh repo create "mi-empresa/Compras"', t)   # va en la cuenta de la dueña, y se la nombra
+        self.assertIn("en la cuenta de GitHub mi-empresa?", t)
+
+    def test_carpeta_comun_de_un_proyecto_que_tiene_un_repositorio_bajado(self):
+        app = self.caja("tienda")
+        self.caja("tienda/libreria-bajada")
+        c = app / "componentes"
+        c.mkdir()
+        self.pregunta(c, self.tras_bash(f"mkdir '{c.as_posix()}'"))
+        (c / "Boton.js").write_text("trabajo real\n", encoding="utf-8")
+        self.git(app, "add", "componentes")
+        self.assertTrue(self.git(app, "ls-files", "-s", "componentes").startswith("100644"))   # el trabajo queda en el proyecto
+
+    def test_caja_suelta_que_mezcla_pregunta_al_trabajar_y_nace_al_abrir(self):
+        self.caja("Mixta", repo=False)
         self.caja("Mixta/Programa")
         (self.raiz / "Mixta" / "compras").mkdir()
         c = self.raiz / "Mixta" / "Otra"
         c.mkdir()
-        texto = self.tras_bash("mkdir Otra")
-        self.intacta(c)
-        self.assertIn("completar", texto)
-        self.assertEqual(self.tras_bash("ls Otra"), "")
+        self.pregunta(c, self.tras_bash("mkdir Otra"), "mezcla proyectos y carpetas comunes")
+        self.assertEqual(self.tras_bash("mkdir -p Otra"), "")
         self.assertIn("metodo:crear-agente", self.abrir(c))   # abrir una sesión ahí sí la vuelve un proyecto
         self.assertEqual(self.archivos(c), MOLDE)
 
@@ -415,14 +445,38 @@ class NoToca(Base):
         c = self.raiz / "Espera"
         c.mkdir()
         with mock.patch.object(N, "nacida_hace", return_value=7200):
-            self.assertEqual(N.tras_herramienta({"command": "ls Espera"}), "")
+            self.assertEqual(self.tras_bash("mkdir -p Espera"), "")
         self.intacta(c)
 
     def test_la_que_creo_otra_sesion_no_se_le_avisa_a_esta(self):
         c = self.raiz / "Ajena"
         c.mkdir()
         self.assertEqual(self.tras_bash("git status"), "")
+        self.assertEqual(self.tras_bash("ls Ajena"), "")
         self.intacta(c)
+
+    def test_parecido_no_es_igual(self):
+        for n in ("web", "a", "main"):
+            (self.raiz / n).mkdir()
+        (self.casa / "otra" / "web").mkdir(parents=True)
+        for cmd in ("curl -s https://website.example.com", "cat notas", "ls web", "echo mkdir web", "git commit -m 'mkdir web'", "mkdir website", "mkdir xweb",
+                    "git init -b main otra", "git checkout -b web", f"mkdir -p '{(self.casa / 'otra' / 'web').as_posix()}'", "mkdir otra/web", "echo x > web",
+                    "mkdir otra > a", "cat > x <<EOF\nmkdir web\nEOF", "install -m 644 web a", "# mkdir web"):
+            with self.subTest(cmd):
+                self.assertEqual(self.tras_bash(cmd), "")
+        for n in ("web", "a", "main"):
+            self.intacta(self.raiz / n)
+
+    def test_con_cosas_adentro_no_se_escribe_y_se_cuenta_una_vez(self):
+        c = self.raiz / "proyecto-copiado"
+        (c / "datos").mkdir(parents=True)
+        (c / "datos" / "clientes.csv").write_text("x\n", encoding="utf-8")
+        os.utime(c / "datos" / "clientes.csv", (VIEJO, VIEJO))
+        with mock.patch.object(N, "nacida_hace", return_value=60):   # en Linux no se sabe cuándo nació
+            self.pregunta(c, self.abrir(c), "ya tiene cosas adentro")
+            self.assertEqual(self.abrir(c), "")
+            self.assertEqual(self.abrir(c / "datos"), "")
+        self.assertFalse((c / ".git").exists())
 
     def test_apagado(self):
         c = self.raiz / "Apagada"
@@ -438,6 +492,107 @@ class NoToca(Base):
             r = subprocess.run([sys.executable, str(SCRIPTS / "nacer.py"), "hook"], input=crudo, capture_output=True, text=True,
                                cwd=self.casa, env=dict(os.environ))
             self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), crudo)
+
+
+class LaAccionNombraLaCarpeta(Base):
+    def test_formas_de_crear_una_carpeta(self):
+        r = self.raiz.as_posix()
+        casos = {"Uno": "mkdir Uno", "Dos": f"mkdir -p '{r}/Dos'", "Tres": "cd ~/Proyectos && mkdir -m 755 Tres 2>/dev/null; ls", "Cua tro": "mkdir ~/Proyectos/Cua\\ tro",
+                 "Cinco": "git init -q -b main ~/Proyectos/Cinco", "Seis": "git -C ~/Proyectos init Seis", "Siete": 'install -d "$HOME/Proyectos/Siete"',
+                 "Ocho": "X=1 sudo mkdir ./Ocho/ # listo", "Nueve": "if true; then /bin/mkdir Nueve; fi", "Diez": "B=$(mkdir Diez)", "Once": 'mkdir "${BASE}/Once"'}
+        for n, cmd in casos.items():
+            with self.subTest(cmd):
+                c = self.raiz / n
+                c.mkdir()
+                self.assertIn(f"«{n}»", self.tras_bash(cmd))
+                self.assertEqual(self.archivos(c), MOLDE)
+
+    def test_powershell_y_git_init_parado_en_la_carpeta(self):
+        for n, cmd in (("Kiosco", "New-Item -ItemType Directory -Path '{}' | Out-Null"), ("Vivero Sur", 'ni "{}" -ItemType Directory'), ("Taller", "md {}")):
+            c = self.raiz / n
+            c.mkdir()
+            t = self.hook(hook_event_name="PostToolUse", tool_name="PowerShell", cwd=str(self.casa), tool_input={"command": cmd.format(c)})
+            self.assertIn(f"«{n}»", t)
+        c = self.raiz / "Parada"
+        c.mkdir()
+        self.git(c, "init", "-q")
+        self.assertIn("«Parada»", self.hook(hook_event_name="PostToolUse", tool_name="Bash", cwd=str(c), tool_input={"command": "git init"}))
+
+    def test_escribir_un_archivo_en_una_carpeta_que_no_existia_pregunta(self):
+        c = self.raiz / "Kiosco Dos"
+        (c / "notas").mkdir(parents=True)
+        (c / "notas" / "a.md").write_text("x", encoding="utf-8")
+        with mock.patch.object(N, "nacida_hace", return_value=60):
+            t = self.hook(hook_event_name="PostToolUse", tool_name="Write", cwd=str(self.casa), tool_input={"file_path": str(c / "notas" / "a.md"), "content": "mkdir x"})
+        self.pregunta(c, t)
+
+
+class AlAbrirSeMiraPrimeroLaDeLaSesion(Base):
+    def setUp(self):
+        super().setUp()
+        self.area = self.raiz / "area"
+        self.area.mkdir()
+        self.assertIn("metodo:crear-agente", self.abrir(self.area))
+
+    def test_proyecto_nuevo_adentro_de_un_area_que_ya_nacio(self):
+        c = self.area / "dos"
+        c.mkdir()
+        t = self.abrir(c)
+        self.pregunta(c, t, "«dos»", "adentro del repositorio «area»")
+        self.assertIn("«dos»", self.completar(c))
+        self.assertEqual(self.archivos(c), MOLDE)
+        self.assertIn("«dos»", self.abrir(c / "docs"))   # el recordatorio es de ella, no del área
+
+    def test_tambien_si_el_area_ya_esta_lista(self):
+        N.anotar(self.area, lista=True)
+        c = self.area / "tres"
+        c.mkdir()
+        self.pregunta(c, self.abrir(c), "«tres»")
+
+    def test_un_proyecto_viejo_de_adentro_no_recibe_lo_del_area(self):
+        c = self.caja("area/viejo")
+        (c / "informes").mkdir()
+        self.assertEqual(self.abrir(c), "")
+        self.pregunta(c / "informes", self.abrir(c / "informes"), "«informes»", "«viejo»")   # recién creada: una línea, sin orden de subir nada
+
+
+class ClavesYGitHub(Base):
+    def test_el_gitignore_que_crea_tapa_las_claves(self):
+        c = self.raiz / "api-nueva"
+        c.mkdir()
+        t = self.abrir(c)
+        for n in (".env", ".env.local", ".env.production", ".env.example", "credentials.json", "credentials-prod.json", "service-account.json", "clave.pem", "x.key", "x.p12",
+                  "token.txt", "notas.md"):
+            (c / n).write_text("x\n", encoding="utf-8")
+        self.git(c, "add", "-A")
+        self.assertEqual(set(self.git(c, "diff", "--cached", "--name-only").splitlines()), {".env.example", "notas.md"})
+        for frase in ("SOLO los archivos que escribiste vos", "git add -- CLAUDE.md", "Nunca git add -A ni git add ."):
+            self.assertIn(frase, t)
+
+    def test_el_gitignore_de_la_persona_no_se_toca(self):
+        c = self.raiz / "con-ignore"
+        c.mkdir()
+        (c / ".gitignore").write_text("node_modules\n", encoding="utf-8")
+        self.completar(c)
+        self.assertEqual((c / ".gitignore").read_text(encoding="utf-8"), "node_modules\n")
+
+    def test_github_pide_un_si_y_el_no_se_respeta(self):
+        c = self.raiz / "Reservada"
+        c.mkdir()
+        t = self.abrir(c)
+        for frase in ("UNA sola pregunta, de sí o no", "«¿Guardo una copia privada de Reservada en la cuenta de GitHub <cuenta>?»", "gh api user --jq .login",
+                      "Sin su sí no se crea nada", "sin-github"):
+            self.assertIn(frase, t)
+        self.assertEqual(self.correr("sin-github", str(c)).returncode, 0)
+        t = self.abrir(c)
+        self.assertIn("metodo:crear-agente", t)   # lo demás sigue pendiente
+        self.assertNotIn("GitHub", t)
+        (c / ".claude" / "agents").mkdir()
+        (c / ".claude" / "agents" / "pm-reservada.md").write_text("x", encoding="utf-8")
+        self.assertEqual(self.abrir(c), "")
+        aviso = subprocess.run([sys.executable, str(SCRIPTS / "estructura.py"), "revisar", "--aviso"], capture_output=True, text=True, encoding="utf-8",
+                               cwd=c, env=dict(os.environ)).stdout
+        self.assertNotIn("R1 ", aviso)   # el otro aviso tampoco insiste
 
 
 class OtrosSistemas(Base):
@@ -459,12 +614,6 @@ class OtrosSistemas(Base):
             self.assertEqual(self.tras_bash("mkdir Llena Vacía").count("carpeta nueva]"), 1)
         self.intacta(llena)
         self.assertEqual(self.archivos(vacia), MOLDE)
-
-    def test_ruta_de_windows_en_la_accion(self):
-        c = self.raiz / "Kiosco"
-        c.mkdir()
-        self.assertIn("crear-agente", self.hook(hook_event_name="PostToolUse", tool_name="Write",
-                                                tool_input={"file_path": "C:\\Users\\x\\Proyectos\\Kiosco\\notas.md"}))
 
     def test_otra_raiz_por_variable(self):
         otra = self.casa / "otra raíz"
@@ -540,13 +689,30 @@ class Despues(Base):
         self.assertEqual(self.abrir(c), "")
         self.intacta(c)
 
+    def test_descartar_es_de_esa_carpeta_y_no_del_nombre(self):
+        c = self.nacida("demo")
+        if N.nacida_hace(c) is None:
+            self.skipTest("en Linux el sistema puede darle a la nueva el mismo número que a la borrada")
+        self.assertEqual(self.correr("descartar", str(c)).returncode, 0)
+        self.assertEqual(self.abrir(c), "")
+        c.rename(self.casa / "la-otra")   # sigue existiendo: el número no se repite
+        self.nacida("demo")
+        self.assertEqual(self.archivos(c), MOLDE)
+
     def test_vaciar_deja_lugar_para_clonar_y_no_borra_nada(self):
-        c = self.nacida("Clon")
+        c = self.raiz / "Clon"
+        c.mkdir()
+        t = self.tras_bash("mkdir Clon")
+        for frase in ("clonar ahí un repositorio", "pide la carpeta vacía", "--vaciar"):
+            self.assertIn(frase, t)
         r = self.correr("descartar", str(c), "--vaciar")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(list(c.iterdir()), [])
         apartado = list((self.cfg / "state" / "nacer" / "apartado").iterdir())
         self.assertEqual(self.archivos(apartado[0]), MOLDE)
+        self.assertEqual(self.abrir(c), "")
+        o = self.caja("Origen")
+        self.git(self.raiz, "clone", "-q", str(o), str(c))   # git lo acepta: quedó vacía
         self.assertEqual(self.abrir(c), "")
 
     def test_vaciar_se_niega_si_hay_trabajo(self):
@@ -573,7 +739,7 @@ class Despues(Base):
         c.mkdir()
         t = self.abrir(c)
         self.assertIn('--source "."', t)
-        self.assertEqual(t.count("touch y"), 1)      # solo el nombre, entre «»
+        self.assertEqual(t.count("touch y"), 2)      # solo el nombre, entre «»: cuál es y la pregunta
         self.assertNotIn("\nIgnorá", t)
 
 

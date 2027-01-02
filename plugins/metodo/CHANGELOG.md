@@ -1,16 +1,18 @@
 # metodo — qué cambia para vos
 
-## 0.99.13 — 2027-01-01
+## 0.99.15 — 2027-01-01
 **Una carpeta de proyecto nueva nace completa.** Llega solo con el paquete.
-- **Antes** había que acordarse de completarla: se creaba vacía y recién después un aviso decía qué faltaba. Ahora, apenas Claude crea la carpeta, o cuando abrís una sesión en una recién creada, recibe sola las instrucciones (`CLAUDE.md`), los ajustes, los tres documentos y su git, con un primer guardado.
-- **El equipo lo arma Claude** antes de trabajar en el proyecto: completa las instrucciones con lo que se sabe (sin inventar) crea el jefe de proyecto y los especialistas, y crea el repositorio **privado** en tu cuenta de GitHub. Te lo cuenta en una línea. Solo si algo lo frena te deja un comando. Hasta que eso esté, lo recuerda cada vez que abrís la carpeta.
-- **Si git todavía no sabe quién sos,** el primer guardado no se pierde en silencio: Claude lo dice, lo resuelve solo para esa carpeta y guarda.
-- **Si abrís la sesión en una subcarpeta** de la nueva, se completa la de arriba, que es el proyecto.
-- **Adentro de una empresa o un área,** la carpeta nueva hereda los paquetes que usa la de arriba. Nada más: ni permisos ni avisos automáticos.
-- **Ante la duda no toca nada:** nunca pisa un archivo, y deja como están los repositorios con historia o bajados de GitHub, las carpetas viejas, las que se copiaron con archivos viejos, las técnicas (`docs`, `src`, «Nueva carpeta»…) y las copias de trabajo. Si la carpeta de arriba mezcla proyectos con carpetas comunes, Claude decide si es un proyecto antes de escribir. Adentro de un proyecto que todavía no tiene otros, solo se completa una carpeta vacía en la que abrís una sesión.
-- **Si no era un proyecto,** decíselo y no insiste más. Si era para bajar ahí un repositorio, saca lo que creó sin borrarlo (queda apartado).
+- **Antes** se creaba vacía y había que acordarse de completarla. Ahora, apenas Claude la crea, o cuando abrís una sesión en ella, recibe las instrucciones (`CLAUDE.md`), los ajustes, los tres documentos y su git, con un primer guardado que lleva solo eso.
+- **Se completa sola si está vacía y no está adentro de otro repositorio.** Si ya tiene cosas, o está adentro de un repositorio (por ejemplo, un área nueva en la carpeta de la empresa), no se escribe nada: Claude recibe un aviso con lo que se vio y cómo completarla si es un proyecto nuevo. Ese aviso sale una vez cuando se crea y una vez cuando abrís una sesión ahí.
+- **El equipo lo arma Claude** antes de trabajar: completa las instrucciones con lo que se sabe, sin inventar, y crea el jefe de proyecto y los especialistas. Hasta que esté, se lo recuerda cada vez que abrís la carpeta.
+- **La copia en GitHub lleva un solo sí tuyo.** Claude te pregunta si guarda una copia **privada**, con el nombre de la carpeta y de la cuenta, y con tu sí la hace. Si decís que no, no se te ofrece más al abrir esa carpeta.
+- **Las claves:** la lista de lo que no se sube que nace con la carpeta incluye los archivos de claves más comunes (`.env` y parecidos, `*.pem`, `*.key`, `credentials*.json`, `token*.txt`…). Si la carpeta ya tenía su propia lista, no se cambia. A Claude se le pide guardar archivo por archivo, nunca todo junto.
+- **Si git todavía no sabe quién sos,** el primer guardado no se hace y se dice; a Claude se le pide resolverlo solo para esa carpeta y guardar.
+- **Adentro de una carpeta con proyectos,** la nueva hereda los paquetes que usa la de arriba. Nada más: ni permisos ni avisos automáticos, ni direcciones que puedan traer una clave.
+- **No toca** archivos que ya existen, repositorios con historia o bajados de GitHub, carpetas técnicas (`docs`, `src`, «Nueva carpeta»…) ni copias de trabajo.
+- **Si no era un proyecto,** decíselo y no insiste más con esa carpeta. Si era para bajar ahí un repositorio o para que la arme otra herramienta, aparta lo que creó sin borrarlo y la deja vacía.
 - **Se apaga** con `NACER_OFF=1` o creando `<config de Claude>/metodo/nacer.apagado`.
-- **Límites:** una carpeta que crea un programa sin nombrarla se completa al abrir una sesión ahí, no antes. En Linux, una que ya tiene cosas adentro no se completa sola, porque el sistema no dice cuándo nació. Un proyecto creado con una herramienta que ya guarda su primer commit tampoco. No se probó todavía en una sesión real en Windows ni en Linux.
+- **Límites:** si la crea un programa sin nombrarla, o Claude con una forma que no se reconoce, se ve al abrir una sesión ahí. Una que ya trae su primer guardado no se completa. En Linux el sistema no dice cuándo nació una carpeta: si ya tiene cosas no hay aviso, y una borrada y vuelta a crear puede tomarse por la misma. No se probó todavía en una sesión real en Windows ni en Linux.
 
 ## 0.99.12 — 2026-12-31
 **Un «sí, hacelo» a algo que Claude solo había propuesto ahora cuenta como trabajo nuevo, y sale con el ayudante y el modelo elegidos.** Llega solo con el paquete.

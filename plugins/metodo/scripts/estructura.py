@@ -1709,10 +1709,15 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     total_avisos = sum(1 for l in lineas_salida if not l.startswith("✗"))
     # En modo aviso: si todo está bien, no imprime nada y sale 0. Si hay fallas, imprime y sale 0.
     if aviso:
-        if not todas and objetivo != raiz and {h[1] for h in hallazgos if h[0] == "error"} <= {"R1", "R2", "R4", "R5"}:
+        if not todas and objetivo != raiz:
             import nacer
-            if nacer.se_encarga(objetivo):   # carpeta nueva: ya lo dice nacer.py, y con otra orden («terminala ahora»)
+            # carpeta nueva: ya lo dice nacer.py, y con otra orden («terminala ahora»). Lo grave sale igual
+            if {h[1] for h in hallazgos if h[0] == "error"} <= {"R1", "R2", "R4", "R5"} and nacer.se_encarga(objetivo):
                 return 0
+            if nacer.sin_github(objetivo):   # la persona ya dijo que no quiere la copia en GitHub
+                sin_r1 = [x for x in lineas_salida if not x.startswith("✗ R1 ")]
+                total_errores -= len(lineas_salida) - len(sin_r1)
+                lineas_salida = sin_r1
         _imprimir_aviso(lineas_salida, registro, total_errores)
         return 0
 

@@ -6,23 +6,25 @@ Bash|PowerShell|Write, cuando Claude acaba de crear una) · por intención («es
 
 El molde no está acá (es plugins/metodo/estructura/ESTRUCTURA.md): los archivos salen de estructura.py (`plan_seguro` + `crear_nuevo`), y nunca pisa un archivo.
 
-Qué es «recién creada» (ante la duda, no se toca nada):
-- está directo en ~/Proyectos, o directo adentro de una carpeta que ya tiene proyectos adentro. El primer proyecto adentro de otro (todavía
-  sin ninguno) solo cuenta si la persona abre una sesión en la carpeta y está vacía: un `mkdir` ahí casi siempre es una carpeta común;
+Qué se completa solo: una carpeta VACÍA que no está adentro de otro repositorio de git. Cualquier otra que parezca nueva (ya tiene cosas, o
+está adentro de un repositorio) no se toca: se le dice a Claude, una vez al crearla y una vez al abrir una sesión en ella, qué se vio y cómo
+completarla si es un proyecto nuevo. Además, en los dos casos:
+- está directo en ~/Proyectos, o directo adentro de un proyecto o de una carpeta que ya tiene proyectos. El primer proyecto adentro de otro
+  solo cuenta si se abre una sesión en la carpeta: un `mkdir` ahí casi siempre es una carpeta común;
 - no empieza con «.» ni «_», no tiene nombre técnico o de paso (docs, src, «Nueva carpeta»…), no es un enlace ni una copia de trabajo;
-- está vacía, o nació hace menos de 48 h y no trae archivos más viejos que eso (una carpeta copiada o mudada). Donde el sistema no dice
-  cuándo nació (Python en Linux), solo vacía;
+- si tiene cosas, nació hace menos de 48 h (menos de 1 h al trabajar); donde el sistema no dice cuándo nació (Python en Linux), solo vacía;
 - no tiene commits ni remoto (un repositorio clonado o mudado nunca se toca).
-Al trabajar (PostToolUse) se pide más: que haya nacido hace menos de 1 h y que la acción la nombre (si no, puede ser de otra sesión); y si
-la de arriba mezcla proyectos con carpetas comunes, no se escribe: se le dice a Claude, una vez, cómo completarla si es un proyecto.
+Al trabajar (PostToolUse) la acción tiene que ser de las que crean carpetas (mkdir, New-Item, git init, install -d, escribir un archivo) y
+nombrar ESA carpeta, por su ruta y no por parecido: la de otra sesión no se toca.
 
 Uso:
   nacer.py hook                            lee el JSON del hook por la entrada estándar; nunca falla ni frena
   nacer.py completar <carpeta>             la completa a pedido, sin mirar nombre ni edad
   nacer.py descartar <carpeta> [--vaciar]  no es un proyecto: no se la vuelve a mirar. Con --vaciar además saca lo creado (por ejemplo, para
                                            clonar ahí), solo si nadie lo tocó; no lo borra: lo aparta en la carpeta de estado
+  nacer.py sin-github <carpeta>            la persona no quiere la copia en GitHub: no se ofrece más al abrir la carpeta
 
-Si la sesión se abre en una subcarpeta de una recién creada, se completa la de arriba, que es el proyecto.
+Al abrir se mira primero la carpeta de la sesión y después las de arriba, hasta el primer proyecto: nunca se habla de uno estando en otro.
 
 La raíz es ~/Proyectos; otra, con METODO_RAIZ_PROYECTOS=<ruta> (sirve para probar sin tocar lo de verdad; solo la mira este programa).
 Estado: <config de Claude>/state/nacer/, un archivo por carpeta, fuera de todo repositorio. Se apaga con NACER_OFF=1 o
@@ -53,6 +55,8 @@ RECIEN_AL_TRABAJAR = HORA
 TOPE_GIT = 9          # segundos para todas las llamadas a git de una pasada (el hook corta a los 15)
 TRABA_VIEJA = 60      # una traba de más de un minuto quedó de un proceso cortado
 IGNORABLES = {".DS_Store", "Thumbs.db", "desktop.ini", ".localized"}
+# lo que no se sube nunca; `!.env.example` después de `.env.*`, porque gana la última
+CLAVES_IGNORADAS = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12", "credentials*.json", "service-account*.json", "token*.txt")
 CLAVES_HEREDADAS = ("enabledPlugins", "extraKnownMarketplaces")
 NOMBRES_COMUNES = set("""
 docs doc src app lib libs bin build dist out output test tests prueba pruebas tmp temp node_modules vendor venv env assets img imgs images
@@ -83,16 +87,26 @@ def _ficha(c: Path) -> Path:
     return dir_estado() / (hashlib.sha1(os.path.normcase(str(c)).encode("utf-8", "surrogatepass")).hexdigest() + ".json")
 
 
+def _identidad(c: Path) -> str:
+    """Cuál carpeta es, no cómo se llama: si la borran y hacen otra con el mismo nombre, lo anotado de la anterior no vale."""
+    try:
+        s = os.stat(c)
+    except OSError:
+        return ""
+    nac = _nacimiento(s)
+    return f"{s.st_ino}:{'' if nac is None else int(nac)}"
+
+
 def leer(c: Path) -> dict:
     try:
         d = json.loads(_ficha(c).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
+        return d if isinstance(d, dict) and d.get("id") == _identidad(c) else {}
     except (OSError, ValueError):
         return {}
 
 
 def anotar(c: Path, **cambios) -> dict:
-    d = {**leer(c), "carpeta": str(c), **cambios}
+    d = {**leer(c), "carpeta": str(c), "id": _identidad(c), **cambios}
     f = _ficha(c)
     f.parent.mkdir(parents=True, exist_ok=True)
     nuevo = f.with_suffix(f".{os.getpid()}.tmp")
@@ -135,12 +149,14 @@ def nombre_comun(nombre: str) -> bool:
     return n.startswith((".", "_")) or n.lower() in NOMBRES_COMUNES or bool(_DE_PASO.fullmatch(n))
 
 
+def _nacimiento(s):
+    nac = getattr(s, "st_birthtime", None)
+    return s.st_ctime if nac is None and os.name == "nt" else nac
+
+
 def nacida_hace(c: Path):
     """Segundos desde que se creó la carpeta, o None si el sistema no lo dice."""
-    s = os.stat(c)
-    nac = getattr(s, "st_birthtime", None)
-    if nac is None and os.name == "nt":
-        nac = s.st_ctime
+    nac = _nacimiento(os.stat(c))
     return None if nac is None else max(0.0, time.time() - nac)
 
 
@@ -217,27 +233,31 @@ def lugar(c: Path, raiz: Path) -> str:
     return "proyecto" if cajas >= 3 * comunes else "dudoso"
 
 
-def nace_al_abrir(c: Path, raiz: Path) -> bool:
-    """¿La completa el hecho de abrir una sesión en ella?"""
+def _repo_de_arriba(c: Path):
+    import estructura as E
+    return E.raiz_del_repo(c.parent)[0]
+
+
+def que_hacer(c: Path, raiz: Path, abriendo: bool) -> str:
+    """'nace' (se completa sola), 'pregunta' (parece nueva pero lo decide Claude) o '' (no se toca ni se dice nada)."""
     donde = lugar(c, raiz)
-    if donde == "primera" and (not vacia(c) or (nacida_hace(c) or 0) > RECIEN_AL_ABRIR):
-        return False
-    return bool(donde) and recien_creada(c, RECIEN_AL_ABRIR)
-
-
-def recien_creada(c: Path, tope: float) -> bool:
-    contenido = _contenido(c)
-    if contenido:
+    if not donde or (donde == "primera" and not abriendo):
+        return ""
+    con_cosas, repo = not vacia(c), _repo_de_arriba(c)
+    if con_cosas or repo or donde == "primera":   # una vacía y suelta en su lugar puede esperar meses a que la abran
         edad = nacida_hace(c)
-        if edad is None or edad > tope:
-            return False
-        limite = time.time() - RECIEN_AL_ABRIR
-        if any(e.stat(follow_symlinks=False).st_mtime < limite for e in contenido):   # trae cosas más viejas: se copió o se mudó
-            return False
-    return git_sin_estrenar(c)
+        if (edad is None and con_cosas) or (edad or 0) > (RECIEN_AL_ABRIR if abriendo else RECIEN_AL_TRABAJAR):
+            return ""
+    if not git_sin_estrenar(c):
+        return ""
+    return "pregunta" if con_cosas or repo or (donde == "dudoso" and not abriendo) else "nace"
 
 
 # ───────────────────────── completar ─────────────────────────
+# usuario en la dirección, algo después de «?» o «#», o encabezados: ahí es donde viaja una clave
+_CON_CLAVE = re.compile(r'://[^"]*[@?#]|"[^"@/\s]+:[^"@/\s]+@|"headers"')
+
+
 def _heredado(madre: Path) -> dict:
     """Los paquetes que activa la caja de arriba y de dónde se bajan. Nada más: ni permisos ni hooks, ni una dirección con clave adentro."""
     try:
@@ -246,7 +266,7 @@ def _heredado(madre: Path) -> dict:
         return {}
     res = {k: d[k] for k in CLAVES_HEREDADAS if isinstance(d, dict) and isinstance(d.get(k), dict) and d[k]}
     if "extraKnownMarketplaces" in res:
-        sanas = {k: v for k, v in res["extraKnownMarketplaces"].items() if not re.search(r'://[^/"]*@|"headers"', json.dumps(v))}
+        sanas = {k: v for k, v in res["extraKnownMarketplaces"].items() if not _CON_CLAVE.search(json.dumps(v))}
         res["extraKnownMarketplaces"] = sanas
         if not sanas:
             del res["extraKnownMarketplaces"]
@@ -274,6 +294,8 @@ def completar(c: Path, raiz: Path) -> dict:
             heredado = _heredado(c.parent)
             if heredado:
                 contenido = json.dumps(heredado, ensure_ascii=False, indent=2) + "\n"
+        if rel == ".gitignore":
+            contenido += "# claves y credenciales: nunca se suben\n" + "".join(f"{x}\n" for x in CLAVES_IGNORADAS if x not in contenido.splitlines())
         motivo = E.crear_nuevo(c, rel, contenido)
         if motivo is None:
             creados[rel] = _huella(c / rel)
@@ -310,14 +332,19 @@ def _comando(programa: str, *args) -> str:
     return " ".join(["py -3" if os.name == "nt" else "python3", f'"{ruta}"' if _ruta_sana(ruta) else programa, *args])
 
 
-def _comando_github(c: Path, raiz: Path) -> str:
+def _duenia_github(c: Path, raiz: Path) -> str:
+    """La cuenta de la caja de arriba, si tiene su repositorio en GitHub: el de adentro va en la misma."""
+    if c.parent == raiz or not (c.parent / ".git").exists():
+        return ""
+    code, url = _git(c.parent, "remote", "get-url", "origin")
+    m = re.search(r"github\.com[:/]([A-Za-z0-9-]+)/", url) if code == 0 else None
+    return m.group(1) if m else ""
+
+
+def _comando_github(c: Path, raiz: Path, duenia: str) -> str:
     nombre = unicodedata.normalize("NFKD", c.name).encode("ascii", "ignore").decode()
     nombre = re.sub(r"[^A-Za-z0-9._-]+", "-", nombre).strip("-.")[:80] or "proyecto"
-    if c.parent != raiz and (c.parent / ".git").exists():   # el repositorio va en la misma cuenta que el de la caja de arriba
-        code, url = _git(c.parent, "remote", "get-url", "origin")
-        m = re.search(r"github\.com[:/]([A-Za-z0-9-]+)/", url) if code == 0 else None
-        nombre = f"{m.group(1)}/{nombre}" if m else nombre
-    return f'gh repo create "{nombre}" --private --source {_para_comando(c)} --remote origin --push'
+    return f'gh repo create "{duenia + "/" if duenia else ""}{nombre}" --private --source {_para_comando(c)} --remote origin --push'
 
 
 def hay_gh() -> bool:
@@ -332,7 +359,7 @@ def falta(c: Path) -> set:
     agentes = c / ".claude" / "agents"
     if not (agentes.is_dir() and any(agentes.glob("pm-*.md"))):
         res.add("equipo")
-    if _git(c, "remote", "get-url", "origin")[0] != 0:
+    if not leer(c).get("sin_github") and _git(c, "remote", "get-url", "origin")[0] != 0:
         res.add("github")
     return res
 
@@ -368,20 +395,44 @@ def mensaje(c: Path, raiz: Path, ficha: dict, pendiente: set, nueva: bool) -> st
         pasos.append("Creá el equipo con la skill metodo:crear-agente: el jefe de proyecto (pm-<proyecto>) y los especialistas que hagan falta, en "
                      ".claude/agents/ de ESA carpeta. Después corré " + _comando("agente-principal.py", "--carpeta", _para_comando(c))
                      + " (deja al jefe de proyecto al frente de las próximas sesiones de la carpeta).")
+    if pasos or "github" in pendiente:
+        pasos.append("Guardá eso en un commit agregando SOLO los archivos que escribiste vos, uno por uno por su nombre (git add -- CLAUDE.md docs/PRD.md …). "
+                     "Nunca git add -A ni git add . : puede haber claves o archivos personales. Lo que ya estaba en la carpeta no se sube sin decírselo a la persona.")
     if "github" in pendiente:
-        crear = _comando_github(c, raiz)
-        previo = "" if hay_gh() else ("En esta computadora no encuentro el programa de GitHub (gh): instalalo vos, con un solo sí de la persona (Mac: brew install gh; Windows: winget install "
-                                     "GitHub.cli). ")
-        pasos.append("Guardá lo anterior en un commit (nunca claves ni archivos personales) y creá vos el repositorio PRIVADO en GitHub: " + previo + crear
-                     + " . Después contáselo a la persona en una línea. Solo si falla o un permiso lo frena (no lo rodees), dejale UN comando: ese mismo, con "
-                     "gh auth login --web antes si gh no tiene su cuenta.")
+        duenia = _duenia_github(c, raiz)
+        cuenta = duenia or "<cuenta>"
+        pasos.append(f"Recién entonces hacele a la persona UNA sola pregunta, de sí o no: «¿Guardo una copia privada de {E.texto_seguro(c.name, 80)} en la cuenta "
+                     f"de GitHub {cuenta}?»" + ("" if duenia else " (la cuenta sale de: gh api user --jq .login)") + ". Sin su sí no se crea nada. Con su sí, hacelo vos: "
+                     + ("" if hay_gh() else "primero instalá el programa de GitHub (gh), que no lo encuentro en esta computadora (Mac: brew install gh; Windows: "
+                        "winget install GitHub.cli), y después ")
+                     + _comando_github(c, raiz, duenia) + " . Contáselo en una línea. Si falla o un permiso lo frena (no lo rodees), dejale UN comando: ese "
+                     "mismo, con gh auth login --web antes si gh no tiene su cuenta. Si dice que no: "
+                     + _comando("nacer.py", "sin-github", _para_comando(c)) + " , y no se le ofrece más.")
     L += [f"{i}. {p}" for i, p in enumerate(pasos, 1)]
     L.append(f"Si no es un proyecto: {_comando('nacer.py', 'descartar', _para_comando(c))} y no se avisa más."
-             + (" Si era para clonar un repositorio ahí, agregale --vaciar (saca lo creado)." if nueva else ""))
+             + (" Si era para clonar ahí un repositorio, o para que lo arme una herramienta que pide la carpeta vacía (npm create, create-next-app, "
+                "django-admin…), agregale --vaciar: aparta lo creado y queda vacía." if nueva else ""))
     if not _ruta_sana(c):
         L.append('Los comandos con "." van parado en la carpeta.')
     L.append(E.SON_DATOS)
     return "\n".join(L)
+
+
+def preguntar(c: Path, abriendo: bool) -> str:
+    """La que parece nueva pero no está vacía y suelta: no se escribe nada, se le cuenta a Claude una vez por camino."""
+    import estructura as E
+    anotar(c, **{"avisada_al_abrir" if abriendo else "avisada_al_trabajar": time.time()})
+    visto = []
+    if not vacia(c):
+        visto.append("ya tiene cosas adentro")
+    repo = _repo_de_arriba(c)
+    if repo:
+        visto.append(f"está adentro del repositorio {E.nombre_seguro(repo.name)}")
+    if not visto:
+        visto.append(f"está en {E.nombre_seguro(c.parent.name)}, que mezcla proyectos y carpetas comunes")
+    return (f"[metodo · carpeta nueva] La carpeta {E.nombre_seguro(c.name)} parece nueva, pero {' y '.join(visto)}: no escribí nada. Si es un proyecto NUEVO, "
+            f"corré {_comando('nacer.py', 'completar', _para_comando(c))} y seguí lo que diga. Si es una carpeta común, o una copiada, sincronizada, bajada o que ya "
+            f"existía, no lo corras y seguí con lo tuyo. {E.SON_DATOS}")
 
 
 def nacer(c: Path, raiz: Path) -> str:
@@ -401,32 +452,31 @@ def _tope_git():
 def al_abrir(cwd: str) -> str:
     raiz = raiz_proyectos()
     c = Path(os.path.realpath(cwd))
-    if raiz not in c.parents:   # lo barato primero: afuera de ~/Proyectos no se mira nada
+    if raiz not in c.parents or any(x.startswith(".") for x in c.relative_to(raiz).parts):   # afuera, o una copia de trabajo (es una hija)
         return ""
-    for p in (c, *c.parents):   # ¿esta carpeta, o la que la contiene, ya nació por acá?
+    import estructura as E
+    _tope_git()
+    for p in (c, *c.parents):   # primero la de la sesión; después la que la contiene, sin pasar de un proyecto a otro
         if p == raiz:
-            break
-        ficha = leer(p)
-        if ficha.get("descartada"):
             return ""
-        if ficha.get("completa") and p.is_dir() and not vacia(p):
-            if ficha.get("lista") or any(x.startswith(".") for x in c.relative_to(p).parts):   # lo segundo: una copia de trabajo, es una hija
-                return ""
-            _tope_git()
+        ficha = leer(p)
+        if ficha.get("descartada") or ficha.get("lista"):
+            return ""
+        if ficha.get("nacida") and not vacia(p):
+            if ficha.get("completa") is False and git_sin_estrenar(p):   # quedó a medias (proceso cortado): se retoma
+                return nacer(p, raiz)
             pendiente = falta(p)
             if not pendiente:
                 anotar(p, lista=True)
                 return ""
             return mensaje(p, raiz, ficha, pendiente, False)
-    if any(x.startswith(".") for x in c.relative_to(raiz).parts):   # copias de trabajo y carpetas internas
-        return ""
-    _tope_git()
-    for p in (c, *c.parents):   # la carpeta, o la recién creada que la contiene
-        if p == raiz:
-            break
-        # una que quedó a medias (proceso cortado) se retoma aunque ya no parezca nueva, mientras su git siga sin estrenar
-        if nace_al_abrir(p, raiz) or (leer(p).get("completa") is False and lugar(p, raiz) and git_sin_estrenar(p)):
-            return nacer(p, raiz)
+        if ficha.get("avisada_al_abrir"):
+            return ""
+        que = que_hacer(p, raiz, True)
+        if que:
+            return nacer(p, raiz) if que == "nace" else preguntar(p, True)
+        if E.es_caja(p) or os.path.lexists(p / ".git"):
+            return ""
     return ""
 
 
@@ -440,7 +490,17 @@ def se_encarga(c: Path) -> bool:
         ficha = leer(c)
         if ficha.get("descartada") or ficha.get("nacida"):
             return not ficha.get("lista")
-        return nace_al_abrir(c, raiz)
+        if ficha.get("avisada_al_abrir"):   # los dos avisos corren a la vez: solo en esa apertura habla este
+            return time.time() - ficha["avisada_al_abrir"] < 60
+        return bool(que_hacer(c, raiz, True))
+    except Exception:
+        return False
+
+
+def sin_github(c: Path) -> bool:
+    """La persona dijo que no quiere la copia en GitHub (lo pregunta el aviso de estructura.py)."""
+    try:
+        return bool(leer(Path(os.path.realpath(c))).get("sin_github"))
     except Exception:
         return False
 
@@ -468,37 +528,155 @@ def _nuevas(raiz: Path):
                 pila.append((p, nivel + 1))
 
 
-def _plano(s: str) -> str:
-    return re.sub(r"[\\\"'`]", "", unicodedata.normalize("NFC", s)).lower()
+_ANTES_DE_LA_ORDEN = {"sudo", "command", "time", "then", "do", "else", "if", "while", "until", "!", "{", "env"}
 
 
-def tras_herramienta(entrada) -> str:
+def _ordenes(texto: str, powershell: bool) -> list:
+    """El comando partido en órdenes y cada una en palabras, con las comillas resueltas. Simple a propósito: lo que no entiende (llaves,
+    variables armadas antes, texto de un «<<») no coincide con ninguna carpeta, y esa se ve al abrir una sesión en ella."""
+    escape = "`" if powershell else "\\"
+    ordenes, palabras, palabra, comilla, salto = [], [], None, "", False
+    i, n = 0, len(texto)
+
+    def cerrar():
+        nonlocal palabra, salto
+        if palabra is not None:
+            if not salto:
+                palabras.append(palabra)
+            palabra, salto = None, False
+
+    while i < n:
+        x = texto[i]
+        if comilla:
+            if x == comilla:
+                comilla = ""
+            elif x == escape and comilla == '"' and i + 1 < n and (powershell or texto[i + 1] in '"\\$`\n'):
+                i += 1
+                palabra += texto[i]
+            else:
+                palabra += x
+        elif x in "'\"":
+            comilla, palabra = x, palabra or ""
+        elif x == escape and i + 1 < n:
+            i += 1
+            if texto[i] != "\n":
+                palabra = (palabra or "") + texto[i]
+        elif x in "<>":
+            if texto.startswith("<<", i):   # lo que sigue es texto, no órdenes
+                break
+            if palabra is not None and palabra.isdigit():
+                palabra = None
+            cerrar()
+            while i + 1 < n and texto[i + 1] in ">&|":
+                i += 1
+            salto = True   # la palabra que sigue es a dónde se escribe
+        elif x in ";|&()\n":
+            cerrar()
+            salto = False
+            ordenes.append(palabras)
+            palabras = []
+        elif x.isspace():
+            cerrar()
+        elif x == "#" and palabra is None:
+            while i + 1 < n and texto[i + 1] != "\n":
+                i += 1
+        else:
+            palabra = (palabra or "") + x
+        i += 1
+    cerrar()
+    return [o for o in [*ordenes, palabras] if o]
+
+
+def _carpetas_que_crea(texto: str, powershell: bool) -> list:
+    """[(carpeta tal como está escrita, desde dónde)] de las órdenes que crean carpetas."""
+    res = []
+    for o in _ordenes(texto, powershell):
+        while o and (o[0].lower() in _ANTES_DE_LA_ORDEN or re.match(r"\w+=", o[0])):
+            o = o[1:]
+        if not o:
+            continue
+        programa, resto, desde = re.split(r"[\\/]", o[0])[-1].lower(), o[1:], ""
+        if programa.endswith(".exe"):
+            programa = programa[:-4]
+        if programa == "git":
+            while resto and resto[0].startswith("-"):
+                if resto[0] == "-C" and len(resto) > 1:
+                    desde = os.path.join(desde, resto[1])
+                resto = resto[2 if resto[0] in ("-C", "-c") else 1:]
+            if resto[:1] != ["init"]:
+                continue
+            donde, salta = [], False
+            for a in resto[1:]:
+                if not a.startswith("-") and not salta:
+                    donde.append(a)
+                salta = a in ("-b", "--initial-branch", "--template", "--separate-git-dir", "--object-format")
+            res += [(a, desde) for a in donde or ["."]]
+        elif programa in ("mkdir", "md", "new-item", "ni") or (programa == "install" and any(re.match(r"-[A-Za-z]*d|--directory$", a) for a in resto)):
+            res += [(a, desde) for a in resto if not a.startswith("-")]
+    return res
+
+
+def _igual(a: str) -> str:
+    return unicodedata.normalize("NFC", a).casefold()
+
+
+def _ampliar(ruta: str) -> str:
+    ruta = re.sub(r"^(~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)(?=[\\/]|$)", lambda _: str(Path.home()), ruta, flags=re.I)
+    return re.sub(r"^/([A-Za-z])(?=/)", r"\1:", ruta) if os.name == "nt" else ruta   # /c/Users en Git Bash
+
+
+def _es_esta(escrita: str, c: Path, desde: str) -> bool:
+    """¿Lo escrito nombra la carpeta `c` (o algo que está adentro)? Por la ruta entera. Una relativa puede venir después de un `cd` que acá no
+    se ve: ahí tiene que coincidir completa con el final de la ruta de `c`."""
+    ruta = _ampliar(escrita.strip())
+    if not ruta:
+        return False
+    entera = os.path.normpath(os.path.join(desde, ruta))
+    if os.path.isabs(ruta) or os.path.isdir(entera):
+        for p in (Path(entera), *Path(entera).parents):
+            try:
+                if os.path.samefile(p, c):
+                    return True
+            except OSError:
+                continue
+        return False
+    partes = [x for x in re.split(r"[\\/]", ruta) if x not in ("", ".", "..")]
+    if partes and "$" in partes[0]:
+        partes = partes[1:]
+    for k in range(1, min(len(partes), len(c.parts)) + 1):
+        if [_igual(x) for x in partes[:k]] == [_igual(x) for x in c.parts[-k:]] and c.joinpath(*partes[k:]).is_dir():
+            return True
+    return False
+
+
+def tras_herramienta(datos: dict) -> str:
+    entrada = datos.get("tool_input")
     if not isinstance(entrada, dict):
         return ""
+    cwd = str(datos.get("cwd") or os.getcwd())
+    if entrada.get("command"):
+        escritas = [(a, os.path.join(cwd, _ampliar(d))) for a, d in _carpetas_que_crea(str(entrada["command"]), datos.get("tool_name") == "PowerShell")]
+    else:
+        escritas = [(os.path.dirname(str(entrada.get("file_path") or "")), cwd)]
+    escritas = [x for x in escritas if x[0]]
+    if not escritas:   # casi siempre: no se crea ninguna carpeta y no se mira nada
+        return ""
     raiz = raiz_proyectos()
-    accion = _plano(" ".join(str(entrada.get(k) or "") for k in ("command", "file_path")))
     textos = []
-    for c in list(_nuevas(raiz)):
-        if _plano(c.name) not in accion:
+    _tope_git()
+    corte = time.monotonic() + TOPE_GIT
+    for c in sorted(_nuevas(raiz)):
+        if time.monotonic() > corte:   # muchas juntas: las que queden se completan al abrirlas
+            break
+        if not any(_es_esta(a, c, d) for a, d in escritas):
             continue
         ficha = leer(c)
-        # ya atendida; salvo que nació, se la borró y es otra vacía con el mismo nombre
+        # ya atendida; salvo que nació y ahora está vacía otra vez
         if ficha and (ficha.get("descartada") or not ficha.get("nacida") or not vacia(c)):
             continue
-        donde = lugar(c, raiz)
-        if donde not in ("proyecto", "dudoso"):
-            continue
-        _tope_git()
-        if not recien_creada(c, RECIEN_AL_TRABAJAR):
-            continue
-        if donde == "proyecto":
-            textos.append(nacer(c, raiz))
-        else:
-            import estructura as E
-            anotar(c, consultada=True)
-            textos.append(f"[metodo · carpeta nueva] {E.nombre_seguro(c.name)} quedó adentro de {E.nombre_seguro(c.parent.name)}, que tiene proyectos y también "
-                          f"carpetas comunes. Si es un proyecto nuevo, corré {_comando('nacer.py', 'completar', _para_comando(c))}; si es una carpeta común, "
-                          f"no hagas nada. {E.SON_DATOS}")
+        que = que_hacer(c, raiz, False)
+        if que:
+            textos.append(nacer(c, raiz) if que == "nace" else preguntar(c, False))
     return "\n\n".join(t for t in textos if t)
 
 
@@ -512,7 +690,7 @@ def modo_hook():
         if evento == "SessionStart":
             texto = al_abrir(datos.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
         elif evento == "PostToolUse":
-            texto = tras_herramienta(datos.get("tool_input"))
+            texto = tras_herramienta(datos)
         else:
             return
         if texto:
@@ -561,6 +739,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("descartar", help="la carpeta no es un proyecto: no se avisa más")
     p.add_argument("carpeta")
     p.add_argument("--vaciar", action="store_true", help="además aparta lo creado, si nadie lo tocó")
+    p = sub.add_parser("sin-github", help="la persona no quiere la copia en GitHub: no se ofrece más")
+    p.add_argument("carpeta")
     a = ap.parse_args(argv)
     if a.que == "hook":
         modo_hook()
@@ -577,6 +757,10 @@ def main(argv=None) -> int:
             return 1
         anotar(c, descartada=True)
         print(f"Listo ✓ {E.nombre_seguro(c.name)} no se vuelve a mirar" + (f"; lo creado quedó apartado en {dir_estado() / 'apartado'}" if a.vaciar else ""))
+        return 0
+    if a.que == "sin-github":
+        anotar(c, sin_github=True)
+        print(f"Listo ✓ {E.nombre_seguro(c.name)} queda solo en esta computadora; la copia en GitHub no se ofrece más al abrirla")
         return 0
     if not git_sin_estrenar(c):
         print("Falta: ya tiene commits o remoto, es una copia de trabajo o su git trae programas propios; para esa usá `estructura.py arreglar` ✗")
