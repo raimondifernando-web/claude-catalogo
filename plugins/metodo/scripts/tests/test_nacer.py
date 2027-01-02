@@ -1,6 +1,8 @@
 """nacer.py (una carpeta de proyecto nueva nace completa): de punta a punta con el JSON que mandan los hooks, y los casos en los que
 NO tiene que tocar nada. Siempre con una carpeta personal falsa.
 Disparador: encadenado — python3 -m unittest discover -s plugins/metodo/scripts/tests."""
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -8,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,8 +21,9 @@ for _p in (str(SCRIPTS), str(Path(__file__).resolve().parent)):
         sys.path.insert(0, _p)
 
 import nacer as N  # noqa: E402
-from _bash import BASH, SIN_BASH  # noqa: E402
+from _bash import BASH, SIN_BASH, escribir_ejecutable  # noqa: E402
 
+BASH = BASH and shutil.which(BASH)   # con la ruta entera: una prueba achica el PATH
 MOLDE = {"CLAUDE.md", ".claude/settings.json", ".gitignore", "docs/PRD.md", "docs/decisiones.md", "docs/planes/README.md"}
 VIEJO = time.time() - 30 * 86400
 
@@ -52,11 +56,28 @@ class Base(unittest.TestCase):
                               capture_output=True, text=True, encoding="utf-8", cwd=self.casa, env=dict(os.environ))
 
     def hook(self, **datos):
-        r = self.correr("hook", entrada=datos)
+        """El modo hook, en este mismo proceso (rápido). Con el comando real de hooks.json: `hook_real`."""
+        import estructura
+        estructura.LIMITE_GIT = None
+        salida = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(datos))), contextlib.redirect_stdout(salida):
+            N.modo_hook()
+        return self.contexto(salida.getvalue(), datos)
+
+    def hook_real(self, env=None, **datos):
+        """Corre la línea de hooks.json tal cual, con bash y CLAUDE_PLUGIN_ROOT. Devuelve (lo que le llega a Claude, segundos)."""
+        hooks = json.loads((SCRIPTS.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        (h,) = [h for g in hooks[datos["hook_event_name"]] for h in g["hooks"] if "nacer.py" in h["command"]]
+        t = time.monotonic()
+        r = subprocess.run([BASH, "-c", h["command"]], input=json.dumps(datos), capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "CLAUDE_PLUGIN_ROOT": SCRIPTS.parent.as_posix(), **(env or {})})
         self.assertEqual((r.returncode, r.stderr), (0, ""))
-        if not r.stdout:
+        return self.contexto(r.stdout, datos), time.monotonic() - t
+
+    def contexto(self, salida, datos):
+        if not salida:
             return ""
-        h = json.loads(r.stdout)["hookSpecificOutput"]
+        h = json.loads(salida)["hookSpecificOutput"]
         self.assertEqual(h["hookEventName"], datos["hook_event_name"])
         return h["additionalContext"]
 
@@ -73,6 +94,7 @@ class Base(unittest.TestCase):
         (c / ".claude" / "settings.json").write_text(settings, encoding="utf-8")
         if repo:
             self.git(c, "init", "-q")
+            self.git(c, "commit", "-q", "--allow-empty", "-m", "ya existía")
         return c
 
     def archivos(self, c):
@@ -127,10 +149,7 @@ class DePuntaAPunta(Base):
             self.assertIn("py -3 ", e[0][1]["command"])
             c = self.raiz / nombre
             c.mkdir()
-            r = subprocess.run([BASH, "-c", e[0][1]["command"]], input=json.dumps({"hook_event_name": evento, "cwd": str(c), **datos}),
-                               capture_output=True, text=True, encoding="utf-8", env={**os.environ, "CLAUDE_PLUGIN_ROOT": SCRIPTS.parent.as_posix()})
-            self.assertEqual(r.returncode, 0)
-            self.assertIn("metodo:crear-agente", r.stdout)
+            self.assertIn("metodo:crear-agente", self.hook_real(hook_event_name=evento, cwd=str(c), **datos)[0])
             self.completa(c)
 
     def test_no_pisa_ni_guarda_lo_que_ya_habia(self):
@@ -151,9 +170,18 @@ class DePuntaAPunta(Base):
         Path(os.environ["GIT_CONFIG_GLOBAL"]).write_text("", encoding="utf-8")
         c = self.raiz / "SinNombre"
         c.mkdir()
-        self.assertIn("user.email", self.abrir(c))
+        t = self.abrir(c)
         self.assertEqual(self.archivos(c), MOLDE)
         self.assertEqual(self.git(c, "for-each-ref"), "")
+        for frase in ("el primer commit NO se hizo", "1. Guardá el primer commit", "user.email", "sin --global", "completar"):
+            self.assertIn(frase, t)
+        self.assertIn("1. Guardá el primer commit", self.abrir(c))   # si no se resolvió, se recuerda
+        self.git(c, "config", "user.name", "Persona")                # lo que hace Claude en la misma pasada
+        self.git(c, "config", "user.email", "persona@ejemplo.test")
+        r = self.correr("completar", str(c))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("Guardá el primer commit", r.stdout)
+        self.completa(c)
 
     def test_un_hook_de_git_de_la_persona_no_corre(self):
         ganchos = self.casa / "ganchos"
@@ -177,7 +205,102 @@ class DePuntaAPunta(Base):
         self.assertEqual(set(self.git(c, "ls-files").splitlines()), MOLDE - {".claude/settings.json"})
 
 
+@unittest.skipUnless(BASH, SIN_BASH)
+class ComputadoraDeUnCliente(Base):
+    """Una carpeta por área en ~/Proyectos, sin CLAUDE.md arriba, sin agentes propios, sin identidad de git ni gh, y nadie que escriba
+    comandos. Siempre por el comando real de hooks.json."""
+    def setUp(self):
+        super().setUp()
+        for k in ("GIT_CONFIG_GLOBAL", "CLAUDE_CONFIG_DIR"):   # como en una computadora de verdad: todo sale de la carpeta personal
+            os.environ.pop(k)
+        (self.casa / "gitconfig").unlink()
+        for n in ("Administración", "Ventas 2026"):
+            (self.raiz / n).mkdir()
+            (self.raiz / n / "planilla.txt").write_text("x", encoding="utf-8")
+            os.utime(self.raiz / n / "planilla.txt", (VIEJO, VIEJO))
+        if os.name != "nt":   # un PATH con git y python pero sin gh
+            binarios = self.casa / "bin"
+            binarios.mkdir()
+            for n, real in (("git", shutil.which("git")), ("python3", sys.executable)):
+                escribir_ejecutable(binarios / n, f'#!/bin/sh\nexec "{real}" "$@"\n')
+            os.environ["PATH"] = str(binarios)
+
+    def nacio(self, c, texto):
+        self.assertEqual(self.archivos(c), MOLDE)
+        self.assertEqual(self.git(c, "symbolic-ref", "--short", "HEAD"), "main")
+        for frase in ("metodo:crear-agente", "creá vos el repositorio PRIVADO", "1. Guardá el primer commit", "el primer commit NO se hizo",
+                      "en una línea", "sin preguntarle a la persona nada técnico"):
+            self.assertIn(frase, texto)
+        self.assertTrue((self.casa / ".claude" / "state" / "nacer").is_dir())
+        for n in ("Administración", "Ventas 2026"):
+            self.assertEqual([p.name for p in (self.raiz / n).iterdir()], ["planilla.txt"])   # las de siempre, intactas
+
+    def test_abre_la_sesion_en_una_carpeta_con_espacios_y_acentos(self):
+        c = self.raiz / "Depósito y Logística"
+        c.mkdir()
+        t, _ = self.hook_real(hook_event_name="SessionStart", source="startup", cwd=str(c))
+        self.nacio(c, t)
+        self.assertIn('gh repo create "Deposito-y-Logistica" --private', t)
+        self.assertIn('Depósito y Logística" --remote origin', t)
+
+    def test_se_lo_pide_a_claude(self):
+        c = self.raiz / "Compras Año Próximo"
+        c.mkdir()
+        t, _ = self.hook_real(hook_event_name="PostToolUse", tool_name="Bash", cwd=str(self.casa),
+                              tool_input={"command": 'mkdir "$HOME/Proyectos/Compras Año Próximo"'})
+        self.nacio(c, t)
+
+    def test_abre_la_sesion_en_una_subcarpeta_de_la_nueva(self):
+        c = self.raiz / "Obra Ñandú"
+        (c / "Planos").mkdir(parents=True)
+        t, _ = self.hook_real(hook_event_name="SessionStart", source="startup", cwd=str(c / "Planos"))
+        if N.nacida_hace(c) is None:   # Python en Linux: no se sabe cuándo nació una que ya tiene algo; no se toca
+            self.assertEqual(t, "")
+            return
+        self.nacio(c, t)
+        self.assertEqual(list((c / "Planos").iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "en Windows no se le puede sacar gh del PATH sin sacar git")
+    def test_sin_gh_lo_dice(self):
+        with mock.patch.object(N.os.path, "exists", lambda p, real=os.path.exists: False if str(p).endswith("/gh") else real(p)):
+            self.assertFalse(N.hay_gh())
+            c = self.raiz / "SinGh"
+            c.mkdir()
+            self.assertIn("no encuentro el programa de GitHub", self.abrir(c))
+
+    def test_con_muchas_carpetas_tarda_poco(self):
+        for i in range(60):
+            for j in range(8):
+                (self.raiz / f"Area {i}" / f"cosa {j}").mkdir(parents=True)
+        c = self.raiz / "Última"
+        c.mkdir()
+        _, sin_nada = self.hook_real(hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": "ls"})
+        t, naciendo = self.hook_real(hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": "mkdir Última"})
+        self.nacio(c, t)
+        print(f"[nacer.py con 540 carpetas: {sin_nada:.2f} s sin novedad, {naciendo:.2f} s completando]", file=sys.stderr)
+        self.assertLess(sin_nada, 5)
+        self.assertLess(naciendo, 12)   # el hook corta a los 15
+
+
 class Adentro(Base):
+    def test_el_primer_proyecto_adentro_de_otro_solo_al_abrir_una_sesion(self):
+        self.caja("Obra")
+        c = self.raiz / "Obra" / "Presupuestador"
+        c.mkdir()
+        self.assertEqual(self.tras_bash("mkdir Presupuestador"), "")
+        self.intacta(c)
+        self.assertIn("metodo:crear-agente", self.abrir(c))
+        self.assertEqual(self.archivos(c), MOLDE)
+        for n, edad in (("conalgo", 60), ("vieja", 30 * 86400)):   # con cosas adentro, o vacía hace mucho: una carpeta común
+            d = self.raiz / "Obra" / n
+            d.mkdir()
+            if n == "conalgo":
+                (d / "x.txt").write_text("x", encoding="utf-8")
+            shutil.rmtree(c, ignore_errors=True)
+            with mock.patch.object(N, "nacida_hace", return_value=edad):
+                self.assertEqual(self.abrir(d), "")
+            self.intacta(d)
+
     def test_hereda_solo_los_paquetes_de_la_caja_de_arriba(self):
         self.caja("Empresa", json.dumps({
             "enabledPlugins": {"a@m": True}, "permissions": {"allow": ["Bash"]}, "hooks": {"Stop": []}, "env": {"X": "1"},
@@ -261,7 +384,7 @@ class NoToca(Base):
         self.caja("Empresa")
         self.caja("Empresa/Ventas")
         for rel in ("docs", "node_modules", "Nueva carpeta (2)", "Nueva carpeta con elementos", "carpeta sin título 3", "untitled folder", "New Folder",
-                    ".oculta", "_archivo", "_archivo/cosa", "Empresa/docs", "Empresa/Ventas/informes", "Empresa/Ventas/src", "Empresa/.worktrees/tema"):
+                    ".oculta", "_archivo", "_archivo/cosa", "Empresa/docs", "Empresa/Ventas/src", "Empresa/Ventas/src/cosa", "Empresa/.worktrees/tema"):
             c = self.raiz / rel
             c.mkdir(parents=True, exist_ok=True)
             with self.subTest(rel):
@@ -315,6 +438,42 @@ class NoToca(Base):
             r = subprocess.run([sys.executable, str(SCRIPTS / "nacer.py"), "hook"], input=crudo, capture_output=True, text=True,
                                cwd=self.casa, env=dict(os.environ))
             self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), crudo)
+
+
+class OtrosSistemas(Base):
+    def test_edad_segun_lo_que_dice_cada_sistema(self):
+        ahora = time.time()
+        casos = (("nt", {"st_ctime": ahora - 100}, 100), ("nt", {"st_birthtime": ahora - 50, "st_ctime": ahora}, 50),
+                 ("posix", {"st_birthtime": ahora - 50, "st_ctime": ahora}, 50), ("posix", {"st_ctime": ahora}, None))
+        for sistema, datos, esperado in casos:
+            with mock.patch.object(N.os, "stat", return_value=types.SimpleNamespace(**datos)), mock.patch.object(N.os, "name", sistema):
+                edad = N.nacida_hace("x")
+            self.assertEqual(edad if edad is None else round(edad), esperado)
+
+    def test_sin_fecha_de_nacimiento_solo_las_vacias(self):
+        llena, vacia = self.raiz / "Llena", self.raiz / "Vacía"
+        llena.mkdir()
+        vacia.mkdir()
+        (llena / "x.txt").write_text("x", encoding="utf-8")
+        with mock.patch.object(N, "nacida_hace", return_value=None):
+            self.assertEqual(self.tras_bash("mkdir Llena Vacía").count("carpeta nueva]"), 1)
+        self.intacta(llena)
+        self.assertEqual(self.archivos(vacia), MOLDE)
+
+    def test_ruta_de_windows_en_la_accion(self):
+        c = self.raiz / "Kiosco"
+        c.mkdir()
+        self.assertIn("crear-agente", self.hook(hook_event_name="PostToolUse", tool_name="Write",
+                                                tool_input={"file_path": "C:\\Users\\x\\Proyectos\\Kiosco\\notas.md"}))
+
+    def test_otra_raiz_por_variable(self):
+        otra = self.casa / "otra raíz"
+        (otra / "Ensayo").mkdir(parents=True)
+        (self.raiz / "Quieta").mkdir()
+        with mock.patch.dict(os.environ, {"METODO_RAIZ_PROYECTOS": str(otra)}):
+            self.assertIn("crear-agente", self.abrir(otra / "Ensayo"))
+            self.assertEqual(self.abrir(self.raiz / "Quieta"), "")
+        self.assertEqual(self.archivos(otra / "Ensayo"), MOLDE)
 
 
 class Despues(Base):

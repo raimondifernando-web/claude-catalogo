@@ -7,7 +7,8 @@ Bash|PowerShell|Write, cuando Claude acaba de crear una) · por intención («es
 El molde no está acá (es plugins/metodo/estructura/ESTRUCTURA.md): los archivos salen de estructura.py (`plan_seguro` + `crear_nuevo`), y nunca pisa un archivo.
 
 Qué es «recién creada» (ante la duda, no se toca nada):
-- está directo en ~/Proyectos, o directo adentro de una carpeta que ya tiene proyectos adentro;
+- está directo en ~/Proyectos, o directo adentro de una carpeta que ya tiene proyectos adentro. El primer proyecto adentro de otro (todavía
+  sin ninguno) solo cuenta si la persona abre una sesión en la carpeta y está vacía: un `mkdir` ahí casi siempre es una carpeta común;
 - no empieza con «.» ni «_», no tiene nombre técnico o de paso (docs, src, «Nueva carpeta»…), no es un enlace ni una copia de trabajo;
 - está vacía, o nació hace menos de 48 h y no trae archivos más viejos que eso (una carpeta copiada o mudada). Donde el sistema no dice
   cuándo nació (Python en Linux), solo vacía;
@@ -21,6 +22,9 @@ Uso:
   nacer.py descartar <carpeta> [--vaciar]  no es un proyecto: no se la vuelve a mirar. Con --vaciar además saca lo creado (por ejemplo, para
                                            clonar ahí), solo si nadie lo tocó; no lo borra: lo aparta en la carpeta de estado
 
+Si la sesión se abre en una subcarpeta de una recién creada, se completa la de arriba, que es el proyecto.
+
+La raíz es ~/Proyectos; otra, con METODO_RAIZ_PROYECTOS=<ruta> (sirve para probar sin tocar lo de verdad; solo la mira este programa).
 Estado: <config de Claude>/state/nacer/, un archivo por carpeta, fuera de todo repositorio. Se apaga con NACER_OFF=1 o
 <config de Claude>/metodo/nacer.apagado. Python 3.9+, sin dependencias."""
 import argparse
@@ -72,7 +76,7 @@ def apagado() -> bool:
 
 
 def raiz_proyectos() -> Path:
-    return Path(os.path.realpath(Path.home() / "Proyectos"))
+    return Path(os.path.realpath(os.path.expanduser(os.environ.get("METODO_RAIZ_PROYECTOS") or str(Path.home() / "Proyectos"))))
 
 
 def _ficha(c: Path) -> Path:
@@ -174,11 +178,11 @@ def git_sin_estrenar(c: Path) -> bool:
 
 
 def _hermanas(madre: Path, menos: Path) -> tuple:
-    """(proyectos, carpetas comunes) que ya hay en `madre`. Si `madre` está adentro de un repositorio, solo cuenta como proyecto la que
+    """(proyectos, carpetas comunes, paquetes) que ya hay en `madre`. Si `madre` está adentro de un repositorio, solo cuenta como proyecto la que
     tiene el suyo: en un repositorio con muchos paquetes cada uno puede tener su CLAUDE.md sin ser un proyecto aparte."""
     import estructura as E
     repo, _ = E.raiz_del_repo(madre)
-    cajas = comunes = 0
+    cajas = comunes = paquetes = 0
     for h in madre.iterdir():
         if h == menos or not h.is_dir() or h.is_symlink() or nombre_comun(h.name):
             continue
@@ -186,11 +190,13 @@ def _hermanas(madre: Path, menos: Path) -> tuple:
             cajas += 1
         else:
             comunes += 1
-    return cajas, comunes
+            paquetes += E.es_caja(h)   # con CLAUDE.md pero sin repositorio propio, adentro de otro: un paquete de un repositorio grande
+    return cajas, comunes, paquetes
 
 
 def lugar(c: Path, raiz: Path) -> str:
-    """'proyecto' (acá va un proyecto), 'dudoso' (la de arriba mezcla proyectos y carpetas comunes) o '' (no es lugar de proyecto)."""
+    """'proyecto' (acá va un proyecto), 'dudoso' (la de arriba mezcla proyectos y carpetas comunes),
+    'primera' (sería el primer proyecto adentro de otro) o '' (no es lugar de proyecto)."""
     try:
         partes = c.relative_to(raiz).parts
     except ValueError:
@@ -204,10 +210,19 @@ def lugar(c: Path, raiz: Path) -> str:
         if (madre / ".git").is_file():   # adentro de una copia de trabajo
             return ""
         madre = madre.parent
-    cajas, comunes = _hermanas(c.parent, c)
+    import estructura as E
+    cajas, comunes, paquetes = _hermanas(c.parent, c)
     if not cajas:
-        return ""
+        return "primera" if E.es_caja(c.parent) and not paquetes else ""
     return "proyecto" if cajas >= 3 * comunes else "dudoso"
+
+
+def nace_al_abrir(c: Path, raiz: Path) -> bool:
+    """¿La completa el hecho de abrir una sesión en ella?"""
+    donde = lugar(c, raiz)
+    if donde == "primera" and (not vacia(c) or (nacida_hace(c) or 0) > RECIEN_AL_ABRIR):
+        return False
+    return bool(donde) and recien_creada(c, RECIEN_AL_ABRIR)
 
 
 def recien_creada(c: Path, tope: float) -> bool:
@@ -274,9 +289,9 @@ def completar(c: Path, raiz: Path) -> dict:
         if code == 0:
             commit = _git(c, "rev-parse", "HEAD")[1]
         elif _git(c, "config", "user.email")[0] != 0:
-            problemas.append("no se hizo el primer commit: git no tiene nombre y correo en esta computadora (user.name y user.email)")
+            problemas.append("el primer commit NO se hizo, porque git no sabe quién es la persona (sigue abajo)")
         else:
-            problemas.append("no se pudo hacer el primer commit")
+            problemas.append("el primer commit NO se pudo hacer (sigue abajo)")
     return anotar(c, commit=commit, problemas=problemas, completa=True)
 
 
@@ -305,8 +320,15 @@ def _comando_github(c: Path, raiz: Path) -> str:
     return f'gh repo create "{nombre}" --private --source {_para_comando(c)} --remote origin --push'
 
 
+def hay_gh() -> bool:
+    # una app abierta desde el Dock no siempre trae en el PATH la carpeta de Homebrew
+    return bool(shutil.which("gh")) or any(os.path.exists(x) for x in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh"))
+
+
 def falta(c: Path) -> set:
     res = set()
+    if _git(c, "for-each-ref", "--count=1") == (0, ""):
+        res.add("commit")
     agentes = c / ".claude" / "agents"
     if not (agentes.is_dir() and any(agentes.glob("pm-*.md"))):
         res.add("equipo")
@@ -331,10 +353,15 @@ def mensaje(c: Path, raiz: Path, ficha: dict, pendiente: set, nueva: bool) -> st
         L = [f"[metodo · carpeta nueva] La carpeta {nombre} es un proyecto nuevo y le creé lo que le faltaba: {creados}"
              + ("; con su git y un primer commit." if ficha.get("commit") else ".")]
         L += [f"Atención: {E.texto_seguro(p)}." for p in ficha.get("problemas") or []]
-        L.append("Antes de trabajar en el proyecto, terminá de armarla vos, sin pedirle a la persona que lo haga:")
+        L.append("Antes de trabajar en el proyecto, terminá de armarla vos en esta misma pasada, sin preguntarle a la persona nada técnico:")
     else:
-        L = [f"[metodo · carpeta nueva] La carpeta {nombre}, creada hace poco, no está terminada de armar. Hacelo vos antes de seguir:"]
+        L = [f"[metodo · carpeta nueva] La carpeta {nombre}, creada hace poco, no está terminada de armar. Hacelo vos antes de seguir, sin preguntarle a la persona nada técnico:"]
     pasos = []
+    if "commit" in pendiente:
+        pasos.append("Guardá el primer commit, que falta. Si git no sabe quién es la persona, poné su nombre y su correo SOLO en esa carpeta (git config user.name y "
+                     "user.email, sin --global): su nombre sale de su ficha personal y el correo de su cuenta de GitHub (gh api user: "
+                     "<id>+<login>@users.noreply.github.com); preguntale únicamente lo que no encuentres. Después corré "
+                     + _comando("nacer.py", "completar", _para_comando(c)) + " , que hace el commit.")
     if _sin_llenar(c):
         pasos.append("Completá CLAUDE.md y docs/PRD.md con lo que de verdad se sabe. Nada inventado: lo que falte queda «Por confirmar».")
     if "equipo" in pendiente:
@@ -342,8 +369,12 @@ def mensaje(c: Path, raiz: Path, ficha: dict, pendiente: set, nueva: bool) -> st
                      ".claude/agents/ de ESA carpeta. Después corré " + _comando("agente-principal.py", "--carpeta", _para_comando(c))
                      + " (deja al jefe de proyecto al frente de las próximas sesiones de la carpeta).")
     if "github" in pendiente:
-        pasos.append("Guardá eso en un commit y dejale a la persona UN comando, que crea el repositorio privado en GitHub (lo corre ella, no vos): "
-                     + _comando_github(c, raiz))
+        crear = _comando_github(c, raiz)
+        previo = "" if hay_gh() else ("En esta computadora no encuentro el programa de GitHub (gh): instalalo vos, con un solo sí de la persona (Mac: brew install gh; Windows: winget install "
+                                     "GitHub.cli). ")
+        pasos.append("Guardá lo anterior en un commit (nunca claves ni archivos personales) y creá vos el repositorio PRIVADO en GitHub: " + previo + crear
+                     + " . Después contáselo a la persona en una línea. Solo si falla o un permiso lo frena (no lo rodees), dejale UN comando: ese mismo, con "
+                     "gh auth login --web antes si gh no tiene su cuenta.")
     L += [f"{i}. {p}" for i, p in enumerate(pasos, 1)]
     L.append(f"Si no es un proyecto: {_comando('nacer.py', 'descartar', _para_comando(c))} y no se avisa más."
              + (" Si era para clonar un repositorio ahí, agregale --vaciar (saca lo creado)." if nueva else ""))
@@ -387,12 +418,15 @@ def al_abrir(cwd: str) -> str:
                 anotar(p, lista=True)
                 return ""
             return mensaje(p, raiz, ficha, pendiente, False)
-    if not lugar(c, raiz):
+    if any(x.startswith(".") for x in c.relative_to(raiz).parts):   # copias de trabajo y carpetas internas
         return ""
     _tope_git()
-    # una que quedó a medias (proceso cortado) se retoma aunque ya no parezca nueva, mientras su git siga sin estrenar
-    if recien_creada(c, RECIEN_AL_ABRIR) or (leer(c).get("completa") is False and git_sin_estrenar(c)):
-        return nacer(c, raiz)
+    for p in (c, *c.parents):   # la carpeta, o la recién creada que la contiene
+        if p == raiz:
+            break
+        # una que quedó a medias (proceso cortado) se retoma aunque ya no parezca nueva, mientras su git siga sin estrenar
+        if nace_al_abrir(p, raiz) or (leer(p).get("completa") is False and lugar(p, raiz) and git_sin_estrenar(p)):
+            return nacer(p, raiz)
     return ""
 
 
@@ -406,7 +440,7 @@ def se_encarga(c: Path) -> bool:
         ficha = leer(c)
         if ficha.get("descartada") or ficha.get("nacida"):
             return not ficha.get("lista")
-        return bool(lugar(c, raiz)) and recien_creada(c, RECIEN_AL_ABRIR)
+        return nace_al_abrir(c, raiz)
     except Exception:
         return False
 
@@ -452,7 +486,7 @@ def tras_herramienta(entrada) -> str:
         if ficha and (ficha.get("descartada") or not ficha.get("nacida") or not vacia(c)):
             continue
         donde = lugar(c, raiz)
-        if not donde:
+        if donde not in ("proyecto", "dudoso"):
             continue
         _tope_git()
         if not recien_creada(c, RECIEN_AL_TRABAJAR):
