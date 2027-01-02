@@ -11,8 +11,12 @@ Si todavía trabajan otras hijas de esta sesión, el molde es UNA línea corta (
 
 Solo LEE el disco de la app (claude-code-sessions/*/*/local_*.json) y el transcript; escribe solo su estado en
 <config de Claude>/state/cierre-hijas/ (marca por sesión + registro). Sin red. Nada con nombres de personas.
+MODO CORTO (a elección; no es el que viene puesto): para quien trabaja directo en cada hija. Una nota se cierra con una línea,
+sin molde, y el verificador solo frena si la nota traía un aviso ⚠ y el mensaje final no lo transmite.
+
 Disparador: automático (hooks UserPromptSubmit y Stop del plugin metodo, hooks/hooks.json). Apagar: variable CIERRE_HIJAS=0
-o el archivo <config de Claude>/metodo/cierre-hijas.apagado.
+o el archivo <config de Claude>/metodo/cierre-hijas.apagado. Modo corto: variable CIERRE_HIJAS=breve o el archivo
+<config de Claude>/metodo/cierre-hijas.breve.
 """
 import hashlib
 import json
@@ -39,6 +43,10 @@ def base():
 
 def apagado():
     return os.environ.get("CIERRE_HIJAS") == "0" or os.path.exists(os.path.join(base(), "metodo", "cierre-hijas.apagado"))
+
+
+def corto():
+    return os.environ.get("CIERRE_HIJAS") == "breve" or os.path.exists(os.path.join(base(), "metodo", "cierre-hijas.breve"))
 
 
 def estado_dir():
@@ -168,32 +176,82 @@ def orden(llegaron, faltan):
         "en una línea que empiece con ⚠ (nunca se recorta)." % (len(llegaron), ya))
 
 
+def orden_corta(titulo, riesgo):
+    t = (
+        "NOTA DE SESIÓN HIJA («%s»). La persona trabaja directo en cada hija: NO le resumas la nota. Contestá con UNA línea de hasta 20 "
+        "palabras («Anotado lo de «%s».»), sin texto entre herramientas. Decí más, en pocas líneas y sin jerga, SOLO si: (1) dos sesiones "
+        "se pisan; (2) hay un riesgo de plata, datos o algo irreversible que la persona puede no haber visto (línea que empiece con ⚠); "
+        "(3) el resultado destraba algo que ella pidió en esta sesión (seguí con eso y decilo); (4) tiene una pregunta suya sin contestar."
+        % (titulo, titulo))
+    if riesgo:
+        t += "\n" + orden_riesgo(riesgo)
+    return t
+
+
+def orden_riesgo(riesgo):
+    return ("OBLIGATORIO: llegó un aviso ⚠ en la nota de %s y todavía no se lo dijiste a la persona. Tu mensaje final lleva una línea que "
+            "empiece con ⚠ y diga cuál es el riesgo (una línea por cada sesión nombrada)." % comillas(riesgo))
+
+
+def leer_marca(marca):
+    """La marca vence a los 30 min; un aviso ⚠ sin transmitir no vence nunca."""
+    try:
+        with open(marca, encoding="utf-8") as fh:
+            m = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if time.time() - m.get("t", 0) <= VIGENCIA_S:
+        return m
+    return {"breve": True, "riesgo": m["riesgo"]} if m.get("riesgo") else {}
+
+
+def transmitido(texto, riesgo):
+    """Una línea que EMPIEZA con ⚠ por cada aviso pendiente (un «no hay ⚠» en el medio no cuenta)."""
+    return sum(1 for l in (texto or "").splitlines() if l.lstrip(" *->_").startswith("⚠")) >= len(riesgo)
+
+
+def guardar_marca(marca, datos):
+    tmp = marca + ".%d.tmp" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(datos, fh)
+    os.replace(tmp, marca)
+
+
+def inyectar(texto):
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": texto}}, ensure_ascii=False))
+
+
 def entrada(datos):
     prompt = datos.get("prompt") or ""
     sid = seguro(datos.get("session_id"))
     marca = os.path.join(estado_dir(), "armado-%s.json" % sid)
+    huella = hashlib.sha1(prompt.encode("utf-8", "replace")).hexdigest()
+    previa = leer_marca(marca)
+    if previa.get("huella") == huella and time.time() - previa.get("t", 0) < 120:
+        return 0                    # la segunda copia del hook (ajustes + plugin) no repite la orden
+    breve = corto()
+    riesgo = previa.get("riesgo", []) if breve else []   # ⚠ de notas anteriores que ningún mensaje final transmitió todavía
     if not NOTA.search(prompt):
+        if riesgo:                  # la persona escribió antes del cierre: se contesta normal, pero el ⚠ no se pierde
+            guardar_marca(marca, {"huella": huella, "t": time.time(), "breve": True, "riesgo": riesgo})
+            inyectar(orden_riesgo(riesgo))
+            return 0
         try:
             os.remove(marca)        # llegó un mensaje de la persona: el verificador ya no aplica a este turno
         except OSError:
             pass
         return 0
-    huella = hashlib.sha1(prompt.encode("utf-8", "replace")).hexdigest()
-    try:
-        with open(marca, encoding="utf-8") as fh:
-            previa = json.load(fh)
-        if previa.get("huella") == huella and time.time() - previa.get("t", 0) < 120:
-            return 0                # la segunda copia del hook (ajustes + plugin) no repite la orden
-    except (OSError, ValueError):
-        pass
-    llegaron = tanda(datos.get("transcript_path"), prompt)
-    faltan = hijas_trabajando(datos.get("session_id"), {i for _, i in llegaron if i})
-    tmp = marca + ".%d.tmp" % os.getpid()
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({"huella": huella, "t": time.time(), "faltan": len(faltan), "llegaron": len(llegaron)}, fh)
-    os.replace(tmp, marca)
-    registrar(ev="entrada", sesion=sid, llegaron=len(llegaron), faltan=len(faltan))
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": orden(llegaron, faltan)}}, ensure_ascii=False))
+    titulo, ident = titulo_y_id(prompt)
+    titulo = titulo or ident or "una hija"
+    if breve and "⚠" in prompt and titulo not in riesgo:
+        riesgo = riesgo + [titulo]
+    # el modo corto no usa la tanda ni las hijas activas: no las recorre, para guardar el aviso sin demora ni fallos
+    llegaron = [(titulo, ident)] if breve else tanda(datos.get("transcript_path"), prompt)
+    faltan = [] if breve else hijas_trabajando(datos.get("session_id"), {i for _, i in llegaron if i})
+    guardar_marca(marca, {"huella": huella, "t": time.time(), "faltan": len(faltan), "llegaron": len(llegaron),
+                          "breve": breve, "riesgo": riesgo})
+    registrar(ev="entrada", sesion=sid, llegaron=len(llegaron), faltan=len(faltan), breve=breve, riesgo=len(riesgo))
+    inyectar(orden_corta(titulo, riesgo) if breve else orden(llegaron, faltan))
     return 0
 
 
@@ -207,29 +265,43 @@ def cumple(texto, faltan):
 
 
 def salida(datos):
-    if datos.get("stop_hook_active"):
-        return 0
     sid = seguro(datos.get("session_id"))
     marca = os.path.join(estado_dir(), "armado-%s.json" % sid)
+    if datos.get("stop_hook_active"):   # ya se frenó una vez: no frena más; solo da por entregado el ⚠ si está
+        pendiente = leer_marca(marca).get("riesgo")
+        if pendiente and transmitido(datos.get("last_assistant_message"), pendiente):
+            try:
+                os.remove(marca)
+            except OSError:
+                pass
+        return 0
     reclamo = marca + ".%d.claim" % os.getpid()
     try:
         os.rename(marca, reclamo)   # atómico: si dos copias del hook corren a la vez, solo una verifica
     except OSError:
         return 0
     try:
-        with open(reclamo, encoding="utf-8") as fh:
-            m = json.load(fh)
+        m = leer_marca(reclamo)
     finally:
         try:
             os.remove(reclamo)
         except OSError:
             pass
-    if time.time() - m.get("t", 0) > VIGENCIA_S:
+    if not m:
         return 0
     faltan = m.get("faltan", 0)
-    ok = cumple(datos.get("last_assistant_message"), faltan)
+    breve = m.get("breve", False)
+    if breve:                       # modo corto: ni largo ni molde; solo que el ⚠ de una hija haya llegado a la persona
+        ok = not m.get("riesgo") or transmitido(datos.get("last_assistant_message"), m["riesgo"])
+    else:
+        ok = cumple(datos.get("last_assistant_message"), faltan)
     registrar(ev="salida", sesion=sid, ok=ok, palabras=len((datos.get("last_assistant_message") or "").split()))
     if ok:
+        return 0
+    if breve:
+        guardar_marca(marca, dict(m, t=time.time()))    # sigue pendiente hasta que un mensaje final lo diga
+        print(json.dumps({"decision": "block", "reason": orden_riesgo(m["riesgo"]) + " Reescribí tu mensaje final, sin disculpas."},
+                         ensure_ascii=False))
         return 0
     razon = (
         "Falta el cierre fijo para la nota de hija. Reescribí AHORA tu mensaje final como UN solo mensaje, sin disculpas ni explicar que lo "

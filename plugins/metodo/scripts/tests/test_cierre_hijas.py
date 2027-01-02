@@ -197,5 +197,101 @@ class CierreHijas(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 
+class ModoCorto(unittest.TestCase):
+    """Modo elegible (archivo metodo/cierre-hijas.breve o CIERRE_HIJAS=breve): una nota común no pide molde ni frena."""
+
+    def setUp(self):
+        self.e = Entorno()
+        (self.e.cfg / "metodo").mkdir()
+        (self.e.cfg / "metodo" / "cierre-hijas.breve").write_text("")
+        self.e.transcrip("x")
+
+    def tearDown(self):
+        self.e.cerrar()
+
+    def entrada(self, prompt):
+        return contexto(self.e.correr("entrada", prompt=prompt))
+
+    def salida(self, texto):
+        return self.e.correr("salida", last_assistant_message=texto)
+
+    def test_nota_comun_pide_una_linea_sin_molde(self):
+        c = self.entrada(nota("Hija uno", H1))
+        self.assertIn("UNA línea", c)
+        for motivo in ("se pisan", "irreversible", "destraba"):
+            self.assertIn(motivo, c)
+        self.assertNotIn("**Resumen:**", c)
+
+    def test_nota_comun_nunca_frena_sea_corta_o_larga(self):
+        for texto in ("Anotado lo de «Hija uno».", "Las dos sesiones se pisan en el mismo archivo. " * 30):
+            self.entrada(nota("Hija uno", H1) + texto)
+            self.assertEqual(self.salida(texto), "")
+
+    def test_aviso_de_riesgo_de_la_hija_se_exige(self):
+        c = self.entrada(nota("Hija uno", H1).replace("listo", "listo. ⚠ se cobró dos veces"))
+        self.assertIn("⚠", c)
+        r = json.loads(self.salida("Anotado lo de «Hija uno»."))
+        self.assertEqual(r["decision"], "block")
+        self.assertIn("⚠", r["reason"])
+
+    def test_aviso_de_riesgo_transmitido_pasa(self):
+        self.entrada(nota("Hija uno", H1).replace("listo", "⚠ se cobró dos veces"))
+        self.assertEqual(self.salida("⚠ «Hija uno»: se cobró dos veces."), "")
+
+    def test_pregunta_de_la_persona_se_contesta_normal(self):
+        self.entrada(nota("Hija uno", H1))
+        self.assertEqual(self.entrada("¿cómo venimos?"), "")
+        self.assertEqual(self.salida("Vamos bien: falta una sola cosa."), "")
+
+    def test_riesgo_no_se_pierde_si_la_persona_escribe_encima(self):
+        self.entrada(nota("Hija uno", H1).replace("listo", "⚠ se borró una carpeta"))
+        c = self.entrada("¿cómo venimos?")
+        self.assertIn("⚠", c)
+        self.assertIn("«Hija uno»", c)
+        self.assertEqual(json.loads(self.salida("Vamos bien."))["decision"], "block")
+
+    def test_riesgo_no_lo_tapa_una_segunda_nota(self):
+        self.entrada(nota("Hija uno", H1).replace("listo", "⚠ se borró una carpeta"))
+        c = self.entrada(nota("Hija dos", H2))
+        self.assertIn("«Hija uno»", c)
+        self.assertEqual(json.loads(self.salida("Anotado."))["decision"], "block")
+
+    def riesgosa(self, titulo, ident):
+        return nota(titulo, ident).replace("listo", "⚠ se borró algo")
+
+    def test_dos_avisos_no_se_dan_por_dichos_con_uno(self):
+        self.entrada(self.riesgosa("Hija uno", H1))
+        self.entrada(self.riesgosa("Hija dos", H2))
+        self.assertEqual(json.loads(self.salida("⚠ «Hija uno»: se borró algo."))["decision"], "block")
+
+    def test_mencionar_el_simbolo_no_es_avisar(self):
+        self.entrada(self.riesgosa("Hija uno", H1))
+        self.assertEqual(json.loads(self.salida("Anotado, no hay ⚠."))["decision"], "block")
+
+    def test_reescritura_sin_aviso_lo_deja_pendiente_sin_volver_a_frenar(self):
+        self.entrada(self.riesgosa("Hija uno", H1))
+        self.salida("Anotado.")
+        self.assertEqual(self.e.correr("salida", last_assistant_message="Anotado.", stop_hook_active=True), "")
+        self.assertIn("⚠", self.entrada("¿cómo venimos?"))
+
+    def test_reescritura_con_aviso_lo_da_por_entregado(self):
+        self.entrada(self.riesgosa("Hija uno", H1))
+        self.salida("Anotado.")
+        self.e.correr("salida", last_assistant_message="⚠ se borró algo.", stop_hook_active=True)
+        self.assertEqual(self.entrada("¿cómo venimos?"), "")
+
+    def test_aviso_pendiente_no_vence(self):
+        self.entrada(self.riesgosa("Hija uno", H1))
+        marca = next((self.e.cfg / "state" / "cierre-hijas").glob("armado-*.json"))
+        marca.write_text(json.dumps(dict(json.loads(marca.read_text()), t=0)))
+        self.assertIn("«Hija uno»", self.entrada("¿cómo venimos?"))
+
+    def test_por_variable_tambien_se_elige(self):
+        (self.e.cfg / "metodo" / "cierre-hijas.breve").unlink()
+        self.assertIn("**Resumen:**", self.entrada(nota("Hija uno", H1)))
+        self.e.env["CIERRE_HIJAS"] = "breve"
+        self.assertNotIn("**Resumen:**", self.entrada(nota("Hija dos", H2)))
+
+
 if __name__ == "__main__":
     unittest.main()
