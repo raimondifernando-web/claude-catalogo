@@ -1186,6 +1186,41 @@ class TestPiezaQueNoExiste(Base):
         self.assertEqual(self.accion(**yo), "")
 
 
+    def relleno(self):
+        return [{"type": "assistant", "message": {"content": [{"type": "text", "text": "x" * 20000}]}}] * 60
+
+    def test_en_una_conversacion_larga_el_listado_del_medio_cuenta(self):
+        yo = self.escribir()
+        self.pedir(**yo)
+        yo = self.escribir(*self.relleno(), self.listado("xlsx"), *self.relleno(),
+                           {"attachment": {"type": "skill_listing", "names": ["nueva"], "isInitial": False}})
+        self.assertIn("xlsx", self.accion(**yo))
+
+    def test_un_agregado_sin_el_listado_inicial_no_alcanza_para_soltar(self):
+        yo = self.escribir()
+        self.pedir(**yo)
+        yo = self.escribir({"attachment": {"type": "skill_listing", "names": ["nueva"], "isInitial": False}})
+        self.assertIn("xlsx", self.accion(**yo))
+
+    def test_con_conversacion_guardada_insistir_no_alcanza(self):
+        yo = self.escribir()
+        self.pedir(**yo)
+        for _ in range(2):
+            self.assertNotEqual(self.accion("Skill", {"skill": "metodo:no-corresponde", "args": "no-abre"}, **yo), "")
+
+    def test_existe_en_varios_paquetes_no_es_que_no_exista(self):
+        otro = self.no_existe("xlsx. Several skills match this name")
+        yo = self.escribir(otro)
+        self.pedir(**yo)
+        self.assertIn("xlsx", self.accion(**yo))
+
+    def test_si_se_instalo_despues_del_intento_se_vuelve_a_exigir(self):
+        yo = self.escribir(self.listado("humanizalo"), self.no_existe("xlsx"),
+                           {"attachment": {"type": "skill_listing", "names": ["xlsx"], "isInitial": False}})
+        self.pedir(**yo)
+        self.assertIn("xlsx", self.accion(**yo))
+
+
 class TestFrenoAntesDeContestar(Base):
     def test_dos_veces_y_sin_bucle(self):
         self.pedir()

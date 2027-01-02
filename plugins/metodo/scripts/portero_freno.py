@@ -587,42 +587,43 @@ def guardar(sesion, quien, pend):
     P.escribir_atomico(ruta_pendiente(sesion, quien), json.dumps(pend, ensure_ascii=False))
 
 
-NO_EXISTE = re.compile(r"\A<tool_use_error>Unknown skill: /?([\w:.\-]{1,64})")
-
-
-def dijo_que_no_existe(ruta):
-    """Las skills que esta sesión quiso abrir y Claude Code contestó que no existen. Ningún hook se entera de esa respuesta (ni antes ni
-    después de la herramienta): solo queda en la conversación."""
-    try:
-        with open(ruta, "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - E.COLA_CHARLA))
-            renglones = f.read().decode("utf-8", "replace").split("\n")
-    except (OSError, ValueError):
-        return set()
-    nombres = set()
-    for renglon in renglones:
-        if "Unknown skill: " not in renglon:
-            continue
-        try:
-            d = json.loads(renglon)
-            bloques = d["message"]["content"] if d.get("type") == "user" else []
-            for b in bloques if isinstance(bloques, list) else []:
-                if b.get("type") == "tool_result" and b.get("is_error"):
-                    m = NO_EXISTE.match(str(b.get("content") or ""))
-                    if m:
-                        nombres.add(m.group(1))
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
-    return nombres
+NO_EXISTE = re.compile(r"\A<tool_use_error>Unknown skill: /?([\w:.\-]{1,64})</tool_use_error>")
+LISTADOS = {"skill_listing": ("skill", "names"), "agent_listing_delta": ("ayudante", "addedTypes")}
 
 
 def que_tiene(datos, quien):
-    """(lo que el listado de esta sesión dice que puede abrir, las que contestaron «no existe»). Vacío = no se puede saber."""
-    charla = transcripcion(datos, quien)
-    if not charla:
+    """(lo que la sesión puede abrir {"skill": nombres, "ayudante": nombres}, las skills que quiso abrir y «no existen»). Vacío = no se puede saber.
+    Recorre la conversación ENTERA: en una larga el listado queda lejos del principio y del final, y con solo los agregados parecería que falta
+    casi todo. Por eso un tipo cuenta recién cuando se vio su listado inicial. El «no existe» no le llega a ningún hook: solo queda ahí."""
+    tiene, completos, no_existen = {"skill": set(), "ayudante": set()}, set(), set()
+    try:
+        with open(transcripcion(datos, quien), "rb") as f:
+            for renglon in f:
+                if b"_listing" not in renglon and b"Unknown skill: " not in renglon:
+                    continue
+                try:
+                    d = json.loads(renglon)
+                    if d.get("isSidechain") and not quien:
+                        continue
+                    a = d.get("attachment")
+                    if isinstance(a, dict) and a.get("type") in LISTADOS:
+                        tipo, campo = LISTADOS[a["type"]]
+                        nuevos = {str(n) for n in a.get(campo) or []}
+                        tiene[tipo] |= nuevos
+                        if a.get("isInitial"):
+                            completos.add(tipo)
+                        if tipo == "skill":
+                            no_existen -= nuevos          # se instaló después del intento
+                    elif d.get("type") == "user" and isinstance(d["message"]["content"], list):
+                        for b in d["message"]["content"]:
+                            m = b.get("type") == "tool_result" and b.get("is_error") and NO_EXISTE.match(str(b.get("content") or ""))
+                            if m:
+                                no_existen.add(m.group(1))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except (OSError, ValueError):
         return {}, set()
-    return E.leer_charla(charla, bool(quien))[1], dijo_que_no_existe(charla)
+    return {t: tiene[t] for t in completos}, no_existen
 
 
 def no_esta(p, tiene, no_existen):
@@ -640,10 +641,12 @@ def faltantes(datos, sesion, quien, pend, evento, cerrando=False):
     o dio error. Tampoco la que esta sesión no tiene. Se saca, se anota y se le dice a la persona."""
     faltan, abriendo, no = [], [], []
     tiene, no_existen = que_tiene(datos, quien)
+    ausentes = []
     for p in pend["piezas"]:
         t = None if p.get("ruta") else pend["intentos"].get(p["n"])
         if no_esta(p, tiene, no_existen):
             no.append(p)
+            ausentes.append(p)
         else:
             (faltan if t is None else abriendo if not cerrando and abs(time.time() - t) < ABRIENDO else no).append(p)
     if no:
@@ -651,7 +654,8 @@ def faltantes(datos, sesion, quien, pend, evento, cerrando=False):
         guardar(sesion, quien, pend) if pend["piezas"] else sacar_pendiente(sesion, quien)
         anotar(sesion, datos, "no-se-pudo", no)
         for p in no:
-            recordar(sesion, descartadas=p["n"])
+            if not (quien and p in ausentes):       # lo que le falta a un ayudante no le falta a la sesión
+                recordar(sesion, descartadas=p["n"])
         salida(evento, aviso="No se pudo abrir la pieza de este pedido (%s): no está en esta sesión, falta un permiso o dio error." % ", ".join(p["n"] for p in no))
         if not pend["piezas"] and reelegir(datos, sesion, quien, pend):
             faltan = pend["piezas"]
@@ -675,7 +679,7 @@ def reelegir(datos, sesion, quien, pend):
     if actual and actual["ts"] != pend["ts"]:
         return False                 # mientras se elegía llegó otro pedido con su propia pieza
     if piezas:
-        pend.update(piezas=piezas, intentos={}, aprobada="", salen=[], cambiada=1)
+        pend.update(piezas=piezas, intentos={}, aprobada="", salen=[], cambiada=1, sin_comprobar=0)
         guardar(sesion, quien, pend)
     return bool(piezas)
 
@@ -727,8 +731,8 @@ def pedir_salida(datos, sesion, quien, ti, inicio):
         elif motivo == "no-abre":        # se sabe sin preguntar: la intentó, ya había fallado, o esta sesión no la tiene
             tiene, no_existen = que_tiene(datos, quien)
             no_abren = P.leer_estado(sesion)["descartadas"]
-            # sin listado no se puede saber (sesión que no guarda su conversación): a la segunda vez se le cree, para no dejarla sin salida
-            ciegas = [p for p in salen if not p.get("ruta") and not tiene.get(p["t"])]
+            # sin conversación guardada no se puede saber nada: a la segunda vez se le cree, para no dejar a la sesión sin salida
+            ciegas = [] if os.path.isfile(transcripcion(datos, quien)) else [p for p in salen if not p.get("ruta")]
             salen = [p for p in pend["piezas"] if p["n"] in pend["intentos"] or p["n"] in no_abren or no_esta(p, tiene, no_existen)] or (
                 ciegas if pend.get("sin_comprobar") else [])
             vale, por_que = bool(salen), "nadie intentó abrirla todavía"
