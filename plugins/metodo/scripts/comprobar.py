@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""comprobar.py — mirar cuándo haría falta que otra IA compruebe un trabajo antes de darlo por listo. Solo mira: nunca frena, no
-llama a ninguna IA y no le dice nada a la sesión.
+"""comprobar.py — mirar cuándo haría falta que otra IA compruebe un trabajo antes de darlo por listo. Solo mira: nunca frena y no
+le dice nada a la sesión.
 
   cierre     (Stop, entrada JSON por stdin)  anota si haría falta una comprobación y por qué. Apagado salvo que
              <config>/state/comprobar/modo diga «mirar». No imprime nada.
+  pensar     (lo lanza `cierre`, stdin)      le pregunta a Claude, en segundo plano, si el trabajo vale una revisión, y lo anota.
   informe    [--dias 7]                      cuenta lo anotado.
 
-El registro (<config>/state/comprobar/registro.jsonl) guarda fecha, tipo, motivo y cantidades: nunca el pedido ni nombres de
+La pregunta lleva el pedido, las acciones y el cierre, y va al mismo Claude de la persona (el que ya los vio), sin herramientas ni
+conectores. El registro (<config>/state/comprobar/registro.jsonl) guarda fecha, tipo, motivo y cantidades: nunca el pedido ni nombres de
 archivos. El motivo «delicado» (`grave`) hoy no se activa: el portero todavía no guarda ese dato.
 
 Disparador: automático (metodo/hooks/hooks.json, Stop) · manual a propósito (`informe`, cuando alguien quiere ver los números).
@@ -52,9 +54,9 @@ def sid_valido(s):
 
 
 def leer_sesion(sesion):
+    import portero as P
     try:
-        with open(os.path.join(carpeta_estado(), "sesiones", sesion + ".json"), encoding="utf-8") as f:
-            d = json.load(f)
+        d = P.leer_json(os.path.join(carpeta_estado(), "sesiones", sesion + ".json"))      # insiste: en Windows otro proceso la puede estar escribiendo
         return {k: v for k, v in d.items() if isinstance(v, (int, float))} if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -135,6 +137,10 @@ def informe(dias):
     print("  por tipo: %s" % contar(si, "tipo"))
     print("  por motivo: %s" % contar(si, "motivo"))
     print("No se activó, por motivo: %s" % contar(no, "motivo"))
+    preguntados = [d for d in cierres if "contador" in d]
+    if preguntados:
+        print("Preguntados a Claude: %d (el contador solo habría activado %d; sin respuesta: %d)" % (
+            len(preguntados), sum(1 for d in preguntados if d["contador"]), sum(1 for d in preguntados if d.get("sin_respuesta"))))
     print("Errores: %s" % contar([d for d in filas if d.get("evento") == "error"], "tipo"))
 
 
@@ -152,6 +158,8 @@ def main(argv):
             pass
     que = argv[0] if argv else ""
     if que == "cierre":
+        if os.environ.get("COMPROBAR_OFF") == "1":            # la consulta que lanzó este mismo control: nunca se vuelve a mirar a sí misma
+            return 0
         try:
             with open(os.path.join(carpeta_estado(), "modo"), encoding="utf-8-sig") as f:
                 if f.read(40).strip() != "mirar":
@@ -163,6 +171,13 @@ def main(argv):
             comprobar_cierre.cierre(json.loads(_stdin()))
         except Exception as e:
             anotar_error("cierre", e)
+        return 0
+    if que == "pensar":
+        try:
+            import comprobar_importa
+            comprobar_importa.pensar(json.loads(_stdin()))
+        except Exception as e:
+            anotar_error("pensar", e)
         return 0
     import argparse
     ap = argparse.ArgumentParser(prog="comprobar.py", description="Cuándo haría falta que otra IA compruebe un trabajo.")

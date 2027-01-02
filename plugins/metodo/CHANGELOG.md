@@ -1,5 +1,14 @@
 # metodo — qué cambia para vos
 
+## 0.99.14 — 2027-01-01
+**El control que mira qué trabajos merecen una revisión ahora se guía por la importancia, no por cuántos pasos llevaron.** Llega solo y **sigue apagado**: apagado no pregunta nada ni gasta cupo; prendido, mira y anota, nunca frena ni avisa. [manual-ok: etapa de prueba; el cliente no tiene que prender nada]
+- **Antes** contaba acciones. Un trabajo importante puede ser una sola acción, y se le escapaba. Medido con 130 pedidos reales que nadie usó para corregirlo: contando acertó 8 de los 23 que merecían una revisión.
+- **Ahora**, si está prendido, al cerrar le hace una pregunta corta a Claude (Sonnet) en segundo plano: «¿vale la pena que otro lo revise?». En esos mismos 130 acertó 19 de 23 y no molestó en 95 de 105. Lo que se envía a otra persona o se publica cuenta siempre, sin preguntar.
+- **Cuánto gasta prendido:** menos de un centavo de dólar de tu cupo por cierre, con un tope propio por día. No demora el cierre.
+- **Qué se manda:** el pedido, las acciones y el mensaje final, recortados, a tu mismo Claude, que ya los había visto; sin herramientas ni conectores. Si algo tiene forma de clave, o hay una clave dicha en palabras, no se pregunta: decide el conteo. Ningún filtro reconoce todas. No queda escrito en el registro, que guarda fecha, tipo, motivo y cantidades.
+- **Si no contesta,** decide el conteo de antes, y queda anotado.
+- **Qué falta:** la revisión en sí, que se está probando aparte. Si Claude cerró con una pregunta y le contestás, mira sobre todo lo que hizo después. Quién «merecía» revisión lo marcó otro Claude, no una persona. No se probó en uso real en Windows ni en Linux.
+
 ## 0.99.12 — 2026-12-31
 **Un «sí, hacelo» a algo que Claude solo había propuesto ahora cuenta como trabajo nuevo, y sale con el ayudante y el modelo elegidos.** Llega solo con el paquete.
 - **Antes** se tomaba como «seguir lo que ya estaba empezado» y se lo quedaba la sesión. Ahora se mira la charla: si aceptás y Claude no había cambiado ni corrido nada para ese trabajo, es nuevo. Lo que solo leyó, planeó o le frenaron no cuenta como empezado; correr algo que no cambia archivos, después de mirar o planear, tampoco. Contestar un dato o pedir que termine algo sigue igual.
