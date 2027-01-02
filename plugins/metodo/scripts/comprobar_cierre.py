@@ -43,7 +43,7 @@ REVISA_OTRO = re.compile(r"delegar\.py\b.*--revisar", re.S)
 _DE_LA_APP = re.compile(r"^mcp__(?:ccd_|claude-artifacts|terminal|visualize)")
 _ENVIA = re.compile(r"(?:^|_)(?:send|forward)(?:_|$)|^reply$|^teams_reply|(?:^|_)respond_to_event$")
 _PUBLICA = re.compile(r"^(?:create_deployment|request_promote|theme_publish|ads_activate_entity|publish(?:[_-][a-z0-9_-]*)?)$")
-_PUBLICA_CMD = re.compile(r"(?:^|[;&|\n])[ \t]*(?:npx\s+)?(?:vercel\b[^;&|\n]*--prod\b|wrangler\s+(?:pages\s+)?deploy\b|firebase\s+deploy\b|"
+_PUBLICA_CMD = re.compile(r"(?:^|[;&|\n])[ \t]*(?:\w+=[^\s;&|]*[ \t]+)*(?:npx\s+)?(?:vercel\b[^;&|\n]*--prod\b|wrangler\s+(?:pages\s+)?deploy\b|firebase\s+deploy\b|"
                           r"netlify\s+deploy\b[^;&|\n]*--prod\b|npm\s+publish\b|gh\s+release\s+create\b)")
 _ENTRE_COMILLAS = re.compile(r""""[^"]*"|'[^']*'""")
 

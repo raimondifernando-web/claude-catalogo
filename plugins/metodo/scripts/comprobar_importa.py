@@ -31,7 +31,8 @@ NO: solo contestó, explicó, averiguó o miró; un cambio menor que la persona 
 
 _NO_ES_PEDIDO = re.compile(r"<|\[(?:SYSTEM|Request interrupted)|Another Claude|This session is being|Caveat|Base directory")
 # Además de las llaves con forma conocida: una clave dicha en palabras o puesta en un comando.
-_CLAVE_EN_COMANDO = re.compile(r"(?i)(?:password|passwd|contrase[nñ]a|secret|token|api_?key)\w{0,20}[= ][\s\"']{0,3}[^\s\"'$]{6}|\bbearer\s+[\w.\-]{16}")
+_CLAVE_EN_COMANDO = re.compile(r"(?i)(?:password|passwd|contrase[nñ]a|secret|token|api[_-]?key)\w{0,20}[\"']?[=: ][\s\"']{0,3}[^\s\"'$]{6}|"
+                               r"\bbearer\s+[\w.\-]{16}|\bcurl\b[^\n]{0,300}\s(?:-u|--user)[ =]?[\"']?[^\s:\"']{1,64}:[^\s\"'$]|\bsshpass\s+-p|\bmysql\w*\b[^\n]{0,300}\s-p[^\s$]{4}")
 _BUSCAR = 2.0                # segundos para encontrar el pedido en una charla larga; si no aparece, decide el contador
 
 

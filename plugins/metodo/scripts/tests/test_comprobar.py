@@ -357,7 +357,7 @@ class Importa(Base):
         import comprobar_cierre as M
         for nombre, ti, que in (("mcp__x__send_message", {}, "envio"), ("mcp__x__reply", {}, "envio"), ("mcp__x__create_draft", {}, ""), ("mcp__x__get_sent", {}, ""),
                                 ("mcp__ccd_session_mgmt__send_message", {}, ""), ("SendMessage", {}, ""), ("mcp__v__request_promote", {}, "publicacion"),
-                                ("Bash", {"command": "cd web && npx vercel --prod"}, "publicacion"), ("Bash", {"command": "vercel ls"}, ""),
+                                ("Bash", {"command": "cd web && npx vercel --prod"}, "publicacion"), ("Bash", {"command": "vercel ls"}, ""), ("Bash", {"command": "A=1 B=2 vercel --prod"}, "publicacion"),
                                 ("Bash", {"command": "echo 'npm publish'"}, ""),
                                 ("Bash", {"command": "git commit -m \"x; npm publish\""}, ""), ("Bash", {"command": "  vercel --prod"}, "publicacion")):
             self.assertEqual(M.sale_afuera(nombre, ti), que, (nombre, ti))
@@ -397,9 +397,10 @@ class Importa(Base):
         sys.path.insert(0, str(SCRIPTS))
         import comprobar_importa as I
         for texto, charla in (("x" * 80 + " gh" + "p_" + "A1b2" * 9, False), ("PGPASS" + "WORD=abc12345 psql", False), ("curl https://ana:" + "clavesecreta@x.com", False),
-                              ("mysql --pass" + "word hola1234", False), ("la clave es " + "hola1234", True)):
+                              ("mysql --pass" + "word hola1234", False), ("la clave es " + "hola1234", True),
+                              ('{"pass' + 'word":"hola1234"}', False), ("curl -s -u ana:" + "hola https://x.com", False), ("mysql -u ana -p" + "hola1234", False)):
             self.assertTrue(I.con_clave(texto, charla), texto[:20])
-        for texto in ("python3 pruebas.py --tope 3", "https://x.com/a?b=1", "echo $TOKEN", "export TOKEN=$OTRO"):
+        for texto in ("python3 pruebas.py --tope 3", "curl -s https://x.com:8080/a", "mkdir -p carpeta", "https://x.com/a?b=1", "echo $TOKEN", "export TOKEN=$OTRO"):
             self.assertFalse(I.con_clave(texto), texto)
         self.charla.accion("Bash", {"command": "y" * 80 + " gh" + "p_" + "A1b2" * 9})
         self.assertEqual(self.preguntar("SI")["motivo"], "chico")
