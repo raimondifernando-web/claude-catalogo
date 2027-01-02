@@ -1,5 +1,12 @@
 # metodo — qué cambia para vos
 
+## 0.99.13 — 2027-01-01
+**Nuevo modo corto para los avisos de sesiones hijas.** Es a elección: si no hacés nada, todo sigue igual. [manual-ok: viene apagado a propósito; cambia cuánto te cuentan, y eso lo elige cada persona]
+- **Para quién:** si trabajás directo en cada sesión hija y no querés que la principal te repita sus novedades.
+- **Qué hace:** una novedad común se cierra con una línea. Habla más solo si dos sesiones se pisan, hay riesgo de plata, datos o algo irreversible, se destraba algo que pediste o tenías una pregunta sin contestar.
+- **Un aviso ⚠ no se pierde:** si la novedad trae uno, el programa comprueba que te haya llegado, aunque hayas escrito en el medio.
+- **Cómo se prende (Mac):** `mkdir -p ~/.claude/metodo && touch ~/.claude/metodo/cierre-hijas.breve`. Borrando ese archivo vuelve a como estaba.
+
 ## 0.99.12 — 2026-12-31
 **Un «sí, hacelo» a algo que Claude solo había propuesto ahora cuenta como trabajo nuevo, y sale con el ayudante y el modelo elegidos.** Llega solo con el paquete.
 - **Antes** se tomaba como «seguir lo que ya estaba empezado» y se lo quedaba la sesión. Ahora se mira la charla: si aceptás y Claude no había cambiado ni corrido nada para ese trabajo, es nuevo. Lo que solo leyó, planeó o le frenaron no cuenta como empezado; correr algo que no cambia archivos, después de mirar o planear, tampoco. Contestar un dato o pedir que termine algo sigue igual.
