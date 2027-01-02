@@ -1709,6 +1709,15 @@ def comando_revisar(carpeta_arg=None, todas=False, nivel_arg=None, aviso=False, 
     total_avisos = sum(1 for l in lineas_salida if not l.startswith("✗"))
     # En modo aviso: si todo está bien, no imprime nada y sale 0. Si hay fallas, imprime y sale 0.
     if aviso:
+        if not todas and objetivo != raiz:
+            import nacer
+            # carpeta nueva: ya lo dice nacer.py, y con otra orden («terminala ahora»). Lo grave sale igual
+            if {h[1] for h in hallazgos if h[0] == "error"} <= {"R1", "R2", "R4", "R5"} and nacer.se_encarga(objetivo):
+                return 0
+            if nacer.sin_github(objetivo):   # la persona ya dijo que no quiere la copia en GitHub
+                sin_r1 = [x for x in lineas_salida if not x.startswith("✗ R1 ")]
+                total_errores -= len(lineas_salida) - len(sin_r1)
+                lineas_salida = sin_r1
         _imprimir_aviso(lineas_salida, registro, total_errores)
         return 0
 
@@ -1977,7 +1986,10 @@ def plan_seguro(carpeta: Path, nivel: str) -> list:
     if not (carpeta / ".gitignore").exists():
         lineas_gi = [".env", ".claude/settings.local.json", "CLAUDE.local.md", ".claude/cerrando.json",
                      "# settings.json SÍ se sube (permisos y paquetes de la caja); esta línea le gana a un ignore global de la persona",
-                     "!.claude/settings.json"]
+                     "!.claude/settings.json",
+                     "# claves y credenciales: nunca se suben (las excepciones «!» van después, porque gana la última)",
+                     ".env.*", "!.env.example", "!.env.sample", "!.env.template", "*.pem", "*.p12", "credentials*.json", "service-account*.json",
+                     "client_secret*.json", "secrets.json", "id_rsa", "id_ed25519", "token.txt", "tokens.txt"]
         if nivel in ("empresa", "area"):
             lineas_gi.extend(["", "# Las carpetas de adentro con su propio repositorio NO se ponen acá: git borra lo ignorado sin avisar al",
                               "# pasar por una rama vieja que las haya guardado. Que «git status» las muestre como nuevas (??) está bien."])
