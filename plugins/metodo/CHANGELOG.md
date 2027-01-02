@@ -1,6 +1,6 @@
 # metodo — qué cambia para vos
 
-## 0.99.15 — 2027-01-01
+## 0.99.16 — 2027-01-01
 **Una carpeta de proyecto nueva nace completa.** Llega solo con el paquete.
 - **Antes** se creaba vacía y había que acordarse de completarla. Ahora, apenas Claude la crea, o cuando abrís una sesión en ella, recibe las instrucciones (`CLAUDE.md`), los ajustes, los tres documentos y su git, con un primer guardado que lleva solo eso.
 - **Se completa sola si está vacía y no está adentro de otro repositorio.** Si ya tiene cosas, o está adentro de un repositorio (por ejemplo, un área nueva en la carpeta de la empresa), no se escribe nada: Claude recibe un aviso con lo que se vio y cómo completarla si es un proyecto nuevo. Ese aviso sale una vez cuando se crea y una vez cuando abrís una sesión ahí.
