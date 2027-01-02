@@ -1986,7 +1986,10 @@ def plan_seguro(carpeta: Path, nivel: str) -> list:
     if not (carpeta / ".gitignore").exists():
         lineas_gi = [".env", ".claude/settings.local.json", "CLAUDE.local.md", ".claude/cerrando.json",
                      "# settings.json SÍ se sube (permisos y paquetes de la caja); esta línea le gana a un ignore global de la persona",
-                     "!.claude/settings.json"]
+                     "!.claude/settings.json",
+                     "# claves y credenciales: nunca se suben (las excepciones «!» van después, porque gana la última)",
+                     ".env.*", "!.env.example", "!.env.sample", "!.env.template", "*.pem", "*.p12", "credentials*.json", "service-account*.json",
+                     "client_secret*.json", "secrets.json", "id_rsa", "id_ed25519", "token.txt", "tokens.txt"]
         if nivel in ("empresa", "area"):
             lineas_gi.extend(["", "# Las carpetas de adentro con su propio repositorio NO se ponen acá: git borra lo ignorado sin avisar al",
                               "# pasar por una rama vieja que las haya guardado. Que «git status» las muestre como nuevas (??) está bien."])

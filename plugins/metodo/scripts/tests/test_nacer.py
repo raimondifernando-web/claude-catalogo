@@ -526,6 +526,30 @@ class LaAccionNombraLaCarpeta(Base):
             t = self.hook(hook_event_name="PostToolUse", tool_name="Write", cwd=str(self.casa), tool_input={"file_path": str(c / "notas" / "a.md"), "content": "mkdir x"})
         self.pregunta(c, t)
 
+    def test_un_cd_a_otro_lado_no_toca_la_carpeta_del_mismo_nombre(self):
+        c = self.raiz / "web"
+        c.mkdir()
+        otro = self.casa / "otro-lado"
+        (otro / "web").mkdir(parents=True)
+        self.assertEqual(self.tras_bash(f"cd '{otro.as_posix()}' && mkdir -p web"), "")
+        self.assertEqual(self.archivos(c), set())
+
+    def test_powershell_con_dos_puntos(self):
+        c = self.raiz / "Galpon"
+        c.mkdir()
+        t = self.hook(hook_event_name="PostToolUse", tool_name="PowerShell", cwd=str(self.casa), tool_input={"command": f"New-Item -ItemType Directory -Path:'{c}'"})
+        self.assertIn("«Galpon»", t)
+
+    def test_subcarpeta_de_un_proyecto_a_medio_armar_avisa_que_falta_arriba(self):
+        c = self.raiz / "nuevo"
+        c.mkdir()
+        self.abrir(c)
+        (c / "notas").mkdir()
+        t = self.abrir(c / "notas")
+        self.assertIn("«nuevo», la carpeta de arriba, quedó sin terminar", t)   # se avisa, sin darle acá sus órdenes
+        self.assertIn("«notas» parece nueva", t)
+        self.assertEqual(self.archivos(c / "notas"), set())
+
 
 class AlAbrirSeMiraPrimeroLaDeLaSesion(Base):
     def setUp(self):
@@ -561,11 +585,13 @@ class ClavesYGitHub(Base):
         c = self.raiz / "api-nueva"
         c.mkdir()
         t = self.abrir(c)
-        for n in (".env", ".env.local", ".env.production", ".env.example", "credentials.json", "credentials-prod.json", "service-account.json", "clave.pem", "x.key", "x.p12",
-                  "token.txt", "notas.md"):
+        for n in (".env", ".env.local", ".env.production", ".env.example", "credentials.json", "credentials-prod.json", "service-account.json", "clave.pem", "x.p12",
+                  "token.txt", "client_secret_web.json", "secrets.json", "id_rsa", "notas.md", "presentacion.key", "tokens-de-marca.txt", ".env.sample"):
             (c / n).write_text("x\n", encoding="utf-8")
         self.git(c, "add", "-A")
-        self.assertEqual(set(self.git(c, "diff", "--cached", "--name-only").splitlines()), {".env.example", "notas.md"})
+        # una presentación de Keynote (.key) y un texto que habla de «tokens» son trabajo de la persona: se guardan
+        self.assertEqual(set(self.git(c, "diff", "--cached", "--name-only").splitlines()),
+                         {".env.example", ".env.sample", "notas.md", "presentacion.key", "tokens-de-marca.txt"})
         for frase in ("SOLO los archivos que escribiste vos", "git add -- CLAUDE.md", "Nunca git add -A ni git add ."):
             self.assertIn(frase, t)
 
@@ -580,7 +606,7 @@ class ClavesYGitHub(Base):
         c = self.raiz / "Reservada"
         c.mkdir()
         t = self.abrir(c)
-        for frase in ("UNA sola pregunta, de sí o no", "«¿Guardo una copia privada de Reservada en la cuenta de GitHub <cuenta>?»", "gh api user --jq .login",
+        for frase in ("UNA sola pregunta, de sí o no", "¿Guardo una copia privada de la carpeta «Reservada» en la cuenta de GitHub <cuenta>?", "gh api user --jq .login",
                       "Sin su sí no se crea nada", "sin-github"):
             self.assertIn(frase, t)
         self.assertEqual(self.correr("sin-github", str(c)).returncode, 0)

@@ -55,8 +55,6 @@ RECIEN_AL_TRABAJAR = HORA
 TOPE_GIT = 9          # segundos para todas las llamadas a git de una pasada (el hook corta a los 15)
 TRABA_VIEJA = 60      # una traba de más de un minuto quedó de un proceso cortado
 IGNORABLES = {".DS_Store", "Thumbs.db", "desktop.ini", ".localized"}
-# lo que no se sube nunca; `!.env.example` después de `.env.*`, porque gana la última
-CLAVES_IGNORADAS = (".env", ".env.*", "!.env.example", "*.pem", "*.key", "*.p12", "credentials*.json", "service-account*.json", "token*.txt")
 CLAVES_HEREDADAS = ("enabledPlugins", "extraKnownMarketplaces")
 NOMBRES_COMUNES = set("""
 docs doc src app lib libs bin build dist out output test tests prueba pruebas tmp temp node_modules vendor venv env assets img imgs images
@@ -294,8 +292,6 @@ def completar(c: Path, raiz: Path) -> dict:
             heredado = _heredado(c.parent)
             if heredado:
                 contenido = json.dumps(heredado, ensure_ascii=False, indent=2) + "\n"
-        if rel == ".gitignore":
-            contenido += "# claves y credenciales: nunca se suben\n" + "".join(f"{x}\n" for x in CLAVES_IGNORADAS if x not in contenido.splitlines())
         motivo = E.crear_nuevo(c, rel, contenido)
         if motivo is None:
             creados[rel] = _huella(c / rel)
@@ -401,8 +397,8 @@ def mensaje(c: Path, raiz: Path, ficha: dict, pendiente: set, nueva: bool) -> st
     if "github" in pendiente:
         duenia = _duenia_github(c, raiz)
         cuenta = duenia or "<cuenta>"
-        pasos.append(f"Recién entonces hacele a la persona UNA sola pregunta, de sí o no: «¿Guardo una copia privada de {E.texto_seguro(c.name, 80)} en la cuenta "
-                     f"de GitHub {cuenta}?»" + ("" if duenia else " (la cuenta sale de: gh api user --jq .login)") + ". Sin su sí no se crea nada. Con su sí, hacelo vos: "
+        pasos.append(f"Recién entonces hacele a la persona UNA sola pregunta, de sí o no: ¿Guardo una copia privada de la carpeta {nombre} en la cuenta "
+                     f"de GitHub {cuenta}?" +("" if duenia else " (la cuenta sale de: gh api user --jq .login)") + ". Sin su sí no se crea nada. Con su sí, hacelo vos: "
                      + ("" if hay_gh() else "primero instalá el programa de GitHub (gh), que no lo encuentro en esta computadora (Mac: brew install gh; Windows: "
                         "winget install GitHub.cli), y después ")
                      + _comando_github(c, raiz, duenia) + " . Contáselo en una línea. Si falla o un permiso lo frena (no lo rodees), dejale UN comando: ese "
@@ -430,6 +426,8 @@ def preguntar(c: Path, abriendo: bool) -> str:
         visto.append(f"está adentro del repositorio {E.nombre_seguro(repo.name)}")
     if not visto:
         visto.append(f"está en {E.nombre_seguro(c.parent.name)}, que mezcla proyectos y carpetas comunes")
+    if repo:
+        visto[-1] += f" (si la completás va a tener su propio git y {E.nombre_seguro(repo.name)} no va a guardar lo que haya adentro)"
     return (f"[metodo · carpeta nueva] La carpeta {E.nombre_seguro(c.name)} parece nueva, pero {' y '.join(visto)}: no escribí nada. Si es un proyecto NUEVO, "
             f"corré {_comando('nacer.py', 'completar', _para_comando(c))} y seguí lo que diga. Si es una carpeta común, o una copiada, sincronizada, bajada o que ya "
             f"existía, no lo corras y seguí con lo tuyo. {E.SON_DATOS}")
@@ -473,8 +471,15 @@ def al_abrir(cwd: str) -> str:
         if ficha.get("avisada_al_abrir"):
             return ""
         que = que_hacer(p, raiz, True)
+        if que == "nace":
+            return nacer(p, raiz)
         if que:
-            return nacer(p, raiz) if que == "nace" else preguntar(p, True)
+            # puede ser otro proyecto o una subcarpeta del de arriba: se pregunta y, si el de arriba está a medio armar, se avisa SIN sus órdenes
+            texto = preguntar(p, True)
+            arriba = next((m for m in p.parents if raiz in m.parents and leer(m).get("nacida") and not leer(m).get("lista")), None)
+            if arriba and falta(arriba):
+                texto += (f"\nAdemás, {E.nombre_seguro(arriba.name)}, la carpeta de arriba, quedó sin terminar de armar: sus pasos salen al abrir una sesión en ella.")
+            return texto
         if E.es_caja(p) or os.path.lexists(p / ".git"):
             return ""
     return ""
@@ -589,16 +594,20 @@ def _ordenes(texto: str, powershell: bool) -> list:
 
 def _carpetas_que_crea(texto: str, powershell: bool) -> list:
     """[(carpeta tal como está escrita, desde dónde)] de las órdenes que crean carpetas."""
-    res = []
+    res, base = [], ""   # `base`: adónde fue llevando el propio comando con `cd`
     for o in _ordenes(texto, powershell):
         while o and (o[0].lower() in _ANTES_DE_LA_ORDEN or re.match(r"\w+=", o[0])):
             o = o[1:]
         if not o:
             continue
-        programa, resto, desde = re.split(r"[\\/]", o[0])[-1].lower(), o[1:], ""
+        programa, resto, desde = re.split(r"[\\/]", o[0])[-1].lower(), o[1:], base
         if programa.endswith(".exe"):
             programa = programa[:-4]
-        if programa == "git":
+        if programa in ("cd", "chdir", "pushd", "set-location", "sl"):
+            adonde = [a for a in resto if not a.startswith("-")]
+            if adonde:
+                base = os.path.join(base, _ampliar(adonde[0]))
+        elif programa == "git":
             while resto and resto[0].startswith("-"):
                 if resto[0] == "-C" and len(resto) > 1:
                     desde = os.path.join(desde, resto[1])
@@ -612,7 +621,8 @@ def _carpetas_que_crea(texto: str, powershell: bool) -> list:
                 salta = a in ("-b", "--initial-branch", "--template", "--separate-git-dir", "--object-format")
             res += [(a, desde) for a in donde or ["."]]
         elif programa in ("mkdir", "md", "new-item", "ni") or (programa == "install" and any(re.match(r"-[A-Za-z]*d|--directory$", a) for a in resto)):
-            res += [(a, desde) for a in resto if not a.startswith("-")]
+            resto = [a.split(":", 1)[1] if a.lower().startswith(("-path:", "-literalpath:")) else a for a in resto]   # PowerShell: -Path:C:\…
+            res += [(a, desde) for a in resto if a and not a.startswith("-")]
     return res
 
 
