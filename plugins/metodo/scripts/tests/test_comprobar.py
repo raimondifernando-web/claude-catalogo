@@ -58,7 +58,8 @@ class Base(unittest.TestCase):
         (self.repo / "a.py").write_text("x = 1\n", encoding="utf-8")
         self.scripts = SCRIPTS
         self.env = dict(os.environ, HOME=str(self.d), USERPROFILE=str(self.d), CLAUDE_CONFIG_DIR=str(self.cfg),
-                        PORTERO_ESTADO=str(self.cfg / "state" / "portero"), CLAUDE_CODE_SESSION_ID=SID, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+                        PORTERO_ESTADO=str(self.cfg / "state" / "portero"), CLAUDE_CODE_SESSION_ID=SID, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
+                        PORTERO_ELEGIDOR_OFF="1", CLAUDE_CODE_ENTRYPOINT="cli")       # sin pregunta: decide el contador
         self.charla = Charla(self.cfg / "projects" / "p" / (SID + ".jsonl"))
 
     def correr(self, args, entrada="", **env):
@@ -291,6 +292,111 @@ class Cierre(Base):
         d.mkdir()
         (d / (SID + ".json")).write_text('{"contado_ts": "x", "veredicto_ts": []}', encoding="utf-8")
         self.assertTrue(self.cerrar()["activa"])
+
+
+class Importa(Base):
+    """Al cerrar se le pregunta a Claude (acá, uno de mentira que anota lo que le llegó) si el trabajo vale una revisión."""
+
+    def setUp(self):
+        super().setUp()
+        self.visto = self.d / "visto.json"
+        self.falso = self.d / "claude.py"
+        self.falso.write_text("import json, os, sys\n"
+                              "json.dump({'args': sys.argv[1:], 'ficha': sys.stdin.buffer.read().decode('utf-8')}, open(%r, 'w'))\n"
+                              "r = os.environ['FALSO_RESPUESTA']\n"
+                              "sys.exit(3) if r == 'ROTO' else print(json.dumps({'result': r}))\n" % str(self.visto), encoding="utf-8")
+        self.env.update(PORTERO_ELEGIDOR_OFF="", PORTERO_CLAUDE=str(self.falso))
+        self.prender()
+        self.pedir("Armá la propuesta para el cliente")
+
+    def pedir(self, texto):
+        self.charla.renglon({"type": "user", "message": {"content": texto}})
+
+    def preguntar(self, respuesta, ultimo="Listo, quedó hecho.", **env):
+        n = len(self.registro())
+        self.correr(["cierre"], json.dumps({"session_id": SID, "transcript_path": str(self.charla.ruta), "cwd": str(self.repo), "hook_event_name": "Stop",
+                                            "last_assistant_message": ultimo}), FALSO_RESPUESTA=respuesta, **env)
+        fin = time.time() + 30
+        while len(self.registro()) == n and time.time() < fin:
+            time.sleep(0.1)
+        return self.registro()[-1]
+
+    def test_una_sola_accion_importante(self):
+        self.charla.bash("mover-datos --todo")
+        r = self.preguntar("SI")
+        self.assertEqual((r["activa"], r["motivo"], r["contador"], r["acciones"]), (True, "importa", False, 1))
+        d = json.loads(self.visto.read_text(encoding="utf-8"))
+        self.assertIn("PEDIDO: Armá la propuesta para el cliente", d["ficha"])
+        self.assertIn("- Bash: mover-datos --todo", d["ficha"])
+        self.assertIn("MENSAJE FINAL: Listo, quedó hecho.", d["ficha"])
+        self.assertEqual(d["args"][d["args"].index("--tools") + 1], "")
+        for x in ("--strict-mcp-config", "--no-session-persistence"):
+            self.assertIn(x, d["args"])
+
+    def test_muchas_acciones_sin_importancia(self):
+        for n in range(9):
+            self.charla.bash("mover-cosa %d" % n)
+        r = self.preguntar("No.")
+        self.assertEqual((r["activa"], r["motivo"], r["contador"]), (False, "no-importa", True))
+
+    def test_sin_respuesta_decide_el_contador(self):
+        for respuesta in ("ROTO", "depende", ""):
+            with self.subTest(respuesta=respuesta):
+                for n in range(9):
+                    self.charla.bash("mover-cosa %d" % n)
+                r = self.preguntar(respuesta)
+                self.assertEqual((r["activa"], r["motivo"]), (True, "acciones"))
+                self.assertTrue(r["sin_respuesta"])
+
+    def test_lo_que_sale_hacia_afuera_va_sin_preguntar(self):
+        self.charla.accion("mcp__x__outlook_send_mail", {"to": "a"})
+        self.assertEqual(self.preguntar("NO")["motivo"], "envio")
+        self.assertFalse(self.visto.exists())
+        sys.path.insert(0, str(SCRIPTS))
+        import comprobar_importa as I
+        for nombre, ti, que in (("mcp__x__send_message", {}, "envio"), ("mcp__x__reply", {}, "envio"), ("mcp__x__create_draft", {}, ""), ("mcp__x__get_sent", {}, ""),
+                                ("mcp__ccd_session_mgmt__send_message", {}, ""), ("SendMessage", {}, ""), ("mcp__v__request_promote", {}, "publicacion"),
+                                ("Bash", {"command": "cd web && npx vercel --prod"}, "publicacion"), ("Bash", {"command": "vercel ls"}, ""),
+                                ("Bash", {"command": "echo 'npm publish'"}, "")):
+            self.assertEqual(I.sale_afuera(nombre, ti), que, (nombre, ti))
+
+    def test_una_clave_no_se_pregunta(self):
+        self.charla.bash("mover-cosa")
+        r = self.preguntar("SI", ultimo="quedó -----BEGIN " + "PRIVATE KEY-----")
+        self.assertEqual((r["activa"], r["motivo"]), (False, "chico"))
+        self.assertFalse(self.visto.exists())
+
+    def test_termina_preguntando_o_ya_contado_no_gasta(self):
+        self.charla.bash("mover-cosa")
+        self.assertEqual(self.preguntar("SI", ultimo="¿Lo publico?")["motivo"], "pregunta")
+        self.assertFalse(self.visto.exists())
+        self.assertEqual(self.preguntar("SI")["motivo"], "importa")
+        self.visto.unlink()
+        self.assertEqual(self.preguntar("SI")["motivo"], "solo-lectura")
+        self.assertFalse(self.visto.exists(), "lo mismo no se pregunta dos veces")
+        self.pedir("Ahora mandá el resumen")
+        self.charla.bash("otra-cosa")
+        self.assertEqual(self.preguntar("SI")["motivo"], "importa")
+        texto = json.loads(self.visto.read_text(encoding="utf-8"))["ficha"]
+        self.assertIn("otra-cosa", texto)
+        self.assertNotIn("mover-cosa", texto)
+
+    def test_los_avisos_no_son_el_pedido(self):
+        self.charla.bash("mover-cosa")
+        for aviso in ("<task-notification>terminó</task-notification>", "[SYSTEM NOTIFICATION] x", "Another Claude session sent a message: y"):
+            self.pedir(aviso)
+        self.preguntar("SI")
+        self.assertIn("PEDIDO: Armá la propuesta", json.loads(self.visto.read_text(encoding="utf-8"))["ficha"])
+
+    def test_nada_de_la_ficha_queda_escrito(self):
+        self.pedir("PEDIDO-PRIVADO de Ana")
+        self.charla.bash("accion-privada")
+        self.preguntar("SI", ultimo="FINAL-PRIVADO")
+        for raiz, _, archivos in os.walk(str(self.cfg / "state")):
+            for a in archivos:
+                texto = Path(raiz, a).read_text(encoding="utf-8", errors="replace")
+                for x in ("PEDIDO-PRIVADO", "accion-privada", "FINAL-PRIVADO"):
+                    self.assertNotIn(x, texto, a)
 
 
 class Piezas(unittest.TestCase):

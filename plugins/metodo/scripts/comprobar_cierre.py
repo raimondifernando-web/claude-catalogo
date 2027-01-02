@@ -225,9 +225,11 @@ def cierre(datos):
     delicado = grave or fila == "seguridad"
     solo_codigo = na and all(TIPO_DE_EXTENSION.get(extension(a)) == "codigo" for a in m["archivos"])
     fondo = datos.get("background_tasks") or []
-    activa, motivo, hecho = False, "", False
-    if not n and not na and m["entero"]:
-        motivo, hecho = ("ya-comprobado", True) if visto > contado else ("solo-lectura", False)
+    ruta = str(datos.get("transcript_path") or "")
+    hay_trabajo = bool(n or na)
+    activa, motivo, hecho, cerrado = False, "", False, True      # cerrado: no hace falta preguntar nada
+    if not hay_trabajo and m["entero"] and visto > contado:
+        motivo, hecho = "ya-comprobado", True
     elif F.es_pregunta(str(datos.get("last_assistant_message") or "")):
         motivo = "pregunta"
     elif any(isinstance(x, dict) and x.get("type") == "subagent" for x in fondo):
@@ -236,15 +238,29 @@ def cierre(datos):
         motivo, hecho = "unido", True
     elif m["ultimo"] == "verde" and solo_codigo and not m["otras"] and not delicado:
         motivo, hecho = "pruebas-en-verde", True
-    elif grave and (n or na):
+    elif grave and hay_trabajo:
         activa, motivo = True, "delicado"
-    elif n >= ACCIONES:
-        activa, motivo = True, "acciones"
-    elif na >= ARCHIVOS:
-        activa, motivo = True, "archivos"
     else:
-        motivo = "chico" if m["entero"] else "no-medido"
-    tipo = tipo_de(m["archivos"], m["sueltas"], fila)
-    if activa or hecho:
-        C.guardar_sesion(sesion, contado_ts=max(m["hora"], desde))
-    C.anotar("cierre", activa=activa, motivo=motivo, tipo=tipo, acciones=n, archivos=na, ms=int((time.time() - t0) * 1000))
+        cerrado = False
+        motivo = "solo-lectura" if not hay_trabajo and m["entero"] else "chico" if m["entero"] else "no-medido"
+        if n >= ACCIONES:
+            activa, motivo = True, "acciones"
+        elif na >= ARCHIVOS:
+            activa, motivo = True, "archivos"
+    res = {"activa": activa, "motivo": motivo, "tipo": tipo_de(m["archivos"], m["sueltas"], fila), "acciones": n, "archivos": na}
+    hora = max(m["hora"], desde)
+    if not cerrado and ruta:
+        import comprobar_importa as I
+        pedido = I.ultimo_pedido(ruta, t0 + tope, desde)
+        if pedido and not (pedido["ts"] <= desde and not hay_trabajo):       # lo de ese pedido ya se contó y no hay nada nuevo
+            afuera = I.regla_fija(ruta, max(desde, pedido["ts"]), t0 + tope)
+            if afuera:
+                res.update(activa=True, motivo=afuera)
+            else:
+                texto = I.ficha(dict(pedido, fin=str(datos.get("last_assistant_message") or "") or pedido["fin"]))
+                if I.se_puede_preguntar(texto) and I.lanzar({"sesion": sesion, "ficha": texto, "fila": res, "hora": max(hora, pedido["ts"]),
+                                                            "cwd": str(datos.get("cwd") or "")}):
+                    return                                                   # lo anota el otro proceso, con la respuesta
+    if res["activa"] or hecho:
+        C.guardar_sesion(sesion, contado_ts=hora)
+    C.anotar("cierre", ms=int((time.time() - t0) * 1000), **res)
