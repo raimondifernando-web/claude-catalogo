@@ -1117,6 +1117,75 @@ class TestCharlaDeVariosMensajes(Base):
         self.assertIn("xlsx", self.accion())
 
 
+class TestPiezaQueNoExiste(Base):
+    """La elegida no está en la sesión: Claude Code contesta «Unknown skill» sin avisarle a ningún hook, así que el intento no queda anotado."""
+
+    PEDIDO = {"type": "user", "message": {"content": "armame la planilla de gastos del mes con totales"}}
+
+    def escribir(self, *filas):
+        t = self.tmp / "charla.jsonl"
+        t.write_text("\n".join(json.dumps(x) for x in (self.PEDIDO,) + filas), encoding="utf-8")
+        return {"transcript_path": str(t)}
+
+    def listado(self, *nombres):
+        return {"type": "attachment", "attachment": {"type": "skill_listing", "names": list(nombres), "content": "", "isInitial": True}}
+
+    def no_existe(self, nombre):
+        return {"type": "user", "message": {"content": [{"type": "tool_result", "is_error": True,
+                "content": "<tool_use_error>Unknown skill: %s</tool_use_error>" % nombre}]}}
+
+    def test_lo_que_el_listado_no_trae_no_se_exige_aunque_se_haya_elegido_antes(self):
+        yo = self.escribir()                                   # en el primer mensaje la sesión todavía no escribió su listado
+        self.pedir(**yo)
+        yo = self.escribir(self.listado("humanizalo"))
+        self.assertEqual(self.accion(**yo), "")
+        self.assertEqual(self.hook("Stop", last_assistant_message="Listo.", **yo), "")
+        self.assertIn("no-se-pudo", self.eventos())
+        self.assertNotIn("freno", self.eventos())
+
+    def test_un_intento_que_dio_no_existe_libera_la_accion(self):
+        yo = self.escribir()
+        self.pedir(**yo)
+        self.assertIn("xlsx", self.accion(**yo))
+        yo = self.escribir(self.no_existe("xlsx"))             # no llega ningún aviso: solo queda en la conversación
+        self.assertEqual(self.accion(**yo), "")
+        self.assertIn("no-se-pudo", self.eventos())
+
+    def test_no_abre_vale_si_la_conversacion_dice_que_no_existe(self):
+        yo = self.escribir()
+        self.pedir(**yo)
+        self.accion(**yo)
+        self.escribir(self.no_existe("xlsx"))
+        t = self.tmp / "charla.jsonl"
+        ti = {"skill": "metodo:no-corresponde", "args": "no-abre: devolvió «Unknown skill»"}
+        self.assertEqual(self.accion("Skill", ti, transcript_path=str(t)), "")
+
+    def test_un_texto_que_solo_menciona_el_error_no_libera(self):
+        yo = self.escribir({"type": "user", "message": {"content": [{"type": "tool_result",
+                            "content": "en el registro: <tool_use_error>Unknown skill: xlsx</tool_use_error>"}]}})
+        self.pedir(**yo)
+        self.assertIn("xlsx", self.accion(**yo))
+
+    def test_si_esta_en_el_listado_se_sigue_exigiendo(self):
+        yo = self.escribir(self.listado("xlsx", "humanizalo"))
+        self.pedir(**yo)
+        self.assertIn("xlsx", self.accion(**yo))
+        for _ in range(2):
+            self.assertNotEqual(self.accion("Skill", {"skill": "metodo:no-corresponde", "args": "no-abre"}, **yo), "")
+
+    def test_sin_conversacion_guardada_la_segunda_vez_vale(self):
+        yo = {"transcript_path": str(self.tmp / "no-se-guardo.jsonl")}       # sesión que no escribe su conversación
+        ti = {"skill": "metodo:no-corresponde", "args": "no-abre: intenté abrirla y no existe"}
+        self.pedir(**yo)
+        self.assertIn("xlsx", self.accion(**yo))
+        motivo = self.accion("Skill", ti, **yo)
+        self.assertIn("nadie intentó", motivo)
+        self.assertIn("repetí", motivo)
+        self.assertEqual(self.accion("Skill", ti, **yo), "")
+        self.hook("PostToolUse", tool_name="Skill", tool_input=ti, **yo)
+        self.assertEqual(self.accion(**yo), "")
+
+
 class TestFrenoAntesDeContestar(Base):
     def test_dos_veces_y_sin_bucle(self):
         self.pedir()

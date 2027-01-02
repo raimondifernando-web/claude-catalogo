@@ -1,5 +1,10 @@
 # metodo — qué cambia para vos
 
+## 0.99.17 — 2027-01-02
+**Claude ya no queda trabado por una skill que no tiene.** Llega solo con el paquete.
+- **Antes:** podía exigirle abrir una skill que esa sesión no tenía y no aceptarle que lo dijera; la acción quedaba frenada y Claude terminaba pidiéndote que pegaras un comando.
+- **Ahora** no exige lo que no figura en la lista de la sesión, y si al abrirla la respuesta es «no existe», sigue con la acción.
+
 ## 0.99.16 — 2027-01-01
 **Una carpeta de proyecto nueva nace completa.** Llega solo con el paquete.
 - **Antes** se creaba vacía y había que acordarse de completarla. Ahora, apenas Claude la crea, o cuando abrís una sesión en ella, recibe las instrucciones (`CLAUDE.md`), los ajustes, los tres documentos y su git, con un primer guardado que lleva solo eso.
