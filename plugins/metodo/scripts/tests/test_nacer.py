@@ -381,7 +381,9 @@ class NoToca(Base):
         (c / "notas.txt").write_text("x", encoding="utf-8")
         os.utime(c / "notas.txt", (VIEJO, VIEJO))
         os.utime(c, (VIEJO, VIEJO))
-        self.nada(c)
+        # Windows y Linux no dejan envejecer la fecha de creación de una carpeta desde acá (la Mac sí, con utime): se la dice la prueba
+        with mock.patch.object(N, "nacida_hace", return_value=30 * 86400):
+            self.nada(c)
 
     def test_repositorio_clonado(self):
         o = self.casa / "origen"
